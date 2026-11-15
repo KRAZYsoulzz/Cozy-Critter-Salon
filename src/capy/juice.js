@@ -10,7 +10,10 @@ const MAX_SPARKLES = 160;
 const MAX_PUFFS = 80;
 const MAX_RIPPLES = 36;
 const MAX_TRAIL = 56;
-export const TRAIL_IDS = Object.freeze(['bubbles', 'petals', 'hearts', 'stars', 'butterflies', 'slime', 'snowflakes', 'confetti', 'galaxy']);
+export const TRAIL_IDS = Object.freeze([
+  'bubbles', 'petals', 'hearts', 'donuts', 'stars', 'boba', 'butterflies', 'notes',
+  'slime', 'duckies', 'snowflakes', 'coins', 'confetti', 'rainbows', 'galaxy', 'crowns'
+]);
 const TITLE_COLS = ['#fff3b0', '#ffd166', '#ffb3c6', '#9bf6ff', '#e0aaff'];
 const PARTY_COLS = ['#ff9ebb', '#ffd166', '#9bf6ff', '#c77dff', '#80ffdb', '#fff3b0'];
 
@@ -330,6 +333,63 @@ function makeGalaxyGeometry() {
   return merged;
 }
 
+function mergePaintedParts(defs) {
+  const parts = defs.map(([g, hex]) => { const p = paintGeo(g, hex); g.dispose(); return p; });
+  const merged = BufferGeometryUtils.mergeGeometries(parts, false);
+  parts.forEach((p) => p.dispose());
+  return merged;
+}
+
+function makeDonutGeometry() {
+  const cake = new THREE.TorusGeometry(0.11, 0.048, 8, 16);
+  const icing = new THREE.TorusGeometry(0.11, 0.042, 8, 16);
+  icing.translate(0, 0, 0.018);
+  return mergePaintedParts([[cake, '#f3c078'], [icing, '#ffffff']]);
+}
+
+function makeNoteGeometry() {
+  const head = new THREE.SphereGeometry(0.068, 8, 6);
+  head.scale(1.2, 0.9, 0.7);
+  head.translate(-0.03, -0.08, 0);
+  const stem = new THREE.CylinderGeometry(0.016, 0.016, 0.22, 6);
+  stem.translate(0.025, 0.02, 0);
+  const flag = new THREE.BoxGeometry(0.085, 0.042, 0.022);
+  flag.rotateZ(-0.42);
+  flag.translate(0.062, 0.10, 0);
+  return mergePaintedParts([[head, '#ffffff'], [stem, '#ffffff'], [flag, '#ffffff']]);
+}
+
+function makeDuckyGeometry() {
+  const body = new THREE.SphereGeometry(0.095, 10, 8);
+  body.scale(1.0, 0.82, 1.22);
+  const head = new THREE.SphereGeometry(0.065, 8, 8);
+  head.translate(0, 0.085, 0.06);
+  const bill = new THREE.ConeGeometry(0.032, 0.055, 6);
+  bill.rotateX(Math.PI * 0.5);
+  bill.translate(0, 0.08, 0.13);
+  return mergePaintedParts([[body, '#ffffff'], [head, '#ffffff'], [bill, '#ff8800']]);
+}
+
+function makeCoinGeometry() {
+  const rim = new THREE.CylinderGeometry(0.125, 0.125, 0.032, 16);
+  rim.rotateX(Math.PI * 0.5);
+  const star = new THREE.OctahedronGeometry(0.058, 0);
+  star.scale(1, 1, 0.45);
+  return mergePaintedParts([[rim, '#ffd60a'], [star, '#fff8cc']]);
+}
+
+function makeCrownGeometry() {
+  const band = new THREE.CylinderGeometry(0.11, 0.095, 0.065, 10);
+  const defs = [[band, '#ffd166']];
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * TAU;
+    const sp = new THREE.ConeGeometry(0.036, 0.085, 5);
+    sp.translate(Math.cos(a) * 0.085, 0.068, Math.sin(a) * 0.085);
+    defs.push([sp, i % 2 ? '#ff4d88' : '#ffe66d']);
+  }
+  return mergePaintedParts(defs);
+}
+
 const TRAIL_SPECS = {
   bubbles: {
     geo: () => new THREE.SphereGeometry(0.135, 12, 10),
@@ -384,6 +444,48 @@ const TRAIL_SPECS = {
     mat: () => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.35, metalness: 0.1 }),
     colors: ['#ff4d88', '#ffd166', '#72efdd', '#c77dff', '#4cc9f0', '#80ed99'],
     life: [0.75, 1.25], size: [0.8, 1.3], vy: [1.1, 1.9], gravity: 2.8, yOff: [0.25, 0.7], orbitSpd: 1.95
+  },
+  donuts: {
+    geo: makeDonutGeometry,
+    mat: () => new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.32, metalness: 0.05 }),
+    colors: ['#ff70a6', '#70d6ff', '#ffd670', '#c77dff', '#95f2d9'],
+    life: [0.8, 1.25], size: [0.82, 1.22], vy: [0.9, 1.6], gravity: 2.2, yOff: [0.2, 0.55], orbitSpd: 1.65
+  },
+  boba: {
+    geo: () => new THREE.SphereGeometry(0.095, 10, 8),
+    mat: () => new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.12, clearcoat: 1.0 }),
+    colors: ['#3b1f14', '#5c3317', '#ff8fab', '#e0aaff', '#ffd166'],
+    life: [0.75, 1.15], size: [0.75, 1.2], vy: [1.2, 2.0], gravity: 4.5, yOff: [0.16, 0.42], orbitSpd: 1.7
+  },
+  notes: {
+    geo: makeNoteGeometry,
+    mat: () => new THREE.MeshBasicMaterial({ color: '#ffffff', vertexColors: true, toneMapped: false }),
+    colors: ['#ff4d88', '#00bbf9', '#fee440', '#9b5de5', '#00f5d4'],
+    life: [0.85, 1.3], size: [0.8, 1.25], vy: [0.85, 1.45], gravity: -0.25, yOff: [0.28, 0.68], orbitSpd: 1.75
+  },
+  duckies: {
+    geo: makeDuckyGeometry,
+    mat: () => new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.35 }),
+    colors: ['#ffd60a', '#ff9ebb', '#9bf6ff', '#ffd166'],
+    life: [0.9, 1.35], size: [0.85, 1.25], vy: [1.1, 1.8], gravity: 3.6, yOff: [0.15, 0.38], orbitSpd: 1.5
+  },
+  coins: {
+    geo: makeCoinGeometry,
+    mat: () => new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.2, metalness: 0.55 }),
+    colors: ['#ffd700', '#ffe66d', '#ffb703'],
+    life: [0.75, 1.2], size: [0.8, 1.22], vy: [1.3, 2.2], gravity: 3.8, yOff: [0.22, 0.55], orbitSpd: 2.2
+  },
+  rainbows: {
+    geo: () => { const g = new THREE.OctahedronGeometry(0.11, 0); g.scale(0.68, 1.45, 0.68); return g; },
+    mat: () => new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }),
+    colors: ['#ff4d88', '#ff9f1c', '#fee440', '#00f5d4', '#00bbf9', '#9b5de5'],
+    life: [0.7, 1.15], size: [0.75, 1.25], vy: [0.75, 1.4], gravity: 0.15, yOff: [0.24, 0.72], orbitSpd: 2.1
+  },
+  crowns: {
+    geo: makeCrownGeometry,
+    mat: () => new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.24, metalness: 0.45 }),
+    colors: ['#ffd166', '#ffe66d', '#ffafcc'],
+    life: [0.85, 1.3], size: [0.82, 1.25], vy: [0.8, 1.4], gravity: 0.4, yOff: [0.26, 0.68], orbitSpd: 1.8
   }
 };
 
@@ -433,6 +535,10 @@ function setTrailDummy(id, p, k) {
     _dummy.rotation.set(p.rx * 0.4, p.ry * 1.4, p.rz * 0.9);
   } else if (id === 'galaxy') {
     _dummy.rotation.set(0.35 + p.rx * 0.45, p.ry * 1.2, p.rz * 0.35);
+  } else if (id === 'duckies' || id === 'crowns' || id === 'notes') {
+    _dummy.rotation.set(Math.sin(p.age * 8 + p.phase) * 0.18, p.ry * 0.8, Math.cos(p.age * 7 + p.phase) * 0.18);
+  } else if (id === 'coins') {
+    _dummy.rotation.set(0, p.age * 9.5 + p.phase, 0.18);
   } else {
     _dummy.rotation.set(p.rx, p.ry, p.rz);
   }
@@ -468,9 +574,9 @@ function stepTrailPool(id, pool, inst, spec, dt) {
     } else if (id === 'petals') {
       p.x += Math.sin(p.age * 5.2 + p.phase) * 0.42 * dt;
       p.vy *= Math.exp(-1.5 * dt);
-    } else if (id === 'slime' && p.y < p.floorY) {
+    } else if ((id === 'slime' || id === 'boba' || id === 'duckies') && p.y < p.floorY) {
       p.y = p.floorY;
-      p.vy = Math.abs(p.vy) * 0.52;
+      p.vy = Math.abs(p.vy) * 0.56;
     }
     p.rx += p.srx * dt; p.ry += p.sry * dt; p.rz += p.srz * dt;
     setTrailDummy(id, p, k);

@@ -275,15 +275,16 @@ function updateDialogCamera(dt, snap, appRef) {
 
 function updatePlayCamera(dt, snap, appRef) {
   const { P, cam, camera } = appRef;
+  const fwdLock = Boolean(cam.forwardLock);
   const spd = Math.hypot(P.vx || 0, P.vz || 0);
   const aheadMag = spd > 0.25 ? clamp(spd / 18, 0, 1) * 1.8 : 0;
-  const targetAX = spd > 0.25 ? (P.vx / spd) * aheadMag : 0;
-  const targetAZ = spd > 0.25 ? (P.vz / spd) * aheadMag : 0;
-  const aheadAlpha = snap ? 1 : 1 - Math.exp(-dt * 6.5);
+  const targetAX = fwdLock ? -Math.sin(cam.yaw) * 2.6 : (spd > 0.25 ? (P.vx / spd) * aheadMag : 0);
+  const targetAZ = fwdLock ? -Math.cos(cam.yaw) * 2.6 : (spd > 0.25 ? (P.vz / spd) * aheadMag : 0);
+  const aheadAlpha = snap ? 1 : 1 - Math.exp(-dt * (fwdLock ? 11 : 6.5));
   st.lookAheadX = lerp(st.lookAheadX, targetAX, aheadAlpha);
   st.lookAheadZ = lerp(st.lookAheadZ, targetAZ, aheadAlpha);
 
-  const tx = P.x + st.lookAheadX, ty = P.y + 1.35, tz = P.z + st.lookAheadZ;
+  const tx = P.x + st.lookAheadX, ty = P.y + (fwdLock ? 1.55 : 1.35), tz = P.z + st.lookAheadZ;
   st.tmpLook.set(tx, ty, tz);
 
   let beatEnv = 0;
@@ -292,22 +293,41 @@ function updatePlayCamera(dt, snap, appRef) {
     const p = 1 - st.beatT / st.beatDur;
     beatEnv = Math.sin(Math.PI * p) * (1 - 0.15 * p);
   }
-  const effDist = Math.max(5.0, cam.dist - 2.8 * beatEnv);
-  const effYaw = cam.yaw + 0.16 * beatEnv;
+  const baseDist = fwdLock ? cam.dist * 0.80 : cam.dist;
+  const effDist = Math.max(4.6, baseDist - 2.8 * beatEnv);
+  const effYaw = cam.yaw + (fwdLock ? 0 : 0.16 * beatEnv);
 
   st.tmpPos.set(
     tx + Math.sin(effYaw) * Math.cos(cam.pitch) * effDist,
-    ty + Math.sin(cam.pitch) * effDist + 1.6,
+    ty + Math.sin(cam.pitch) * effDist + (fwdLock ? 1.2 : 1.6),
     tz + Math.cos(effYaw) * Math.cos(cam.pitch) * effDist
   );
   applyPlayTerrainClearance(tx, ty, tz, st.tmpPos, appRef);
 
-  const alpha = snap ? 1 : 1 - Math.exp(-dt * 10);
+  const alpha = snap ? 1 : 1 - Math.exp(-dt * (fwdLock ? 14 : 10));
   st.curPos.lerp(st.tmpPos, alpha);
   st.curLook.lerp(st.tmpLook, alpha);
   st.curPos.y = Math.max(st.curPos.y, appRef.surfaceY(st.curPos.x, st.curPos.z) + 1.2);
   camera.position.copy(st.curPos);
   camera.lookAt(st.curLook);
+}
+
+export function toggleCameraLock(appRef = App) {
+  const { cam, G, P } = appRef;
+  cam.forwardLock = !cam.forwardLock;
+  if (G) G.camLock = cam.forwardLock;
+  if (cam.forwardLock) {
+    cam.yaw = -(P.ang || 0) - Math.PI / 2;
+    cam.pitch = clamp(cam.pitch, 0.22, 0.46);
+  }
+  appRef.Quests?.pushToast?.(
+    cam.forwardLock ? 'Forward-Lock Camera: ON' : 'Free Orbit Camera: ON',
+    cam.forwardLock ? 'Camera stays locked straight forward with your view! [V]' : 'Free 360° orbit camera restored! [V]',
+    cam.forwardLock ? '#80ffdb' : '#9bf6ff',
+    2.4
+  );
+  appRef.saveGame?.();
+  return cam.forwardLock;
 }
 
 export function triggerCameraBeat() {

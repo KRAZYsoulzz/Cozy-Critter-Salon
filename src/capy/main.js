@@ -15,6 +15,7 @@ import { createCollision } from './collision.js';
 import { initWorldZones } from './world-zones.js';
 import { initQuests } from './quests.js';
 import { initArcade } from './arcade.js';
+import { initChallenges } from './challenges.js';
 import { initUI } from './ui-dom.js';
 import {
   drawHUD,
@@ -45,6 +46,7 @@ createJuice(engine.scene, App);
 initWorld();
 initQuests(engine.scene, App);
 initArcade(engine.scene, App);
+initChallenges(engine.scene, App);
 initUI(App);
 App.engine.loadQualityPref();
 
@@ -70,6 +72,7 @@ function update3DScene(t, dt = frameDt) {
   App.WorldZones?.update?.(t, dt, App);
   App.Quests?.update?.(dt, App);
   App.Arcade?.update?.(dt, App);
+  App.Challenges?.update?.(dt, t, App);
   updateCharacters(t, App);
   updateCamera(dt, App);
   updateJuice(dt, t, App);

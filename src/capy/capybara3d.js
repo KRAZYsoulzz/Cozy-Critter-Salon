@@ -7,8 +7,7 @@
 // ============================================================================
 import * as THREE from 'three';
 import { clamp, lerp, TAU, COSMETICS, WATER_Y } from './config.js';
-import { applyCelRimShader } from './capybara3d-parts.js';
-import { buildRigHats } from './capybara3d-hats.js';
+import { buildRigHats, updateRigHats, disposeHatMesh } from './capybara3d-hats.js';
 import {
   makeBlob, blobGeo, tubeGeo, decalGeo, mergeDecals, mergeParts,
   faceTile, mouthTile, critterMats, addOutline,
@@ -27,10 +26,10 @@ const _cMain = new THREE.Color();
 const _cDark = new THREE.Color();
 const _cBelly = new THREE.Color();
 const _cInner = new THREE.Color();
+const _cPat = new THREE.Color();
 const _cOut = new THREE.Color();
 
 let _shared = null;
-let _hatMat = null;
 
 function wRGB(wDark, wBelly = 0, wInner = 0) {
   _wCol.r = clamp(wDark, 0, 1);
@@ -43,10 +42,15 @@ function tagFurWeights(geo, y0, y1, minMul = 0.82) {
   const pa = geo.attributes.position, ca = geo.attributes.color;
   const n = pa.count;
   const furW = new Float32Array(ca.array);
-  const furMeta = new Float32Array(n * 2);
+  const furMeta = new Float32Array(n * 5);
   for (let i = 0; i < n; i++) {
-    furMeta[i * 2] = minMul + (1 - minMul) * smooth(y0, y1, pa.getY(i));
-    furMeta[i * 2 + 1] = pa.getZ(i) * 0.35 + pa.getY(i) * 0.2;
+    const px = pa.getX(i), py = pa.getY(i), pz = pa.getZ(i);
+    const o = i * 5;
+    furMeta[o] = minMul + (1 - minMul) * smooth(y0, y1, py);
+    furMeta[o + 1] = pz * 0.35 + py * 0.2;
+    furMeta[o + 2] = px;
+    furMeta[o + 3] = py;
+    furMeta[o + 4] = pz;
   }
   geo.userData.furW = furW;
   geo.userData.furMeta = furMeta;
@@ -60,6 +64,51 @@ function cloneFurGeo(baseGeo) {
   return g;
 }
 
+const CONF_COLS = ['#ff4d88', '#00bbf9', '#fee440', '#9b5de5', '#00f5d4', '#ff9f1c'];
+function applyCoatPattern(pat, px, py, pz, t, outCol) {
+  if (pat === 'cow') {
+    const n = Math.sin(px * 7.2 + 0.8) * Math.cos(py * 6.8 - 0.5) + 0.55 * Math.sin(pz * 6.4 + px * 3.1);
+    if (n > 0.38) outCol.lerp(_cPat.set('#ff6b9d'), smooth(0.38, 0.56, n) * 0.92);
+  } else if (pat === 'tuxedo') {
+    const bib = smooth(0.10, 0.28, pz) * smooth(0.24, 0.08, Math.abs(px)) * smooth(0.26, -0.22, py);
+    outCol.lerp(_cPat.set('#ffffff'), bib);
+    const bow = smooth(0.08, 0.02, Math.hypot(px * 0.85, py - 0.04)) * smooth(0.24, 0.34, pz);
+    if (bow > 0.05) outCol.lerp(_cPat.set('#e63946'), bow);
+  } else if (pat === 'tiger') {
+    const wave = Math.sin(pz * 24 + Math.sin(py * 10) * 1.4 + Math.abs(px) * 5.0);
+    if (wave > 0.42 && py > -0.18) outCol.lerp(_cPat.set('#220d06'), smooth(0.42, 0.68, wave) * 0.9);
+  } else if (pat === 'cookies') {
+    const s = Math.sin(px * 21.3 + 1.2) * Math.cos(py * 22.7 - 0.8) * Math.sin(pz * 19.9 + 2.4);
+    if (s > 0.58) outCol.lerp(_cPat.set('#3b1f14'), smooth(0.58, 0.72, s) * 0.92);
+  } else if (pat === 'calico') {
+    const a = Math.sin(px * 6.1 + pz * 4.8) + 0.4 * Math.cos(py * 7.5);
+    const b = Math.cos(pz * 6.4 - px * 5.2) + 0.4 * Math.sin(py * 6.2);
+    if (a > 0.52) outCol.lerp(_cPat.set('#e76f24'), smooth(0.52, 0.70, a) * 0.92);
+    else if (b > 0.56) outCol.lerp(_cPat.set('#261815'), smooth(0.56, 0.74, b) * 0.92);
+  } else if (pat === 'leopard') {
+    const r = Math.abs(Math.sin(px * 13.5) * Math.cos(py * 13.0) * Math.sin(pz * 12.5));
+    if (r > 0.36 && r < 0.64) outCol.lerp(_cPat.set('#2b2d42'), 0.86);
+    else if (r >= 0.64) outCol.lerp(_cPat.set('#8d99ae'), 0.55);
+  } else if (pat === 'confetti') {
+    const cx = Math.floor((px + 2) * 11), cy = Math.floor((py + 2) * 11), cz = Math.floor((pz + 2) * 11);
+    const h = Math.abs((cx * 73856093) ^ (cy * 19349663) ^ (cz * 83492791)) % 19;
+    if (h < 6) outCol.lerp(_cPat.set(CONF_COLS[h]), 0.88);
+  } else if (pat === 'magma') {
+    const crack = 1 - Math.abs(Math.sin(px * 11 + Math.cos(pz * 9) * 1.6) * Math.cos(py * 10 + pz * 6));
+    if (crack > 0.72) {
+      const pulse = 0.78 + 0.22 * Math.sin(t * 4.2 + pz * 6);
+      outCol.lerp(_cPat.set(crack > 0.88 ? '#fff3b0' : '#ff5400'), smooth(0.72, 0.90, crack) * pulse);
+    }
+  } else if (pat === 'aurora') {
+    const rib = 0.5 + 0.5 * Math.sin(pz * 7.5 + py * 5.2 - t * 1.8 + Math.sin(px * 6) * 1.2);
+    _cPat.setHSL(0.42 + rib * 0.36, 0.85, 0.64, THREE.SRGBColorSpace);
+    outCol.lerp(_cPat, 0.68);
+  } else if (pat === 'gold' || pat === 'gold24k') {
+    const sheen = 0.5 + 0.5 * Math.sin(py * 9 + pz * 5 + t * 1.5);
+    outCol.lerp(_cPat.set('#fff8d6'), sheen * 0.45);
+  }
+}
+
 function paintFurGeo(geo, fur, t = 0) {
   const w = geo.userData.furW, meta = geo.userData.furMeta;
   const attr = geo.attributes.color;
@@ -71,16 +120,20 @@ function paintFurGeo(geo, fur, t = 0) {
   const innerHex = mixHex('#ff8fab', fur.belly, 0.32);
   _cMain.set(mainHex); _cDark.set(darkHex); _cBelly.set(bellyHex); _cInner.set(innerHex);
   const isOpal = fur.id === 'starlight';
+  const pat = fur.pattern || '';
   for (let i = 0, n = attr.count; i < n; i++) {
     const wd = w[i * 3], wb = w[i * 3 + 1], wi = w[i * 3 + 2];
-    const sh = meta[i * 2], ph = meta[i * 2 + 1];
+    const o = i * 5;
+    const sh = meta[o], ph = meta[o + 1];
     if (fur.rainbow) {
       const h0 = (((t * 0.16 + ph * 0.42) % 1) + 1) % 1;
       const hue = isOpal ? (0.58 + 0.28 * Math.sin(h0 * TAU)) : h0;
       _cMain.setHSL(hue, isOpal ? 0.68 : 0.78, isOpal ? 0.78 : 0.72, THREE.SRGBColorSpace);
       _cDark.setHSL((hue + 0.09) % 1, isOpal ? 0.66 : 0.74, 0.56, THREE.SRGBColorSpace);
     }
-    _cOut.copy(_cMain).lerp(_cDark, wd).lerp(_cBelly, wb).lerp(_cInner, wi).multiplyScalar(sh);
+    _cOut.copy(_cMain).lerp(_cDark, wd).lerp(_cBelly, wb).lerp(_cInner, wi);
+    if (pat) applyCoatPattern(pat, meta[o + 2], meta[o + 3], meta[o + 4], t, _cOut);
+    _cOut.multiplyScalar(sh);
     arr[i * 3] = _cOut.r; arr[i * 3 + 1] = _cOut.g; arr[i * 3 + 2] = _cOut.b;
   }
   attr.needsUpdate = true;
@@ -111,7 +164,7 @@ function buildCapyTorsoGeo() {
     const brisket = edge(patch(d, 0, -14, 28, 28), 0.32) * smooth(0.28, 0.02, p.y);
     return wRGB(saddle, Math.max(under, brisket) * 0.90, 0);
   }, [68, 48]);
-  return tagFurWeights(mergeParts([{ geo: torsoGeo }]), -0.34, 0.38, 0.82);
+  return tagFurWeights(mergeParts([{ geo: torsoGeo }], 1.18), -0.34, 0.38, 0.82);
 }
 
 function buildCapyHeadSpec() {
@@ -136,7 +189,7 @@ function buildCapyHeadSpec() {
     const chinBelly = smooth(-24, -44, pitch) * smooth(0.35, -0.25, d.z) * 0.72;
     return wRGB(Math.max(snoutDark, crownHint), chinBelly, 0);
   }, [76, 52]);
-  return { head, headGeo: tagFurWeights(mergeParts([{ geo: raw }]), -0.16, 0.28, 0.86) };
+  return { head, headGeo: tagFurWeights(mergeParts([{ geo: raw }], 1.18), -0.16, 0.28, 0.86) };
 }
 
 function buildCapyEarGeo() {
@@ -151,7 +204,7 @@ function buildCapyEarGeo() {
     const inner = smooth(0.28, 0.55, d.z) * edge(patch(d, 0, -6, 38, 42), 0.2);
     return wRGB(1 - inner * 0.6, 0, inner * 0.92);
   }, [28, 20]);
-  return tagFurWeights(mergeParts([{ geo: raw }]), -0.04, 0.14, 0.88);
+  return tagFurWeights(mergeParts([{ geo: raw }], 1.12), -0.04, 0.14, 0.88);
 }
 
 function buildCapyLegGeo(isBack) {
@@ -170,7 +223,7 @@ function buildCapyLegGeo(isBack) {
     warp: (p) => { if (p.y < 0) p.y *= 0.84; }
   });
   const pawGeo = blobGeo(paw, () => wRGB(0.92, 0, 0), [28, 18]);
-  return tagFurWeights(mergeParts([{ geo: shaft }, { geo: pawGeo }]), -len, 0.05, 0.80);
+  return tagFurWeights(mergeParts([{ geo: shaft }, { geo: pawGeo }], 1.14), -len, 0.05, 0.80);
 }
 
 // ---------------------------------------------------------------------------
@@ -259,21 +312,97 @@ function drawEyeshadowWash(ctx, S, mk, cx, cy, rx, ry, closed = false) {
   ctx.restore();
 }
 
+function drawSpecialEyeProp(ctx, S, sp, cx, cy, rx, ry, flip) {
+  if (sp === 'cucumber') {
+    const r = S * 0.38;
+    ctx.fillStyle = '#2d6a4f'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#95d5b2'; ctx.beginPath(); ctx.arc(cx, cy, r * 0.86, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#d8f3dc'; ctx.beginPath(); ctx.arc(cx, cy, r * 0.64, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#74c69d';
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU;
+      ctx.beginPath(); ctx.ellipse(cx + Math.cos(a) * r * 0.36, cy + Math.sin(a) * r * 0.36, r * 0.16, r * 0.07, a, 0, TAU); ctx.fill();
+    }
+    return true;
+  }
+  if (sp === 'starshades') {
+    drawMiniStar(ctx, cx, cy - S * 0.02, S * 0.48, INK);
+    drawMiniStar(ctx, cx, cy - S * 0.02, S * 0.43, '#ffd166');
+    drawMiniStar(ctx, cx, cy - S * 0.02, S * 0.32, '#7209b7');
+    ctx.strokeStyle = 'rgba(255,255,255,0.88)'; ctx.lineWidth = S * 0.045; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(cx - S * 0.14, cy - S * 0.14); ctx.lineTo(cx + S * 0.06, cy + S * 0.06); ctx.stroke();
+    return true;
+  }
+  if (sp === 'heartglasses') {
+    drawMiniHeart(ctx, cx, cy, S * 0.38, INK);
+    drawMiniHeart(ctx, cx, cy, S * 0.34, '#ffffff');
+    drawMiniHeart(ctx, cx, cy, S * 0.27, '#e61c5d');
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = S * 0.04; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(cx - S * 0.15, cy - S * 0.12); ctx.lineTo(cx - S * 0.03, cy + S * 0.02); ctx.stroke();
+    return true;
+  }
+  if (sp === 'cybervisor') {
+    ctx.fillStyle = '#0b132b';
+    ctx.fillRect(S * 0.06, cy - S * 0.24, S * 0.88, S * 0.46);
+    const g = ctx.createLinearGradient(0, cy - S * 0.2, S, cy + S * 0.2);
+    g.addColorStop(0, '#00f5d4'); g.addColorStop(0.55, '#00bbf9'); g.addColorStop(1, '#f15bb5');
+    ctx.fillStyle = g;
+    ctx.fillRect(S * 0.12, cy - S * 0.18, S * 0.76, S * 0.34);
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = S * 0.034;
+    ctx.beginPath(); ctx.arc(cx, cy - S * 0.01, S * 0.10, 0, TAU); ctx.stroke();
+    return true;
+  }
+  return false;
+}
+
+function drawSpecialEyeOverlay(ctx, S, sp, cx, cy, rx, ry, flip) {
+  if (sp === 'monocle') {
+    if (flip) {
+      ctx.fillStyle = 'rgba(180,240,255,0.32)'; ctx.beginPath(); ctx.arc(cx, cy, rx * 1.32, 0, TAU); ctx.fill();
+      ctx.strokeStyle = '#ffd166'; ctx.lineWidth = S * 0.056;
+      ctx.beginPath(); ctx.arc(cx, cy, rx * 1.32, 0, TAU); ctx.stroke();
+      ctx.lineWidth = S * 0.028; ctx.setLineDash([S * 0.035, S * 0.03]);
+      ctx.beginPath(); ctx.moveTo(cx + rx * 1.15, cy + ry * 0.5); ctx.quadraticCurveTo(S * 0.88, S * 0.88, S * 0.96, S * 0.98); ctx.stroke();
+      ctx.setLineDash([]);
+    } else {
+      ctx.strokeStyle = INK; ctx.lineWidth = S * 0.048; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(cx - rx * 0.8, cy - ry * 1.12); ctx.quadraticCurveTo(cx, cy - ry * 1.45, cx + rx * 0.9, cy - ry * 1.05); ctx.stroke();
+    }
+  } else if (sp === 'cleopatra') {
+    ctx.strokeStyle = '#ffd166'; ctx.lineWidth = S * 0.038; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(cx + rx * 0.5, cy + ry * 0.82); ctx.quadraticCurveTo(cx + rx * 1.2, cy + ry * 0.65, cx + rx * 1.55, cy + ry * 0.15); ctx.stroke();
+    ctx.fillStyle = '#ffd166'; ctx.beginPath(); ctx.arc(cx - rx * 0.1, cy - ry * 1.2, S * 0.038, 0, TAU); ctx.fill();
+  } else if (sp === 'masquerade') {
+    ctx.strokeStyle = '#ffd166'; ctx.lineWidth = S * 0.04; ctx.fillStyle = 'rgba(114,9,183,0.52)';
+    ctx.beginPath();
+    ctx.moveTo(S * 0.10, cy + S * 0.12);
+    ctx.quadraticCurveTo(cx, cy - S * 0.52, S * 0.94, cy - S * 0.34);
+    ctx.quadraticCurveTo(S * 0.84, cy + S * 0.34, S * 0.10, cy + S * 0.12);
+    ctx.fill(); ctx.stroke();
+  } else if (sp === 'shoujo') {
+    drawMiniStar(ctx, cx - rx * 0.25, cy - ry * 0.25, rx * 0.44, '#fff8d6');
+    drawMiniStar(ctx, cx + rx * 0.26, cy + ry * 0.22, rx * 0.28, '#ffd6ff');
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(cx + rx * 0.22, cy - ry * 0.34, rx * 0.14, 0, TAU); ctx.fill();
+  }
+}
+
 function capyEyeTile(mk, flip) {
   return faceTile(`capy_eye_${mk.id}_${flip ? 1 : 0}`, (ctx, S) => {
     mirrorCtx(ctx, S, flip);
     const cx = S * 0.45, cy = S * 0.57, rx = S * 0.265, ry = S * 0.325;
+    if (mk.special && drawSpecialEyeProp(ctx, S, mk.special, cx, cy, rx, ry, flip)) return;
     drawEyeshadowWash(ctx, S, mk, cx, cy, rx, ry);
     // Sclera & dark ink outline
     ctx.fillStyle = INK; ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, TAU); ctx.fill();
     ctx.fillStyle = '#fffafc'; ctx.beginPath(); ctx.ellipse(cx, cy + S * 0.008, rx * 0.9, ry * 0.9, 0, 0, TAU); ctx.fill();
-    // Rich warm espresso-plum anime iris
+    // Rich warm espresso-plum (or shoujo galaxy) anime iris
     const irx = rx * 0.78, iry = ry * 0.82, icy = cy + S * 0.028;
-    const iris = '#7c3f64';
+    const iris = mk.special === 'shoujo' ? '#b5179e' : '#7c3f64';
     const g = ctx.createLinearGradient(0, icy - iry, 0, icy + iry);
     g.addColorStop(0, tone(iris, { l: 0.42, s: 1.1 }));
     g.addColorStop(0.5, iris);
-    g.addColorStop(1, tone(iris, { l: 1.5, s: 0.95 }));
+    g.addColorStop(1, mk.special === 'shoujo' ? '#72efdd' : tone(iris, { l: 1.5, s: 0.95 }));
     ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(cx, icy, irx, iry, 0, 0, TAU); ctx.fill();
     ctx.strokeStyle = tone(iris, { l: 0.36 }); ctx.lineWidth = S * 0.022;
     ctx.beginPath(); ctx.ellipse(cx, icy, irx, iry, 0, 0, TAU); ctx.stroke();
@@ -307,6 +436,7 @@ function capyEyeTile(mk, flip) {
     }
     ctx.fillStyle = '#ffffff';
     ctx.beginPath(); ctx.arc(cx + rx * 0.28, cy + ry * 0.28, rx * 0.12, 0, TAU); ctx.fill();
+    if (mk.special) drawSpecialEyeOverlay(ctx, S, mk.special, cx, cy, rx, ry, flip);
   });
 }
 
@@ -314,13 +444,72 @@ function capyClosedEyeTile(mk, flip) {
   return faceTile(`capy_closed_${mk.id}_${flip ? 1 : 0}`, (ctx, S) => {
     mirrorCtx(ctx, S, flip);
     const cx = S * 0.45, cy = S * 0.57, rx = S * 0.265, ry = S * 0.325;
+    if (mk.special && drawSpecialEyeProp(ctx, S, mk.special, cx, cy, rx, ry, flip)) return;
     drawEyeshadowWash(ctx, S, mk, cx, cy, rx, ry, true);
     ctx.strokeStyle = INK; ctx.lineWidth = S * 0.068; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(cx - rx * 0.88, cy + ry * 0.02);
     ctx.quadraticCurveTo(cx, cy + ry * 0.54, cx + rx * 0.92, cy - ry * 0.02); ctx.stroke();
     ctx.lineWidth = S * 0.044;
     ctx.beginPath(); ctx.moveTo(cx + rx * 0.82, cy + ry * 0.04); ctx.lineTo(cx + rx * 1.18, cy - ry * 0.16); ctx.stroke();
+    if (mk.special) drawSpecialEyeOverlay(ctx, S, mk.special, cx, cy, rx, ry, flip);
   });
+}
+
+function drawCreativeBlushSticker(ctx, S, st) {
+  if (st === 'mustache') {
+    ctx.fillStyle = '#3d2314';
+    ctx.beginPath();
+    ctx.moveTo(S * 0.12, S * 0.52);
+    ctx.bezierCurveTo(S * 0.35, S * 0.26, S * 0.62, S * 0.72, S * 0.88, S * 0.42);
+    ctx.bezierCurveTo(S * 0.92, S * 0.32, S * 0.78, S * 0.26, S * 0.74, S * 0.36);
+    ctx.bezierCurveTo(S * 0.64, S * 0.54, S * 0.38, S * 0.50, S * 0.12, S * 0.52);
+    ctx.fill();
+  } else if (st === 'bandaid') {
+    ctx.save(); ctx.translate(S * 0.52, S * 0.50); ctx.rotate(-0.28);
+    ctx.fillStyle = '#f8ad9d'; ctx.beginPath(); ctx.roundRect(-S * 0.30, -S * 0.11, S * 0.60, S * 0.22, S * 0.09); ctx.fill();
+    ctx.fillStyle = '#ffdab9'; ctx.fillRect(-S * 0.10, -S * 0.10, S * 0.20, S * 0.20);
+    ctx.restore();
+  } else if (st === 'whiskers') {
+    ctx.strokeStyle = '#2a1328'; ctx.lineWidth = S * 0.042; ctx.lineCap = 'round';
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath(); ctx.moveTo(S * 0.24, S * (0.50 + i * 0.13)); ctx.lineTo(S * 0.82, S * (0.46 + i * 0.18)); ctx.stroke();
+    }
+  } else if (st === 'cherries') {
+    ctx.strokeStyle = '#2b9348'; ctx.lineWidth = S * 0.032;
+    ctx.beginPath(); ctx.moveTo(S * 0.42, S * 0.56); ctx.quadraticCurveTo(S * 0.52, S * 0.28, S * 0.56, S * 0.30);
+    ctx.lineTo(S * 0.62, S * 0.56); ctx.stroke();
+    for (const [cx, cy] of [[0.41, 0.59], [0.63, 0.59]]) {
+      ctx.fillStyle = '#e61c5d'; ctx.beginPath(); ctx.arc(S * cx, S * cy, S * 0.095, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(S * (cx - 0.03), S * (cy - 0.03), S * 0.026, 0, TAU); ctx.fill();
+    }
+  } else if (st === 'kiss') {
+    ctx.fillStyle = '#d90429';
+    ctx.beginPath(); ctx.moveTo(S * 0.28, S * 0.50);
+    ctx.quadraticCurveTo(S * 0.42, S * 0.34, S * 0.50, S * 0.44);
+    ctx.quadraticCurveTo(S * 0.58, S * 0.34, S * 0.72, S * 0.50);
+    ctx.quadraticCurveTo(S * 0.50, S * 0.68, S * 0.28, S * 0.50); ctx.fill();
+  } else if (st === 'rainbowst') {
+    const cols = ['#ff4d88', '#ffd166', '#80ed99', '#4cc9f0'];
+    cols.forEach((c, i) => {
+      ctx.strokeStyle = c; ctx.lineWidth = S * 0.042;
+      ctx.beginPath(); ctx.arc(S * 0.50, S * 0.62, S * (0.28 - i * 0.045), Math.PI, 0); ctx.stroke();
+    });
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(S * 0.26, S * 0.62, S * 0.075, 0, TAU); ctx.arc(S * 0.74, S * 0.62, S * 0.075, 0, TAU); ctx.fill();
+  } else if (st === 'butterfly') {
+    ctx.fillStyle = '#c77dff';
+    ctx.beginPath(); ctx.ellipse(S * 0.40, S * 0.44, S * 0.13, S * 0.09, 0.45, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(S * 0.60, S * 0.44, S * 0.13, S * 0.09, -0.45, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#72efdd';
+    ctx.beginPath(); ctx.ellipse(S * 0.43, S * 0.57, S * 0.09, S * 0.07, -0.35, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(S * 0.57, S * 0.57, S * 0.09, S * 0.07, 0.35, 0, TAU); ctx.fill();
+  } else if (st === 'lightning') {
+    ctx.fillStyle = '#ffd60a';
+    ctx.beginPath();
+    ctx.moveTo(S * 0.56, S * 0.26); ctx.lineTo(S * 0.36, S * 0.52); ctx.lineTo(S * 0.50, S * 0.52);
+    ctx.lineTo(S * 0.42, S * 0.76); ctx.lineTo(S * 0.66, S * 0.46); ctx.lineTo(S * 0.52, S * 0.46);
+    ctx.closePath(); ctx.fill();
+  }
 }
 
 function capyBlushTile(bl, flip) {
@@ -353,6 +542,8 @@ function capyBlushTile(bl, flip) {
       for (const [x, y, r, c] of [[0.40, 0.48, 0.12, '#ffffff'], [0.62, 0.55, 0.10, '#72efdd'], [0.56, 0.37, 0.08, '#fff3b0']]) {
         drawMiniStar(ctx, S * x, S * y, S * r, c);
       }
+    } else if (st) {
+      drawCreativeBlushSticker(ctx, S, st);
     }
   });
 }
@@ -397,8 +588,7 @@ function getSharedCapy() {
 }
 
 function getHatMat() {
-  if (!_hatMat) _hatMat = applyCelRimShader(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.08 }), { rimStrength: 0.2, celCrisp: 0.4 });
-  return _hatMat;
+  return critterMats().body;
 }
 
 function makeContactShadow() {
@@ -488,13 +678,14 @@ export function buildCapyInstance({ withLegs = true, castShadow = true } = {}) {
   for (const m of Object.values(hatMeshes)) m.castShadow = castShadow && m.castShadow;
   headGroup.add(headMesh, earL.m, earR.m, snoutMesh, faceGlamMesh, eyesOpenMesh, eyesClosedMesh, singMouthMesh, hatAnchor);
 
-  let lastFur = '', lastRainbowT = -1, lastMk = mk0.id, lastBl = bl0.id;
+  let lastFur = '', lastAnimT = -1, lastMk = mk0.id, lastBl = bl0.id, activeHatId = 'yuzu';
   const applyCosmetics = (eq = {}, t = 0) => {
     const fur = COSMETICS.fur.find(f => f.id === eq.fur) || COSMETICS.fur[0];
-    const rainbowDirty = Boolean(fur.rainbow) && (lastRainbowT < 0 || Math.abs(t - lastRainbowT) >= 0.05);
-    if (fur.id !== lastFur || rainbowDirty) {
+    const animCoat = Boolean(fur.rainbow || fur.pattern === 'magma' || fur.pattern === 'aurora' || fur.pattern === 'gold' || fur.pattern === 'gold24k');
+    const animDirty = animCoat && (lastAnimT < 0 || Math.abs(t - lastAnimT) >= 0.05);
+    if (fur.id !== lastFur || animDirty) {
       lastFur = fur.id;
-      if (fur.rainbow) lastRainbowT = t;
+      if (animCoat) lastAnimT = t;
       for (const g of furGeos) paintFurGeo(g, fur, t);
     }
     const mk = COSMETICS.makeup.find(m => m.id === eq.makeup) || mk0;
@@ -508,9 +699,10 @@ export function buildCapyInstance({ withLegs = true, castShadow = true } = {}) {
       lastBl = bl.id;
       faceGlamMesh.geometry = S.getBlush(bl);
     }
-    const activeHat = COSMETICS.hat.some(h => h.id === eq.hat) ? eq.hat : 'yuzu';
-    for (const [id, mesh] of Object.entries(hatMeshes)) mesh.visible = id === activeHat;
-    for (const gill of axolotlGills) gill.visible = activeHat === 'axolotl';
+    activeHatId = COSMETICS.hat.some(h => h.id === eq.hat) ? eq.hat : 'yuzu';
+    for (const [id, mesh] of Object.entries(hatMeshes)) mesh.visible = id === activeHatId;
+    for (const gill of axolotlGills) gill.visible = activeHatId === 'axolotl';
+    updateRigHats(hatMeshes, activeHatId, t);
   };
   applyCosmetics({ fur: 'pink', makeup: 'pinkglam', blush: 'hearts', hat: 'yuzu' }, 0);
 
@@ -573,7 +765,7 @@ export function createCapybara3D(scene, App) {
     },
     dispose: () => {
       inst.furGeos.forEach(g => g.dispose());
-      Object.values(inst.hatMeshes).forEach(m => m?.geometry?.dispose());
+      Object.values(inst.hatMeshes).forEach(m => disposeHatMesh(m));
       playerShadow.geometry.dispose();
       playerShadow.material.map?.dispose();
       playerShadow.material.dispose();

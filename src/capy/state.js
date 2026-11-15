@@ -98,6 +98,8 @@ export function createDefaultG() {
     name: 'Mochi',
     cozy: true,
     guide: true,
+    camLock: false,
+    totemsCleared: Array(6).fill(false),
     pearls: 6,
     squishies: Array(12).fill(false),
     yuzuStatues: Array(10).fill(false),
@@ -151,7 +153,7 @@ export function migrateSave(raw) {
 
   const merged = { ...def };
   const scalarKeys = [
-    'name', 'cozy', 'guide', 'pearls', 'lotus', 'party', 'talkedLottie',
+    'name', 'cozy', 'guide', 'camLock', 'pearls', 'lotus', 'party', 'talkedLottie',
     'swimUnlocked', 'singUnlocked', 'level', 'xp', 'hearts', 'maxHearts',
     'hunger', 'thirst', 'snacks', 'drinks',
     'tokens', 'goldenKey', 'activeChar', 'wishDust', 'pinnedQuest'
@@ -161,6 +163,7 @@ export function migrateSave(raw) {
   }
 
   merged.squishies = padBoolArray(rawG.squishies, 12, false);
+  merged.totemsCleared = padBoolArray(rawG.totemsCleared, 6, false);
   merged.yuzuStatues = padBoolArray(rawG.yuzuStatues, 10, false);
   merged.goldenChests = padBoolArray(rawG.goldenChests, 10, false);
   merged.waystones = padBoolArray(rawG.waystones, 11, true);
@@ -217,6 +220,7 @@ export const App = {
     yaw: 0,
     pitch: 0.42,
     dist: 20,
+    forwardLock: false,
     _snapped: false,
     set(y, p, d) {
       this.yaw = y;
@@ -286,23 +290,23 @@ export const App = {
     if (!G.squishies[0]) return { title: 'Chapter 1: First Squishy Rescue!', desc: 'Bounce on the Pink Slime Pad West of the Spa to reach Mochi!', x: -24, z: 15, prog: '0 / 1' };
     if (!App.hasSwim()) {
       const lit = World.ring.filter(p => p.lit).length;
-      if (!G.squishies[1]) return { title: 'Chapter 2: Bubblegum Meadow', desc: `Light all 5 Fairy Flower Pads in the West Meadow (${lit}/5) to rescue Peaches!`, x: -72, z: -12, prog: `${lit} / 5` };
+      if (!G.squishies[1]) return { title: 'Chapter 2: Blossom Rhythm Ring', desc: `Step on each glowing Target Petal in order (${lit}/5) & Jump over the shockwaves!`, x: -72, z: -12, prog: `${lit} / 5` };
       return { title: 'Chapter 2: Meadow Cliff Jumper', desc: 'Bounce up the Meadow Slime Pads to rescue Puddles & unlock Aqua-Swim!', x: -112, z: 16, prog: `${App.sqCount()} / 3` };
     }
     if (!App.hasSing()) {
-      if (!G.squishies[8]) return { title: 'Chapter 3: Sunset Sparkle Lagoon', desc: 'Cross the Wooden Bridge East & ride the Speed Rings to Starla!', x: 126, z: 18, prog: `${App.sqCount()} / 6` };
+      if (!G.squishies[8]) return { title: 'Chapter 3: Lagoon Reef Run', desc: 'Cross East Bridge, dodge Fizzy Urchins & boost through Speed Rings to Starla!', x: 126, z: 18, prog: `${App.sqCount()} / 6` };
       if (!G.squishies[9]) {
         const hp = World.hoops.filter(h => h.lit).length;
-        return { title: 'Chapter 3: Beach Hoop Dash', desc: `Dash through all 5 Beach Sparkle Hoops in SE Lagoon (${hp}/5)!`, x: 110, z: 50, prog: `${hp} / 5` };
+        return { title: 'Chapter 3: Tidal Hoop Gauntlet', desc: `Jump through bobbing Hoops & Slide [Shift] under Sweepers in SE Lagoon (${hp}/5)!`, x: 110, z: 50, prog: `${hp} / 5` };
       }
       if (!G.squishies[3]) return { title: 'Chapter 3: Heart Island Swim', desc: 'Swim to Heart Island in NW Bubblegum Meadow to rescue Gummy!', x: -92, z: -42, prog: `${App.sqCount()} / 6` };
       const tads = World.tads.filter(t => t.home).length;
-      return { title: 'Chapter 4: Lost Glow-Tadpoles', desc: `Find 3 Glow-Tadpoles in South Slime Marsh & lead them to Pip (${tads}/3)!`, x: -12, z: 60, prog: `${tads} / 3` };
+      return { title: 'Chapter 4: Skittish Glow-Tadpoles', desc: `Catch 3 skittish Tadpoles with Slide [Shift] & weave past Slime Geysers to Pip (${tads}/3)!`, x: -12, z: 60, prog: `${tads} / 3` };
     }
     if (!G.barriers.north) return { title: 'Chapter 5: The Crystal Gate', desc: 'Head North & use Sparkle Sing (X / E) to bloom the Crystal Gate!', x: 0, z: -34, prog: 'Sing (X)' };
     if (!G.squishies[10]) {
       const ch = World.chimes.filter(c => c.lit).length;
-      return { title: 'Chapter 5: Crystal Glow Cavern', desc: `Sing (X) to light all 3 Musical Crystal Chimes (${ch}/3)!`, x: -40, z: -72, prog: `${ch} / 3` };
+      return { title: 'Chapter 5: Harmonic Chime Sequence', desc: `Sing (X / E) at the glowing Target Chime in 1-2-3 order & jump Prism Waves (${ch}/3)!`, x: -40, z: -72, prog: `${ch} / 3` };
     }
     if (!Boss.cured) return { title: 'Finale: Cure King Wobble!', desc: `Sing (X) at Yuzu Buds & bump 3 Oranges into King Wobble (${Boss.hits}/3)!`, x: 0, z: -102, prog: `${Boss.hits} / 3` };
     if (App.sqCount() < 12) {
@@ -335,6 +339,7 @@ export const App = {
       const d = JSON.parse(localStorage.getItem(SAVE_KEY));
       if (!d) return false;
       replaceObjectContents(App.G, migrateSave(d));
+      App.cam.forwardLock = Boolean(App.G.camLock);
       replaceObjectContents(App.P.eq, {
         ...DEFAULT_EQ(),
         ...(d.eq && typeof d.eq === 'object' ? d.eq : {})
@@ -349,6 +354,7 @@ export const App = {
   resetNewGame() {
     const { G, P, Boss } = App;
     replaceObjectContents(G, createDefaultG());
+    App.cam.forwardLock = false;
     replaceObjectContents(P.eq, DEFAULT_EQ());
     P.x = 0;
     P.z = 5;

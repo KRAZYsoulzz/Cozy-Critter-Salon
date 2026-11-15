@@ -8,13 +8,15 @@ import { SFX } from './audio.js';
 import { Input } from './input.js';
 import { spawnParticle3D, burst3D } from './world.js';
 import { getNpcDialogue } from './npcs3d.js';
-import { triggerCameraBeat, updateCamera } from './camera.js';
+import { triggerCameraBeat, toggleCameraLock, updateCamera } from './camera.js';
 
-export { updateCamera };
+export { updateCamera, toggleCameraLock };
 
 const TRAIL_COLS = {
-  bubbles: '#caf0f8', petals: '#ffb3c6', hearts: '#ff4d88',
-  stars: '#ffd166', slime: '#80ffdb', galaxy: '#c77dff'
+  bubbles: '#caf0f8', petals: '#ffb3c6', hearts: '#ff4d88', donuts: '#ff70a6',
+  stars: '#ffd166', boba: '#ddb892', butterflies: '#bdb2ff', notes: '#00bbf9',
+  slime: '#80ffdb', duckies: '#ffd60a', snowflakes: '#caf0f8', coins: '#ffd700',
+  confetti: '#ff4d88', rainbows: '#00f5d4', galaxy: '#c77dff', crowns: '#ffd166'
 };
 let wakeCd = 0;
 let slideCd = 0;
@@ -177,6 +179,7 @@ function singOnBarriersAndClams(appRef, singR) {
   }
   World.clams.forEach(c => {
     if (c.open || dist2(P.x, P.z, c.x, c.z) >= singR) return;
+    if (appRef.Challenges && !appRef.Challenges.onClamSing(c, appRef)) return;
     c.open = true; c.mesh.material.emissive.set('#fff3b0'); G.pearls += 5;
     burst3D(c.x, P.y + 1, c.z, '#fff3b0', 16);
     appRef.engine?.pulseBloom?.(0.14, 0.28); Input.rumble(0.15, 0.28, 100); SFX.glam();
@@ -186,8 +189,11 @@ function singOnBarriersAndClams(appRef, singR) {
 
 function singOnChimesAndBuds(appRef, singR) {
   const { G, P, World } = appRef;
+  let sangChime = false;
   World.chimes.forEach((ch, idx) => {
-    if (ch.lit || dist2(P.x, P.z, ch.x, ch.z) >= singR) return;
+    if (sangChime || ch.lit || dist2(P.x, P.z, ch.x, ch.z) >= singR) return;
+    sangChime = true;
+    if (appRef.Challenges && !appRef.Challenges.onChimeSing(idx, appRef)) return;
     ch.lit = true; ch.mesh.material.color.set(ch.col); ch.mesh.material.emissive.set(ch.col);
     burst3D(ch.x, P.y + 2, ch.z, ch.col, 16);
     appRef.engine?.pulseBloom?.(0.14, 0.28); Input.rumble(0.15, 0.28, 100); SFX.pearl(idx * 2);
@@ -269,8 +275,10 @@ function syncNpcInteractPrompt(appRef) {
     if (!cur || cur._owner === 'npc' || dSpa < (cur.dist ?? 999)) {
       appRef.InteractPrompt = { text: 'Chat with Relaxing Mochi', key: 'A', x: spPos.x, y: 2.0, z: spPos.z, dist: dSpa, _owner: 'npc' };
     }
-  } else if (cur?._owner === 'npc') {
-    appRef.InteractPrompt = null;
+  } else if (cur?._owner === 'npc' || cur?._owner === 'totem') {
+    appRef.InteractPrompt = appRef.Challenges?.getNearbyPrompt?.(appRef) || null;
+  } else if (!cur) {
+    appRef.InteractPrompt = appRef.Challenges?.getNearbyPrompt?.(appRef) || null;
   }
 }
 
@@ -296,6 +304,7 @@ function performCometDash(appRef) {
 
 export function interactOrJump(appRef = App) {
   const { G, P, World } = appRef;
+  if (appRef.Challenges?.interactNearby?.(appRef)) return;
   if (appRef.Quests?.interactNearby?.(appRef)) return;
   if (appRef.Arcade?.interactNearby?.(appRef)) return;
   if (P.grounded) {
@@ -362,22 +371,33 @@ function emitSpeciesAndTrailVfx(dt, appRef) {
 function updatePlayerVelocity(dt, appRef) {
   const { G, P, cam } = appRef;
   const spec = activeSpec(appRef), boost = levelBoost(G);
+  const fwdLock = Boolean(cam.forwardLock);
+  if (fwdLock && Math.abs(Input.mx) > 0.04) {
+    cam.yaw -= Input.mx * 2.15 * dt;
+  }
   const fwdX = -Math.sin(cam.yaw), fwdZ = -Math.cos(cam.yaw);
   const rgtX = Math.cos(cam.yaw), rgtZ = -Math.sin(cam.yaw);
-  const moveX = Input.mx * rgtX - Input.my * fwdX;
-  const moveZ = Input.mx * rgtZ - Input.my * fwdZ;
+  const strafeMul = fwdLock ? 0.42 : 1.0;
+  const backMul = (fwdLock && Input.my > 0.1) ? 0.76 : 1.0;
+  const moveX = Input.mx * strafeMul * rgtX - Input.my * backMul * fwdX;
+  const moveZ = Input.mx * strafeMul * rgtZ - Input.my * backMul * fwdZ;
   const slideSpd = (spec.slideSpd || 28) * boost;
   const swimSpd = 16 * (spec.swimSpdMul || 1) * boost;
   const walkSpd = 18 * (spec.speedMul || 1) * boost;
   const maxSpd = P.slideT > 0 ? slideSpd : (P.inWater ? swimSpd : walkSpd);
   let tx = moveX * maxSpd, tz = moveZ * maxSpd;
   if (P.slideT > 0 && Math.hypot(Input.mx, Input.my) < 0.2) {
-    tx = Math.cos(P.ang) * maxSpd; tz = Math.sin(P.ang) * maxSpd;
+    const dashAng = fwdLock ? (-cam.yaw - Math.PI / 2) : P.ang;
+    tx = Math.cos(dashAng) * maxSpd; tz = Math.sin(dashAng) * maxSpd;
   }
   P.vx = lerp(P.vx, tx, clamp(dt * 12, 0, 1));
   P.vz = lerp(P.vz, tz, clamp(dt * 12, 0, 1));
   P.spd = Math.hypot(P.vx, P.vz);
-  if (P.spd > 1.2) {
+  if (fwdLock) {
+    P.ang = -cam.yaw - Math.PI / 2;
+    if (P.spd > 1.0) { P.wPh += dt * (P.spd * 0.9) * (Input.my > 0.2 ? -1 : 1); P.idleT = 0; }
+    else P.idleT += dt;
+  } else if (P.spd > 1.2) {
     P.ang = Math.atan2(P.vz, P.vx);
     P.wPh += dt * (P.spd * 0.9);
     P.idleT = 0;
@@ -517,6 +537,7 @@ function updateSlimesAndPickups(dt, appRef) {
 }
 
 function updateMeadowAndMarshQuests(dt, appRef) {
+  if (appRef.Challenges) return;
   const { G, P, World } = appRef;
   if (!G.squishies[1]) {
     World.ring.forEach(pad => {
@@ -554,10 +575,11 @@ function updateLagoonQuests(dt, appRef) {
     }
   });
   if (G.squishies[9]) return;
-  if (appRef.hoopTimer > 0 && !G.cozy) {
+  if (appRef.hoopTimer > 0) {
     appRef.hoopTimer -= dt;
     if (appRef.hoopTimer <= 0) World.hoops.forEach(h => { h.lit = false; h.mesh.material.color.set(h.start ? '#ff4d88' : '#ffd166'); });
   }
+  if (appRef.Challenges) return;
   World.hoops.forEach((h, i) => {
     if (h.lit || dist2(P.x, P.z, h.x, h.z) >= 3.4 || (!h.start && appRef.hoopTimer <= 0)) return;
     if (h.start) appRef.hoopTimer = 24;
@@ -638,6 +660,7 @@ export function updatePlay(dt, appRef = App) {
 
   if (Input.Start()) { Input.end(); SFX.ui(true); appRef.state = 'pause'; return; }
   if (Input.Y()) { Input.end(); SFX.glam(); appRef.state = 'glam'; return; }
+  if (Input.CamToggle()) { SFX.ui(true); toggleCameraLock(appRef); }
   if (Input.A()) interactOrJump(appRef);
   if (Input.B()) handleDodgeSlideOrDash(appRef);
   if (Input.X() && !appRef.Arcade?.isNearXInteract?.(appRef)) triggerSing(appRef);

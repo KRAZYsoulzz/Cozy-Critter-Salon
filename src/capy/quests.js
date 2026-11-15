@@ -798,7 +798,7 @@ export function initQuests(scene, app = DefaultApp) {
     for (const actSt of getStoryListData(appRef)) {
       if (!actSt.unlocked || actSt.step !== 1 || actSt.done) continue;
       const dm = dist2(P.x, P.z, actSt.x, actSt.z);
-      if (dm < 5.5) return makeQuestPrompt(`Collect ${actSt.name}'s Story Memory`, actSt.x, 2.0, actSt.z, dm, appRef);
+      if (dm < 5.5) return makeQuestPrompt(`Start ${actSt.name}'s Memory Trial`, actSt.x, 2.0, actSt.z, dm, appRef);
     }
     return null;
   }
@@ -882,6 +882,7 @@ export function initQuests(scene, app = DefaultApp) {
     for (const actSt of getStoryListData(appRef)) {
       if (!actSt.unlocked || actSt.step !== 1 || actSt.done) continue;
       if (dist2(P.x, P.z, actSt.x, actSt.z) >= 5.5) continue;
+      if (appRef.Challenges?.startStoryTrial) return appRef.Challenges.startStoryTrial(actSt, appRef);
       G.storyStep[actSt.sqIndex] = 2;
       playSfx('waystone', () => SFX.glam());
       appRef.Juice?.celebrationShower?.(actSt.x, appRef.surfaceY(actSt.x, actSt.z) + 1, actSt.z, '#ffd166');

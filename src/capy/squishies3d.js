@@ -5,8 +5,7 @@
 // ============================================================================
 import * as THREE from 'three';
 import { clamp, lerp, dist2, TAU, WATER_Y, SQUISHIES, CHAR_SPECS, COSMETICS } from './config.js';
-import { applyCelRimShader } from './capybara3d-parts.js';
-import { buildRigHats } from './capybara3d-hats.js';
+import { buildRigHats, updateRigHats } from './capybara3d-hats.js';
 import {
   makeBlob, blobGeo, tubeGeo, mergeParts, bakeShade, prim, starShapeGeo, heartShapeGeo,
   tone, mixHex, mixC, dir, yawPitch, patch, smooth, markTile, blushTile, layers, edge, spotW,
@@ -21,8 +20,7 @@ EMPTY_GEO.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9)
 EMPTY_GEO.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3));
 
 function getHatMat() {
-  if (!_hatMat) _hatMat = applyCelRimShader(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.08 }), { rimStrength: 0.2, celCrisp: 0.4 });
-  return _hatMat;
+  return critterMats().body;
 }
 
 // ---------------------------------------------------------------------------
@@ -632,21 +630,24 @@ function offsetArr(pos, pivot) {
   return [p[0] + pivot[0], p[1] + pivot[1], p[2] + pivot[2]];
 }
 
+const SMOOTH_AQUATIC_SPECIES = new Set(['frog', 'octo', 'narwhal', 'axolotl']);
+
 function getSquishyRigGeos(sqIndex) {
   if (_geoCache.has(sqIndex)) return _geoCache.get(sqIndex);
   const sq = SQUISHIES[sqIndex] || SQUISHIES[0];
   const pal = palette(sq);
   const spec = (BUILD[sq.sp] || BUILD.cat)(sq, pal);
+  const furAmt = SMOOTH_AQUATIC_SPECIES.has(sq.sp) ? 0.15 : 0.96;
   const keep = (list) => list.map(p => ({ ...p, keep: true }));
-  const bodyGeo = bakeShade(mergeParts(keep(spec.body)), 0.0, 0.75, 0.8);
-  const limbs = spec.limbs.map(l => ({ ...l, geo: bakeShade(mergeParts(keep(l.parts)), -0.25, 0.1, 0.84) }));
-  const tail = spec.tail ? { ...spec.tail, geo: mergeParts(keep(spec.tail.parts)) } : null;
-  const topperGeo = spec.topper?.length ? mergeParts(keep(spec.topper)) : null;
+  const bodyGeo = bakeShade(mergeParts(keep(spec.body), furAmt), 0.0, 0.75, 0.8);
+  const limbs = spec.limbs.map(l => ({ ...l, geo: bakeShade(mergeParts(keep(l.parts), furAmt), -0.25, 0.1, 0.84) }));
+  const tail = spec.tail ? { ...spec.tail, geo: mergeParts(keep(spec.tail.parts), furAmt) } : null;
+  const topperGeo = spec.topper?.length ? mergeParts(keep(spec.topper), furAmt * 0.5) : null;
   // Static all-in-one body for world Squishies (one draw call + outline)
   const staticParts = [...spec.body, ...(spec.topper || [])];
   for (const l of spec.limbs) for (const p of l.parts) staticParts.push({ ...p, pos: offsetArr(p.pos, l.pivot) });
   if (spec.tail) for (const p of spec.tail.parts) staticParts.push({ ...p, pos: offsetArr(p.pos, spec.tail.pivot) });
-  const npcBodyGeo = bakeShade(mergeParts(staticParts), 0.0, 0.75, 0.8);
+  const npcBodyGeo = bakeShade(mergeParts(staticParts, furAmt), 0.0, 0.75, 0.8);
   const face = buildFaceGeos(spec.head, spec.face);
   const geos = { sq, bodyGeo, limbs, tail, topperGeo, npcBodyGeo, ...face, hat: spec.hat || null };
   _geoCache.set(sqIndex, geos);
@@ -916,6 +917,7 @@ export function updatePlayableSquishy3D(t, app) {
     rig.squashPivot.scale.multiplyScalar(1 + Math.sin((rig._popT / 0.24) * Math.PI) * 0.14);
   }
   updatePlayableFaceAndShadow(rig, spec, P, app, t, showcase, inSpaFloat || inWaterFloat, visualY, chonky, baseFloor);
+  updateRigHats(rig.hatMeshes, rig._lastHat, t);
 }
 
 export function createSquishies3D(parentGroup, App) {

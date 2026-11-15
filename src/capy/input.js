@@ -171,9 +171,10 @@ export const Input = {
   RB()      { return this.gj(5) || this.kj('BracketRight') || this.vj('RB'); },
   LT()      { return this.gj(6) || this.kj('KeyF') || this.vj('LT'); },
   RT()      { return this.gj(7) || this.kj('KeyR') || this.vj('RT'); },
-  Select()  { return this.gj(8) || this.kj('KeyV') || this.vj('Select'); },
-  Start()   { return this.gj(9) || this.kj('Escape') || this.vj('Start'); },
-  MapKey()  { return this.gj(8) || this.kj('KeyM') || this.kj('Tab') || this.vj('Map'); }
+  Select()    { return this.gj(8) || this.kj('KeyV') || this.vj('Select'); },
+  Start()     { return this.gj(9) || this.kj('Escape') || this.vj('Start'); },
+  MapKey()    { return this.gj(8) || this.kj('KeyM') || this.kj('Tab') || this.vj('Map'); },
+  CamToggle() { return this.kj('KeyV') || this.gj(11) || this.vj('CamLock'); }
 };
 
 addEventListener('gamepadconnected', () => {

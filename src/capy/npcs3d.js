@@ -393,6 +393,7 @@ function getNpcGeos(n) {
   if (_npcCache.has(n.id)) return _npcCache.get(n.id);
   const pal = npcPalette(n);
   const spec = n.species === 'wolf' ? buildWolfNpc(n, pal) : (n.species === 'walrus' ? buildWalrusNpc(n, pal) : buildAxolotlNpc(n, pal));
+  const furAmt = (n.species === 'wolf' || n.species === 'walrus') ? 0.96 : 0.15;
   // Face blush defaults mirror both sides; walrus uses explicit per-pad decals instead
   const faceSpec = { ...spec.face };
   if (n.species === 'walrus') {
@@ -400,8 +401,8 @@ function getNpcGeos(n) {
     faceSpec.extra = [...(faceSpec.extra || []), { on: padBlush.on, d: padBlush.d, size: padBlush.size, tile: blushTile('dots', '#ff6f9c', false) }];
   }
   const geos = {
-    bodyGeo: bakeShade(mergeParts(spec.body), 0.0, 1.0, 0.8),
-    headGeo: mergeParts(spec.headParts),
+    bodyGeo: bakeShade(mergeParts(spec.body, furAmt), 0.0, 1.0, 0.8),
+    headGeo: mergeParts(spec.headParts, furAmt),
     ...buildFaceGeos(spec.head, faceSpec)
   };
   _npcCache.set(n.id, geos);

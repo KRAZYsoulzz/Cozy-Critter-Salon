@@ -11,7 +11,8 @@ import { App } from './state.js';
 import { SFX } from './audio.js';
 import { Input } from './input.js';
 import { iconSvg, speciesIconName } from './icons.js';
-import { checkPostRescueMilestones, eatSnack, drinkBeverage } from './gameplay.js';
+import { checkPostRescueMilestones, eatSnack, drinkBeverage, toggleCameraLock } from './gameplay.js';
+import { TOTEM_DEFS } from './challenges.js';
 
 const PRESETS = ['Mochi', 'Bella', 'Starla', 'Daisy', 'Peaches', 'Bubbles'];
 const STAMP_KEYS = [
@@ -37,8 +38,18 @@ const PAUSE_TAB_META = {
 };
 const QUALITY_MODES = ['auto', ...QUALITY_TIERS];
 const CHAR_IDS = ['capy', ...SQUISHIES.map((_, i) => `sq_${i}`)];
-const HAT_ICONS = { yuzu: 'yuzu', bow: 'hat', cupcake: 'sparkles', frog: 'frog', straw: 'hat', axolotl: 'axolotl', tiara: 'trophy', bunny: 'sparkles', halo: 'star', unicorn: 'unicorn' };
-const TRAIL_ICONS = { bubbles: 'pearl', petals: 'sparkles', hearts: 'heart', stars: 'star', butterflies: 'sparkles', slime: 'trail', snowflakes: 'sparkles', confetti: 'sparkles', galaxy: 'dust' };
+const HAT_ICONS = {
+  yuzu: 'yuzu', bow: 'hat', cupcake: 'sparkles', frog: 'frog', straw: 'hat',
+  axolotl: 'axolotl', tiara: 'trophy', bunny: 'sparkles', halo: 'star', unicorn: 'unicorn',
+  pancakes: 'yuzu', shark: 'narwhal', sundae: 'sparkles', jacuzzi: 'pearl', ramen: 'yuzu',
+  pirate: 'hat', octopusChef: 'octo', teapot: 'pearl', wizard: 'star', disco: 'sparkles',
+  cake: 'sparkles', ufo: 'star', solar: 'dust', chandelier: 'trophy'
+};
+const TRAIL_ICONS = {
+  bubbles: 'pearl', petals: 'sparkles', hearts: 'heart', donuts: 'yuzu', stars: 'star',
+  boba: 'pearl', butterflies: 'sparkles', notes: 'sparkles', slime: 'trail', duckies: 'duck',
+  snowflakes: 'sparkles', coins: 'token', confetti: 'sparkles', rainbows: 'star', galaxy: 'dust', crowns: 'trophy'
+};
 
 const _proj = new THREE.Vector3();
 let _staticPois = null;
@@ -123,6 +134,7 @@ function getStaticPois() {
   list.push({ kind: 'choir', x: ARCADE_SPOTS.puzzles.choir.x, z: ARCADE_SPOTS.puzzles.choir.z, name: 'Song Choir', yOff: 3.0 });
   list.push({ kind: 'dew', x: ARCADE_SPOTS.puzzles.dewOrbs.x, z: ARCADE_SPOTS.puzzles.dewOrbs.z, name: 'Dew Orbs', yOff: 2.8 });
   list.push({ kind: 'toy', x: ARCADE_SPOTS.toyBox.x, z: ARCADE_SPOTS.toyBox.z, name: 'Spa Toy Box', yOff: 2.4 });
+  TOTEM_DEFS.forEach(t => list.push({ kind: 'totem', idx: t.idx, x: t.x, z: t.z, name: `${t.name} Totem`, yOff: 3.6 }));
   SQUISHIES.forEach((sq, i) => list.push({ kind: 'squishy', idx: i, x: sq.x, z: sq.z, name: sq.name, yOff: 2.3 }));
   _staticPois = list;
   return list;
@@ -158,10 +170,9 @@ function createContainers(root) {
     '<div class="world-labels-layer"></div>',
     '<div class="hud-top">',
     '  <div class="hud-left-col"></div>',
-    '  <div class="hud-center-col"><div class="biome-ribbon"></div><div class="toast-stack"></div></div>',
+    '  <div class="hud-center-col"><div class="biome-ribbon"></div><div class="hud-minigame nook-card is-hidden"></div><div class="toast-stack"></div></div>',
     '  <div class="hud-right-col"><div class="quick-btn-row"></div><div class="quest-postcard nook-card nook-stitch"></div></div>',
     '</div>',
-    '<div class="hud-minigame nook-card is-hidden"></div>',
     '<div class="hud-interact is-hidden"></div>',
     '<div class="hud-controls"></div>',
     '<div class="hud-touch is-hidden"></div>'
@@ -630,10 +641,12 @@ function syncHudHeroAndMission(ui, dt, app) {
     ui.els.hudLeft.innerHTML = buildHeroAndStatsHtml(app);
   }
   const canCloset = app.hasSwim() || dist2(P.x, P.z, -18, -4) < 12;
-  const quickKey = `${SFX.muted}|${canCloset}`;
+  const fwdLock = Boolean(cam.forwardLock);
+  const quickKey = `${SFX.muted}|${canCloset}|${fwdLock}`;
   if (ui.keys.quick !== quickKey) {
     ui.keys.quick = quickKey;
     ui.els.quickBtns.innerHTML = [
+      btn('toggleCamLock', `${iconSvg('compass', { size: 16 })}<span>${fwdLock ? 'Fwd Lock [V]' : 'Orbit Cam [V]'}</span>`, fwdLock ? 'sm mint' : 'sm sky'),
       btn('toggleSound', iconSvg(SFX.muted ? 'soundOff' : 'soundOn', { size: 18 }), 'sm icon-sq'),
       btn('toggleFull', iconSvg('fullscreen', { size: 18 }), 'sm icon-sq'),
       canCloset ? btn('openGlam', iconSvg('closet', { size: 18 }), 'sm icon-sq berry') : '',
@@ -684,7 +697,7 @@ function syncHudControlsAndMg(ui, app) {
     }
   }
   const gp = Input.usingGP || Input.gpConnected;
-  const ctrlKey = `${gp}|${app.hasSwim()}|${app.hasSing()}|${canCloset}`;
+  const ctrlKey = `${gp}|${app.hasSwim()}|${app.hasSing()}|${canCloset}|${Boolean(app.cam.forwardLock)}`;
   if (ui.keys.ctrl !== ctrlKey) {
     ui.keys.ctrl = ctrlKey;
     const chip = (keySvg, kLabel, txt, on = true) =>
@@ -694,24 +707,32 @@ function syncHudControlsAndMg(ui, app) {
       chip('gamepadB', 'Shift', 'Slide / Dodge', app.hasSwim()),
       chip('gamepadX', 'E', 'Sing / Cure', app.hasSing()),
       canCloset ? chip('gamepadY', 'Q', 'Closet', true) : '',
+      `<span class="ctrl-chip"><span class="keycap">V</span><span>${app.cam.forwardLock ? 'Fwd Cam: ON' : 'Fwd Cam'}</span></span>`,
       `<span class="ctrl-chip"><span class="keycap">M</span><span>Map</span></span>`,
       `<span class="ctrl-chip"><span class="keycap">Esc</span><span>Pause</span></span>`
     ].join('');
   }
   const mg = app.Arcade?.minigameHud;
-  ui.els.mgHud.classList.toggle('is-hidden', !mg);
-  if (mg) {
-    const cd = Math.ceil(mg.countdown || 0);
-    const stars = Number(mg.starsEarned) || 0;
-    const mgKey = `${mg.id}|${cd}|${(mg.elapsed || 0).toFixed(1)}|${mg.checkpoints}|${mg.total}|${stars}`;
+  const chHud = !mg ? app.Challenges?.activeHud : null;
+  const hoopBanner = (!mg && !chHud && app.hoopTimer > 0 && !app.G.squishies[9])
+    ? { id: 'hoop_gauntlet', name: 'Tidal Hoop Gauntlet', remTime: app.hoopTimer, checkpoints: app.World.hoops.filter(h => h.lit).length, total: 5, noQuit: true }
+    : null;
+  const activeBanner = mg || chHud || hoopBanner;
+  ui.els.mgHud.classList.toggle('is-hidden', !activeBanner);
+  if (activeBanner) {
+    const cd = Math.ceil(activeBanner.countdown || 0);
+    const stars = Number(activeBanner.starsEarned) || 0;
+    const tVal = activeBanner.remTime !== undefined ? activeBanner.remTime : (activeBanner.elapsed || 0);
+    const tLbl = activeBanner.remTime !== undefined ? `${Math.max(0, tVal).toFixed(1)}s left` : `${tVal.toFixed(1)}s`;
+    const mgKey = `${activeBanner.id}|${cd}|${tVal.toFixed(1)}|${activeBanner.checkpoints}|${activeBanner.total}|${stars}`;
     if (ui.keys.mg !== mgKey) {
       ui.keys.mg = mgKey;
       const starHtml = stars > 0 ? `<span class="sticker-pill">${iconSvg('star', { size: 14 })}<span>${stars}/3 Stars</span></span>` : '';
       ui.els.mgHud.innerHTML = [
         cd > 0 ? `<span class="mg-countdown tnum">${cd}</span>` : iconSvg('trophy', { size: 22 }),
-        `<div><div><strong>${clean(mg.name || 'Skill Course')}</strong></div><div class="tnum">${(mg.elapsed || 0).toFixed(1)}s - Gate ${mg.checkpoints || 0}/${mg.total || 0}</div></div>`,
+        `<div><div><strong>${clean(activeBanner.name || 'Skill Trial')}</strong></div><div class="tnum">${tLbl} · ${activeBanner.checkpoints || 0}/${activeBanner.total || 0}</div></div>`,
         starHtml,
-        btn('mgQuit', 'Quit', 'sm wood')
+        activeBanner.noQuit ? '' : btn('mgQuit', 'Quit', 'sm wood')
       ].join('');
     }
   }
@@ -768,6 +789,7 @@ function formatPoiLabel(poi, app) {
     choir:    () => ({ icon: 'sparkles', text: poi.name, tag: 'Puzzle' }),
     dew:      () => ({ icon: 'sparkles', text: poi.name, tag: 'Puzzle' }),
     toy:      () => ({ icon: 'toy', text: poi.name, tag: 'Spa' }),
+    totem:    () => ({ icon: 'trophy', text: poi.name, tag: G.totemsCleared?.[poi.idx] ? 'Cleared' : 'Trial' }),
     squishy:  () => ({ icon: 'squishy', text: poi.name, tag: 'Rescue' })
   };
   return (map[poi.kind] ? map[poi.kind]() : { icon: 'sparkles', text: poi.name, tag: '' });
@@ -838,17 +860,24 @@ function syncWorldLabels(ui, app) {
 
 function buildCosmeticSwatch(cat, it) {
   if (cat === 'fur') {
-    const bg = it.rainbow
-      ? 'linear-gradient(135deg,#ff9ebb,#ffd166,#9bf6ff,#c8a8f9)'
-      : `radial-gradient(circle at 35% 35%, ${it.belly}, ${it.main} 60%, ${it.dark})`;
+    let bg = `radial-gradient(circle at 35% 35%, ${it.belly}, ${it.main} 60%, ${it.dark})`;
+    if (it.rainbow) bg = 'linear-gradient(135deg,#ff9ebb,#ffd166,#9bf6ff,#c8a8f9)';
+    else if (it.pattern === 'cow') bg = 'radial-gradient(circle at 30% 35%,#ff6b9d 26%,transparent 28%),radial-gradient(circle at 72% 68%,#ff6b9d 22%,#fff5f8 24%)';
+    else if (it.pattern === 'tiger') bg = 'repeating-linear-gradient(125deg,#ff922b 0 7px,#220d06 7px 11px)';
+    else if (it.pattern === 'tuxedo') bg = 'linear-gradient(90deg,#1f1b24 34%,#ffffff 34% 66%,#1f1b24 66%)';
+    else if (it.pattern === 'confetti') bg = 'radial-gradient(circle at 28% 32%,#ff4d88 14%,transparent 16%),radial-gradient(circle at 68% 36%,#00bbf9 14%,transparent 16%),radial-gradient(circle at 48% 72%,#fee440 15%,#fff8f0 17%)';
+    else if (it.pattern === 'magma') bg = 'linear-gradient(135deg,#2b090c,#ff5400 55%,#ffd166)';
+    else if (it.pattern === 'aurora') bg = 'linear-gradient(135deg,#1b1f4a,#00f5d4 50%,#c77dff)';
+    else if (it.pattern === 'gold') bg = 'linear-gradient(135deg,#fff6cc,#ffd700 52%,#b8860b)';
     return `<div class="swatch-preview" style="background:${bg}"></div>`;
   }
   if (cat === 'makeup') {
     const col = it.shadow === 'rainbow' ? '#ff7eb9' : (it.shadow || '#e5d4ce');
-    return `<div class="swatch-preview" style="background:${col}28">${iconSvg('makeup', { size: 30, color: col })}</div>`;
+    const ic = it.special === 'starshades' || it.special === 'shoujo' ? 'star' : (it.special === 'heartglasses' ? 'heart' : 'makeup');
+    return `<div class="swatch-preview" style="background:${col}28">${iconSvg(ic, { size: 30, color: col })}</div>`;
   }
   if (cat === 'blush') {
-    const ic = it.sticker === 'heart' ? 'heart' : (it.sticker === 'stars' ? 'star' : (it.sticker === 'pearls' ? 'pearl' : (it.sticker === 'berry' ? 'yuzu' : 'blush')));
+    const ic = it.sticker === 'heart' || it.sticker === 'kiss' ? 'heart' : (it.sticker === 'stars' || it.sticker === 'lightning' ? 'star' : (it.sticker === 'pearls' ? 'pearl' : (it.sticker === 'berry' || it.sticker === 'cherries' ? 'yuzu' : 'blush')));
     return `<div class="swatch-preview" style="background:${it.color}33">${iconSvg(ic, { size: 28, color: it.color })}</div>`;
   }
   if (cat === 'hat') return `<div class="swatch-preview" style="background:#FFF3E2">${iconSvg(HAT_ICONS[it.id] || 'hat', { size: 30 })}</div>`;
@@ -1208,11 +1237,13 @@ function buildPauseBodyHtml(ui, app) {
     return `<div class="stat-pills-row"><span class="mini-stat tnum">${iconSvg('gacha', { size: 16 })}<span>Album ${ownedSet.size}/${GACHA_ITEMS.length}</span></span>` +
       `<span class="mini-stat tnum">${iconSvg('dust', { size: 16 })}<span>Wish Dust ${G.wishDust || 0}/3</span></span>` +
       `<span class="mini-stat tnum">${iconSvg('chest', { size: 16 })}<span>Chests ${(G.goldenChests || []).filter(Boolean).length}/10</span></span>` +
-      `<span class="mini-stat tnum">${iconSvg('cave', { size: 16 })}<span>Caves ${(G.cavesCleared || []).filter(Boolean).length}/6</span></span></div>` +
+      `<span class="mini-stat tnum">${iconSvg('cave', { size: 16 })}<span>Caves ${(G.cavesCleared || []).filter(Boolean).length}/6</span></span>` +
+      `<span class="mini-stat tnum">${iconSvg('trophy', { size: 16 })}<span>Totems ${(G.totemsCleared || []).filter(Boolean).length}/6</span></span></div>` +
       `<div class="list-card-grid">${gachaCards}</div>`;
   }
   const qLabel = app.quality.mode === 'auto' ? `Auto (${app.quality.tier})` : app.quality.mode;
   return '<div class="list-card-grid">' +
+    `<div class="info-tile"><strong>Camera View Mode [V]</strong>${btn('toggleCamLock', app.cam.forwardLock ? 'Forward-Lock View: ON' : 'Free Orbit View: ON', app.cam.forwardLock ? 'mint' : 'sky')}</div>` +
     `<div class="info-tile"><strong>Graphics Quality</strong>${btn('cycleQuality', `Quality: ${clean(qLabel)}`, 'sky')}</div>` +
     `<div class="info-tile"><strong>All Audio (SFX + Music)</strong>${btn('toggleSound', SFX.muted ? 'Unmute Audio' : 'Mute Audio', SFX.muted ? 'wood' : 'mint')}</div>` +
     `<div class="info-tile"><strong>Background Music</strong>${btn('toggleMusic', SFX.musicMuted ? 'Music: OFF' : 'Music: ON', SFX.musicMuted ? 'wood' : 'mint')}</div>` +
@@ -1232,7 +1263,7 @@ function syncPause(ui, app) {
 
   const { G, P } = app;
   const pinKey = G.mapPin ? `${Math.round(G.mapPin.x)},${Math.round(G.mapPin.z)}` : '';
-  const key = `${ui.pauseTab}|${ui.selectedBiome ?? 0}|${pinKey}|${Math.round(P.x)}|${Math.round(P.z)}|${Math.round((P.ang || 0) * 10)}|${G.waystones?.join('')}|${G.cavesCleared?.join('')}|${G.goldenChests?.join('')}|${G.squishies?.join('')}|${G.pinnedQuest}|${G.gachaOwned?.length}|${G.wishDust}|${app.quality.mode}|${app.quality.tier}|${SFX.muted}|${SFX.musicMuted}|${Input.gpConnected}|${Input.invertCamY}|${Input.invertCamX}|${G.guide}|${G.cozy}`;
+  const key = `${ui.pauseTab}|${ui.selectedBiome ?? 0}|${pinKey}|${Math.round(P.x)}|${Math.round(P.z)}|${Math.round((P.ang || 0) * 10)}|${G.waystones?.join('')}|${G.cavesCleared?.join('')}|${G.totemsCleared?.join('')}|${G.goldenChests?.join('')}|${G.squishies?.join('')}|${G.pinnedQuest}|${G.gachaOwned?.length}|${G.wishDust}|${app.quality.mode}|${app.quality.tier}|${SFX.muted}|${SFX.musicMuted}|${Input.gpConnected}|${Input.invertCamY}|${Input.invertCamX}|${G.guide}|${G.cozy}|${Boolean(app.cam.forwardLock)}`;
   if (ui.keys.pause !== key) {
     ui.keys.pause = key;
     const tabsHtml = PAUSE_TABS.map((tId, i) => btn('pauseTab', `${iconSvg(PAUSE_TAB_META[tId].icon, { size: 16 })}<span>${PAUSE_TAB_META[tId].label}</span>`, i === ui.pauseTab ? 'primary sm' : 'sm', `data-tab="${i}"`)).join('');
@@ -1443,6 +1474,7 @@ function bindActions(ui, app) {
     toggleMusic: () => { SFX.toggleMusic(); },
     toggleInvertCamY: () => { Input.toggleInvertCamY(); SFX.ui(true); },
     toggleInvertCamX: () => { Input.toggleInvertCamX(); SFX.ui(true); },
+    toggleCamLock: () => { SFX.ui(true); toggleCameraLock(app); },
     eatSnack: () => { eatSnack(app); },
     drinkBeverage: () => { drinkBeverage(app); },
     toggleFull: () => toggleFullscreen(),
@@ -1494,7 +1526,7 @@ function bindActions(ui, app) {
     toyToggle: (d) => { app.Arcade?.toggleSpaToy?.(d.tid); },
     arcadeOpt: (d) => { app.Arcade?.overlay?.options?.[Number(d.idx)]?.onClick?.(); },
     arcadeClose: () => { app.Arcade?.overlay?.close?.(); SFX.ui(true); },
-    mgQuit: () => { app.Arcade?.quitMinigame?.(); SFX.ui(true); }
+    mgQuit: () => { app.Arcade?.quitMinigame?.(); app.Challenges?.quitTrial?.(); SFX.ui(true); }
   };
 
   ui.els.root.addEventListener('click', e => {

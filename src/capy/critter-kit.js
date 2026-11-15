@@ -276,10 +276,10 @@ export function mergeDecals(list) {
 }
 
 // ---------------------------------------------------------------------------
-// PART MERGING  (adds per-vertex aFx = [gloss, glow])
-//   part = { geo, color?, gloss?, glow?, pos?, rot?, scale?, keep? }
+// PART MERGING  (adds per-vertex aFx = [gloss, glow, fur])
+//   part = { geo, color?, gloss?, glow?, fur?, pos?, rot?, scale?, keep? }
 // ---------------------------------------------------------------------------
-export function mergeParts(parts) {
+export function mergeParts(parts, defaultFur = 0.88) {
   const geos = [];
   for (const p of parts) {
     if (!p || !p.geo) continue;
@@ -299,16 +299,23 @@ export function mergeParts(parts) {
       for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
       g.setAttribute('color', new THREE.BufferAttribute(a, 3));
     }
-    const fx = new Float32Array(n * 2);
-    for (let i = 0; i < n; i++) { fx[i * 2] = p.gloss || 0; fx[i * 2 + 1] = p.glow || 0; }
-    g.setAttribute('aFx', new THREE.BufferAttribute(fx, 2));
+    const gloss = p.gloss || 0;
+    const glow = p.glow || 0;
+    const fur = p.fur !== undefined ? p.fur : (gloss > 0.2 ? 0.0 : defaultFur);
+    const fx = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      fx[i * 3] = gloss;
+      fx[i * 3 + 1] = glow;
+      fx[i * 3 + 2] = fur;
+    }
+    g.setAttribute('aFx', new THREE.BufferAttribute(fx, 3));
     geos.push(g);
   }
   for (const p of parts) if (p && p.geo && !p.keep) p.geo.dispose();
   if (!geos.length) {
     const g = new THREE.BufferGeometry();
     for (const k of ['position', 'normal', 'color']) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(0), 3));
-    g.setAttribute('aFx', new THREE.BufferAttribute(new Float32Array(0), 2));
+    g.setAttribute('aFx', new THREE.BufferAttribute(new Float32Array(0), 3));
     return g;
   }
   const m = BufferGeometryUtils.mergeGeometries(geos, false);
@@ -587,19 +594,175 @@ export function markTile(kind, col, edge = '#ffffff') {
 }
 
 // ---------------------------------------------------------------------------
-// MATERIALS
+// SEAMLESS MULTI-SCALE PLUSH / BRUSHED FUR TEXTURE & MATERIALS
 // ---------------------------------------------------------------------------
-function addFxShader(mat) {
-  mat.customProgramCacheKey = () => 'critter_fx_v1';
+let _furTex = null;
+export function getPlushFurTex() {
+  if (_furTex) return _furTex;
+  const S = 512;
+  const cv = document.createElement('canvas');
+  cv.width = S; cv.height = S;
+  const cx = cv.getContext('2d');
+  cx.fillStyle = '#808080';
+  cx.fillRect(0, 0, S, S);
+
+  let seed = 918273;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+
+  const drawWrapped = (fn, margin = 96) => {
+    const oxs = [0, -S, S], oys = [0, -S, S];
+    for (const ox of oxs) {
+      for (const oy of oys) fn(ox, oy, margin);
+    }
+  };
+
+  // Layer 1: Macro plush fur tufts (survive mipmapping at gameplay camera distance)
+  cx.lineCap = 'round';
+  for (let i = 0; i < 110; i++) {
+    const x = rnd() * S, y = rnd() * S;
+    const w = 15 + rnd() * 13, len = 46 + rnd() * 42;
+    const tilt = (rnd() - 0.5) * 18;
+    const bright = rnd() < 0.52;
+    const v = bright ? Math.round(156 + rnd() * 44) : Math.round(62 + rnd() * 38);
+    const alpha = 0.22 + rnd() * 0.16;
+    drawWrapped((ox, oy) => {
+      const gx = x + ox, gy = y + oy;
+      if (gx < -96 || gx > S + 96 || gy < -96 || gy > S + 96) return;
+      cx.strokeStyle = `rgba(${v},${v},${v},${alpha.toFixed(3)})`;
+      cx.lineWidth = w;
+      cx.beginPath();
+      cx.moveTo(gx, gy);
+      cx.quadraticCurveTo(gx + tilt * 0.6, gy + len * 0.5, gx + tilt, gy + len);
+      cx.stroke();
+    });
+  }
+
+  // Layer 2: Medium brushed coat locks (tapered directional hair bundles)
+  for (let i = 0; i < 360; i++) {
+    const x = rnd() * S, y = rnd() * S;
+    const w = 5.0 + rnd() * 5.8, len = 24 + rnd() * 30;
+    const tilt = (rnd() - 0.5) * 12;
+    const wave = (rnd() - 0.5) * 7;
+    const v = rnd() < 0.54 ? Math.round(168 + rnd() * 56) : Math.round(48 + rnd() * 44);
+    const alpha = 0.26 + rnd() * 0.18;
+    drawWrapped((ox, oy) => {
+      const gx = x + ox, gy = y + oy;
+      if (gx < -64 || gx > S + 64 || gy < -64 || gy > S + 64) return;
+      cx.strokeStyle = `rgba(${v},${v},${v},${alpha.toFixed(3)})`;
+      cx.lineWidth = w;
+      cx.beginPath();
+      cx.moveTo(gx, gy);
+      cx.quadraticCurveTo(gx + tilt * 0.4 + wave, gy + len * 0.52, gx + tilt, gy + len);
+      cx.stroke();
+    });
+  }
+
+  // Layer 3: Crisp guard hairs & plush velvet micro-fibers (visible in Closet & close-ups)
+  for (let i = 0; i < 950; i++) {
+    const x = rnd() * S, y = rnd() * S;
+    const w = 1.8 + rnd() * 2.4, len = 12 + rnd() * 18;
+    const tilt = (rnd() - 0.5) * 6.5;
+    const v = rnd() < 0.55 ? Math.round(186 + rnd() * 62) : Math.round(36 + rnd() * 46);
+    const alpha = 0.28 + rnd() * 0.22;
+    drawWrapped((ox, oy) => {
+      const gx = x + ox, gy = y + oy;
+      if (gx < -32 || gx > S + 32 || gy < -32 || gy > S + 32) return;
+      cx.strokeStyle = `rgba(${v},${v},${v},${alpha.toFixed(3)})`;
+      cx.lineWidth = w;
+      cx.beginPath();
+      cx.moveTo(gx, gy);
+      cx.lineTo(gx + tilt, gy + len);
+      cx.stroke();
+    });
+  }
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  tex.colorSpace = THREE.NoColorSpace;
+  _furTex = tex;
+  return tex;
+}
+
+export function addFxShader(mat) {
+  const furTex = getPlushFurTex();
+  mat.customProgramCacheKey = () => 'critter_fx_fur_v2';
   mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uFurTex = { value: furTex };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 aFx;\nvarying vec2 vFx;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFx = aFx;');
+      .replace(
+        '#include <common>',
+        '#include <common>\nattribute vec3 aFx;\nvarying vec3 vFx;\nvarying vec3 vFurPos;\nvarying vec3 vFurNrm;'
+      )
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvFx = aFx;\nvFurPos = position;\nvFurNrm = normalize(normal);'
+      );
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vFx;')
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.22, vFx.x);')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.35, vFx.x);')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vFx.y;');
+      .replace(
+        '#include <common>',
+        `#include <common>
+         uniform sampler2D uFurTex;
+         varying vec3 vFx;
+         varying vec3 vFurPos;
+         varying vec3 vFurNrm;
+         float sampleTriplanarFur(vec3 p, vec3 n) {
+           vec3 w = pow(abs(normalize(n)), vec3(4.0));
+           w /= max(w.x + w.y + w.z, 1e-4);
+           float s1 = 2.15;
+           float cX = texture2D(uFurTex, vec2(p.z, p.y * 0.92 + p.z * 0.22) * s1).r;
+           float cY = texture2D(uFurTex, vec2(p.x, p.z * 0.92) * s1).r;
+           float cZ = texture2D(uFurTex, vec2(p.x, p.y * 0.92) * s1).r;
+           float macro = cX * w.x + cY * w.y + cZ * w.z;
+           float s2 = 4.75;
+           float fX = texture2D(uFurTex, vec2(p.z + 0.37, p.y * 0.95 + 0.19) * s2).r;
+           float fY = texture2D(uFurTex, vec2(p.x + 0.37, p.z * 0.95 + 0.19) * s2).r;
+           float fZ = texture2D(uFurTex, vec2(p.x + 0.37, p.y * 0.95 + 0.19) * s2).r;
+           float micro = fX * w.x + fY * w.y + fZ * w.z;
+           return mix(macro, micro, 0.42);
+         }`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+         float furAmt = clamp(vFx.z, 0.0, 1.45);
+         float furSample = furAmt > 0.01 ? sampleTriplanarFur(vFurPos, vFurNrm) : 0.5;
+         float furShade = 1.0 + (furSample - 0.5) * 0.34 * furAmt;
+         diffuseColor.rgb *= furShade;`
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+         float plushRough = clamp(0.91 + (0.5 - furSample) * 0.10 * furAmt, 0.78, 0.99);
+         roughnessFactor = mix(plushRough, 0.18, clamp(vFx.x, 0.0, 1.0));`
+      )
+      .replace(
+        '#include <metalnessmap_fragment>',
+        '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.38, clamp(vFx.x, 0.0, 1.0));'
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+         if (furAmt > 0.05) {
+           vec3 dPosDx = dFdx(vViewPosition);
+           vec3 dPosDy = dFdy(vViewPosition);
+           vec3 r1 = cross(dPosDy, normal);
+           vec3 r2 = cross(normal, dPosDx);
+           float det = dot(dPosDx, r1);
+           if (abs(det) > 1e-8) {
+             float hScale = 0.0115 * furAmt;
+             float dHx = dFdx(furSample) * hScale;
+             float dHy = dFdy(furSample) * hScale;
+             vec3 vGrad = (det < 0.0 ? -1.0 : 1.0) * (dHx * r1 + dHy * r2);
+             normal = normalize(abs(det) * normal - vGrad);
+           }
+         }`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vFx.y;'
+      );
   };
   return mat;
 }
@@ -622,8 +785,8 @@ export function critterMats() {
   if (_mats) return _mats;
   const A = getAtlas();
   const body = applyCelRimShader(addFxShader(new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.62, metalness: 0.0, envMapIntensity: 0.6
-  })), { rimHex: '#fff3e8', rimStrength: 0.16, celCrisp: 0.6 });
+    vertexColors: true, roughness: 0.90, metalness: 0.0, envMapIntensity: 0.16
+  })), { rimHex: '#fff3e8', rimStrength: 0.09, celCrisp: 0.34 });
   const face = new THREE.MeshStandardMaterial({
     map: A.tex, transparent: true, depthWrite: false, roughness: 0.3, metalness: 0,
     emissive: '#ffffff', emissiveMap: A.tex, emissiveIntensity: 0.16,

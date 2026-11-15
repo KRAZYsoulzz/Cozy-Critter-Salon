@@ -3,7 +3,11 @@
 // ============================================================================
 import * as THREE from 'three';
 import { TAU, clamp, lerp } from './config.js';
-import { mergeParts } from './capybara3d-parts.js';
+import { mergeParts as mergeCritterParts, critterMats } from './critter-kit.js';
+import { LAVISH_HATS, updateRigHats, disposeHatMesh } from './capybara3d-hats-lavish.js';
+
+export { updateRigHats, disposeHatMesh };
+const mergeParts = (parts, fur = 0) => mergeCritterParts(parts, fur);
 
 function makeDimpledSphere(radius, wSegs, hSegs, amp, freq) {
   const g = new THREE.SphereGeometry(radius, wSegs, hSegs);
@@ -177,9 +181,6 @@ function buildAxolotlHat(mat) {
 }
 
 function buildTiaraHat(mat) {
-  const crownMat = mat.clone();
-  crownMat.metalness = 0.36;
-  crownMat.roughness = 0.24;
   const hs = new THREE.Shape();
   hs.moveTo(0, -0.038);
   hs.bezierCurveTo(-0.065, 0.012, -0.035, 0.065, 0, 0.022);
@@ -187,23 +188,23 @@ function buildTiaraHat(mat) {
   const heartGem = new THREE.ExtrudeGeometry(hs, { depth: 0.025, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 2 });
 
   const yLift = 0.02;
-  const parts = [{ geo: new THREE.TorusGeometry(0.24, 0.026, 10, 30, Math.PI * 1.15), pos: [0, 0.05 + yLift, -0.02], rot: [Math.PI / 2, 0, -Math.PI * 0.075], color: '#ffd166' }];
+  const parts = [{ geo: new THREE.TorusGeometry(0.24, 0.026, 10, 30, Math.PI * 1.15), pos: [0, 0.05 + yLift, -0.02], rot: [Math.PI / 2, 0, -Math.PI * 0.075], color: '#ffd166', gloss: 0.92 }];
   for (let i = 0; i < 15; i++) {
     const a = lerp(-Math.PI * 0.52, Math.PI * 0.52, i / 14);
-    parts.push({ geo: new THREE.SphereGeometry(0.018, 8, 6), pos: [Math.sin(a) * 0.24, 0.05 + yLift, Math.cos(a) * 0.24 - 0.02], color: '#ffe699' });
+    parts.push({ geo: new THREE.SphereGeometry(0.018, 8, 6), pos: [Math.sin(a) * 0.24, 0.05 + yLift, Math.cos(a) * 0.24 - 0.02], color: '#ffe699', gloss: 0.9 });
   }
   const peaks = [[-0.20, 0.08, 0.12, 0.14], [-0.11, 0.15, 0.19, 0.20], [0, 0.20, 0.22, 0.30], [0.11, 0.15, 0.19, 0.20], [0.20, 0.08, 0.12, 0.14]];
   peaks.forEach(([px, py, pz, h], idx) => {
     const rotZ = -px * 1.15;
-    parts.push({ geo: new THREE.ConeGeometry(0.042, h, 8), pos: [px, py + yLift + h * 0.32, pz], rot: [0.18, 0, rotZ], color: '#ffd166' });
-    parts.push({ geo: new THREE.SphereGeometry(0.025, 10, 8), pos: [px - Math.sin(rotZ) * h * 0.36, py + yLift + h * 0.82, pz + 0.02], color: '#ffe699' });
-    if (idx === 2) parts.push({ geo: heartGem, pos: [0, 0.165 + yLift, 0.228], color: '#ff4d88' });
-    else parts.push({ geo: new THREE.OctahedronGeometry(idx === 1 || idx === 3 ? 0.032 : 0.024, 0), pos: [px, 0.125 + yLift - Math.abs(idx - 2) * 0.015, pz + 0.022], color: idx === 1 || idx === 3 ? '#72efdd' : '#c77dff' });
+    parts.push({ geo: new THREE.ConeGeometry(0.042, h, 8), pos: [px, py + yLift + h * 0.32, pz], rot: [0.18, 0, rotZ], color: '#ffd166', gloss: 0.92 });
+    parts.push({ geo: new THREE.SphereGeometry(0.025, 10, 8), pos: [px - Math.sin(rotZ) * h * 0.36, py + yLift + h * 0.82, pz + 0.02], color: '#ffe699', gloss: 0.9 });
+    if (idx === 2) parts.push({ geo: heartGem, pos: [0, 0.165 + yLift, 0.228], color: '#ff4d88', gloss: 0.98, glow: 0.25 });
+    else parts.push({ geo: new THREE.OctahedronGeometry(idx === 1 || idx === 3 ? 0.032 : 0.024, 0), pos: [px, 0.125 + yLift - Math.abs(idx - 2) * 0.015, pz + 0.022], color: idx === 1 || idx === 3 ? '#72efdd' : '#c77dff', gloss: 0.98, glow: 0.25 });
   });
   for (const s of [-1, 1]) {
-    parts.push({ geo: new THREE.TorusGeometry(0.058, 0.012, 6, 14, Math.PI), pos: [s * 0.075, 0.135 + yLift, 0.215], rot: [0.2, s * 0.35, 0], color: '#ffd166' });
+    parts.push({ geo: new THREE.TorusGeometry(0.058, 0.012, 6, 14, Math.PI), pos: [s * 0.075, 0.135 + yLift, 0.215], rot: [0, s * 0.35, 0], color: '#ffd166', gloss: 0.92 });
   }
-  const mesh = new THREE.Mesh(mergeParts(parts), crownMat);
+  const mesh = new THREE.Mesh(mergeParts(parts), mat);
   mesh.castShadow = mesh.receiveShadow = true;
   return { mesh };
 }
@@ -283,17 +284,14 @@ function buildBunnyHat(mat) {
 }
 
 function buildHaloHat(mat) {
-  const haloMat = mat.clone();
-  haloMat.emissive = new THREE.Color('#ffd166');
-  haloMat.emissiveIntensity = 0.55;
   const parts = [
-    { geo: new THREE.TorusGeometry(0.24, 0.030, 10, 28), pos: [0, 0.26, 0.02], rot: [Math.PI / 2, 0, 0], color: '#ffe66d' }
+    { geo: new THREE.TorusGeometry(0.24, 0.030, 10, 28), pos: [0, 0.26, 0.02], rot: [Math.PI / 2, 0, 0], color: '#ffe66d', gloss: 0.9, glow: 0.72 }
   ];
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * TAU + Math.PI / 4;
-    parts.push({ geo: new THREE.OctahedronGeometry(0.035, 0), pos: [Math.cos(a) * 0.28, 0.26, 0.02 + Math.sin(a) * 0.28], color: '#fff3b0' });
+    parts.push({ geo: new THREE.OctahedronGeometry(0.035, 0), pos: [Math.cos(a) * 0.28, 0.26, 0.02 + Math.sin(a) * 0.28], color: '#fff3b0', gloss: 0.95, glow: 0.85 });
   }
-  const mesh = new THREE.Mesh(mergeParts(parts), haloMat);
+  const mesh = new THREE.Mesh(mergeParts(parts), mat);
   mesh.castShadow = false;
   return { mesh };
 }
@@ -308,11 +306,12 @@ export const HATS = {
   tiara: buildTiaraHat,
   bunny: buildBunnyHat,
   halo: buildHaloHat,
-  unicorn: buildUnicornHat
+  unicorn: buildUnicornHat,
+  ...LAVISH_HATS
 };
 
 export function buildRigHats(hatAnchor, hatMat) {
-  const mat = hatMat || new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.08 });
+  const mat = hatMat || critterMats().body;
   const built = {};
   const hatMeshes = {};
   for (const [id, builder] of Object.entries(HATS)) {
@@ -350,6 +349,7 @@ export class HatGroup extends THREE.Group {
       this.axolotlGills[0].rotation.y = gw;
       this.axolotlGills[1].rotation.y = -gw;
     }
+    updateRigHats(this.hatMeshes, this.activeHat, t);
   }
 }
 
