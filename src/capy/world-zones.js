@@ -8,6 +8,7 @@ import {
 } from './config.js';
 import { SFX } from './audio.js';
 import { Input } from './input.js';
+import { applyCelRimShader } from './capybara3d-v2.js';
 
 function smoothstep(e0, e1, x) {
   const t = clamp((x - e0) / (e1 - e0), 0, 1);
@@ -370,7 +371,7 @@ function mergeParts(parts) {
 }
 
 function makeZoneMaterials() {
-  const matVCol = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.04 });
+  const matVCol = applyCelRimShader(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68, metalness: 0.04 }), { rimStrength: 0.22, celCrisp: 0.24 });
   const matLeaf = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.68, metalness: 0.02 });
   const matCrystal = new THREE.MeshPhysicalMaterial({
     color: '#c77dff', emissive: '#7b2cbf', emissiveIntensity: 0.55,
@@ -1025,16 +1026,29 @@ export function initWorldZones(scene, app, _heightTex) {
   // 11 3D WAYSTONE SHRINES (3 BATCHED INSTANCED MESHES = 3 DRAW CALLS TOTAL)
   // ==========================================================================
   const waystoneBaseGeo = mergeParts([
-    { geo: new THREE.CylinderGeometry(1.35, 1.65, 0.45, 8), pos: [0, 0.22, 0], color: '#d8cfe6' },
-    { geo: new THREE.CylinderGeometry(0.45, 0.68, 2.5, 6), pos: [0, 1.65, 0], color: '#efe8f8' }
+    // Two-tier carved octagonal shrine plinth + mossy stone trim
+    { geo: new THREE.CylinderGeometry(1.58, 1.82, 0.34, 8), pos: [0, 0.17, 0], color: '#b8aec9' },
+    { geo: new THREE.CylinderGeometry(1.18, 1.38, 0.28, 8), pos: [0, 0.48, 0], color: '#dcd4eb' },
+    // Chamfered 8-sided obelisk shaft + golden rune collars + flared capital crown
+    { geo: new THREE.CylinderGeometry(0.46, 0.72, 2.25, 8), pos: [0, 1.72, 0], color: '#efe8f8' },
+    { geo: new THREE.TorusGeometry(0.68, 0.075, 6, 8).rotateX(Math.PI / 2), pos: [0, 0.76, 0], color: '#ffd166' },
+    { geo: new THREE.TorusGeometry(0.50, 0.065, 6, 8).rotateX(Math.PI / 2), pos: [0, 2.68, 0], color: '#ffd166' },
+    { geo: new THREE.CylinderGeometry(0.68, 0.46, 0.30, 8), pos: [0, 2.92, 0], color: '#cfc4e3' },
+    // 4 Carved stone buttress fins around base
+    ...[0, 1, 2, 3].map(k => {
+      const a = (k / 4) * TAU;
+      return { geo: new THREE.BoxGeometry(0.24, 1.15, 0.42), pos: [Math.sin(a) * 0.78, 1.05, Math.cos(a) * 0.78], rot: [0, a, 0], color: '#c4b8db' };
+    }),
+    // Twin golden crescent cradle arms framing the floating crystal
+    { geo: new THREE.TorusGeometry(0.86, 0.055, 6, 18, Math.PI * 1.15), pos: [0, 3.45, 0], rot: [0, 0, -Math.PI * 0.575], color: '#ffd166' }
   ]);
   const waystoneBaseInst = new THREE.InstancedMesh(waystoneBaseGeo, mats.matVCol, BIOME_DEFS.length);
   waystoneBaseInst.castShadow = waystoneBaseInst.receiveShadow = true;
 
-  const waystoneCrystalGeo = new THREE.OctahedronGeometry(0.62, 0);
-  waystoneCrystalGeo.scale(0.85, 1.35, 0.85);
-  const waystoneCrystalMat = new THREE.MeshStandardMaterial({
-    color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 1.0, roughness: 0.15, metalness: 0.2
+  const waystoneCrystalGeo = new THREE.OctahedronGeometry(0.64, 0);
+  waystoneCrystalGeo.scale(0.82, 1.42, 0.82);
+  const waystoneCrystalMat = new THREE.MeshPhysicalMaterial({
+    color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.95, roughness: 0.08, metalness: 0.15, clearcoat: 1.0, clearcoatRoughness: 0.06
   });
   waystoneCrystalMat.customProgramCacheKey = () => 'waystone_crystal_inst_v1';
   waystoneCrystalMat.onBeforeCompile = (shader) => {

@@ -9,6 +9,7 @@ import {
 import { App as DefaultApp } from './state.js';
 import { SFX } from './audio.js';
 import { mergeVertexParts, makeStarShapeGeo } from './npcs3d.js';
+import { applyCelRimShader, makeAnimeEyeParts } from './capybara3d-v2.js';
 import { rescueSquishy } from './gameplay.js';
 
 export const SQ_MAX_STAGE = [2, 2, 2, 2, 3, 3, 2, 3, 3, 3, 3, 3];
@@ -65,60 +66,88 @@ function pushToast(appRef, text, sub = '', col = '#ffd166', ttl = 3.2) {
 
 function buildEnemyGeos() {
   const slimeParts = [
-    { geo: new THREE.SphereGeometry(0.68, 14, 12), pos: [0, 0.50, 0], scale: [1.1, 0.85, 1.1], color: '#ff5c8a', disposeGeo: true },
-    { geo: new THREE.CylinderGeometry(0.42, 0.56, 0.25, 10), pos: [0, 0.14, 0], color: '#ff85a1', disposeGeo: true },
-    { geo: new THREE.ConeGeometry(0.16, 0.26, 6), pos: [0, 1.06, 0], color: '#ffd166', disposeGeo: true },
-    { geo: new THREE.SphereGeometry(0.09, 8, 6), pos: [-0.22, 0.56, 0.62], color: '#24142c', disposeGeo: true },
-    { geo: new THREE.SphereGeometry(0.09, 8, 6), pos: [0.22, 0.56, 0.62], color: '#24142c', disposeGeo: true }
+    { geo: new THREE.SphereGeometry(0.68, 18, 14), pos: [0, 0.50, 0], scale: [1.1, 0.85, 1.1], color: '#ff5c8a', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.46, 0.62, 0.24, 14), pos: [0, 0.12, 0], color: '#ff85a1', disposeGeo: true },
+    { geo: new THREE.ConeGeometry(0.16, 0.28, 8), pos: [0, 1.08, 0], color: '#ffd166', disposeGeo: true },
+    { geo: new THREE.TorusGeometry(0.14, 0.035, 6, 12), pos: [0, 0.96, 0], rot: [Math.PI / 2, 0, 0], color: '#ffd166', disposeGeo: true },
+    ...makeAnimeEyeParts({ side: -1, pos: [-0.23, 0.56, 0.64], rot: [0, -0.24, 0], size: 0.105, irisCol: '#ff2a6d' }),
+    ...makeAnimeEyeParts({ side: 1, pos: [0.23, 0.56, 0.64], rot: [0, 0.24, 0], size: 0.105, irisCol: '#ff2a6d' })
   ];
   const pufferParts = [
-    { geo: new THREE.SphereGeometry(0.66, 14, 12), pos: [0, 0.72, 0], scale: [1.05, 0.95, 1.05], color: '#c77dff', disposeGeo: true },
-    { geo: new THREE.SphereGeometry(0.45, 10, 8), pos: [0, 0.62, 0.34], scale: [0.9, 0.8, 0.6], color: '#ffe5ec', disposeGeo: true },
-    { geo: new THREE.SphereGeometry(0.09, 8, 6), pos: [-0.22, 0.82, 0.58], color: '#24142c', disposeGeo: true },
-    { geo: new THREE.SphereGeometry(0.09, 8, 6), pos: [0.22, 0.82, 0.58], color: '#24142c', disposeGeo: true }
+    { geo: new THREE.SphereGeometry(0.66, 18, 14), pos: [0, 0.72, 0], scale: [1.05, 0.95, 1.05], color: '#c77dff', disposeGeo: true },
+    { geo: new THREE.SphereGeometry(0.46, 14, 10), pos: [0, 0.60, 0.34], scale: [0.9, 0.8, 0.52], color: '#ffe5ec', disposeGeo: true },
+    ...makeAnimeEyeParts({ side: -1, pos: [-0.23, 0.82, 0.59], rot: [0, -0.26, 0], size: 0.10, irisCol: '#9d4edd' }),
+    ...makeAnimeEyeParts({ side: 1, pos: [0.23, 0.82, 0.59], rot: [0, 0.26, 0], size: 0.10, irisCol: '#9d4edd' })
   ];
-  for (let k = 0; k < 6; k++) {
-    const a = (k / 6) * TAU;
-    pufferParts.push({ geo: new THREE.ConeGeometry(0.11, 0.30, 5), pos: [Math.cos(a) * 0.64, 0.72, Math.sin(a) * 0.64], rot: [Math.sin(a) * 1.4, 0, -Math.cos(a) * 1.4], color: '#ff70a6', disposeGeo: true });
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * TAU;
+    pufferParts.push({ geo: new THREE.ConeGeometry(0.11, 0.32, 6), pos: [Math.cos(a) * 0.64, 0.72, Math.sin(a) * 0.64], rot: [Math.sin(a) * 1.4, 0, -Math.cos(a) * 1.4], color: '#ff70a6', disposeGeo: true });
   }
   const crabParts = [
-    { geo: new THREE.SphereGeometry(0.62, 14, 10), pos: [0, 0.44, 0], scale: [1.22, 0.62, 0.96], color: '#7b2cbf', disposeGeo: true },
-    { geo: new THREE.ConeGeometry(0.20, 0.58, 6), pos: [0, 0.88, -0.06], color: '#72efdd', disposeGeo: true },
-    { geo: new THREE.ConeGeometry(0.14, 0.42, 5), pos: [-0.24, 0.78, -0.10], rot: [0, 0, 0.4], color: '#c77dff', disposeGeo: true },
-    { geo: new THREE.ConeGeometry(0.14, 0.42, 5), pos: [0.24, 0.78, -0.10], rot: [0, 0, -0.4], color: '#c77dff', disposeGeo: true },
-    { geo: new THREE.SphereGeometry(0.09, 8, 6), pos: [-0.20, 0.54, 0.54], color: '#24142c', disposeGeo: true },
-    { geo: new THREE.SphereGeometry(0.09, 8, 6), pos: [0.20, 0.54, 0.54], color: '#24142c', disposeGeo: true }
+    { geo: new THREE.SphereGeometry(0.64, 18, 12), pos: [0, 0.44, 0], scale: [1.24, 0.62, 0.96], color: '#7b2cbf', disposeGeo: true },
+    { geo: new THREE.ConeGeometry(0.20, 0.62, 6), pos: [0, 0.88, -0.06], color: '#72efdd', disposeGeo: true },
+    { geo: new THREE.ConeGeometry(0.14, 0.44, 6), pos: [-0.24, 0.78, -0.10], rot: [0, 0, 0.4], color: '#c77dff', disposeGeo: true },
+    { geo: new THREE.ConeGeometry(0.14, 0.44, 6), pos: [0.24, 0.78, -0.10], rot: [0, 0, -0.4], color: '#c77dff', disposeGeo: true },
+    ...makeAnimeEyeParts({ side: -1, pos: [-0.21, 0.56, 0.54], rot: [0, -0.24, 0], size: 0.095, irisCol: '#72efdd' }),
+    ...makeAnimeEyeParts({ side: 1, pos: [0.21, 0.56, 0.54], rot: [0, 0.24, 0], size: 0.095, irisCol: '#72efdd' })
   ];
-  for (const s of [-1, 1]) crabParts.push({ geo: new THREE.SphereGeometry(0.20, 8, 6), pos: [s * 0.68, 0.45, 0.42], scale: [1, 0.75, 1.3], color: '#ff5c8a', disposeGeo: true });
+  for (const s of [-1, 1]) crabParts.push({ geo: new THREE.SphereGeometry(0.21, 10, 8), pos: [s * 0.68, 0.45, 0.42], scale: [1, 0.75, 1.3], color: '#ff5c8a', disposeGeo: true });
   return { slime: mergeVertexParts(slimeParts), puffer: mergeVertexParts(pufferParts), crab: mergeVertexParts(crabParts) };
 }
 
 function buildQuestWorldGeos() {
   const boardGeo = mergeVertexParts([
-    { geo: new THREE.CylinderGeometry(0.14, 0.16, 2.5, 8), pos: [-0.9, 1.25, 0], color: '#b07d4f', disposeGeo: true },
-    { geo: new THREE.CylinderGeometry(0.14, 0.16, 2.5, 8), pos: [0.9, 1.25, 0], color: '#b07d4f', disposeGeo: true },
-    { geo: new THREE.BoxGeometry(2.4, 1.5, 0.18), pos: [0, 1.85, 0], color: '#d4a373', disposeGeo: true },
-    { geo: new THREE.BoxGeometry(2.05, 1.15, 0.22), pos: [0, 1.85, 0], color: '#fff8ec', disposeGeo: true },
-    { geo: new THREE.BoxGeometry(2.6, 0.22, 0.45), pos: [0, 2.68, 0], color: '#9c6644', disposeGeo: true }
+    // Stone base footings
+    { geo: new THREE.CylinderGeometry(0.24, 0.28, 0.30, 8), pos: [-0.95, 0.15, 0], color: '#c6bed6', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.24, 0.28, 0.30, 8), pos: [0.95, 0.15, 0], color: '#c6bed6', disposeGeo: true },
+    // Carved timber posts + crossbeam
+    { geo: new THREE.CylinderGeometry(0.13, 0.16, 2.55, 10), pos: [-0.95, 1.40, 0], color: '#9c6644', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.13, 0.16, 2.55, 10), pos: [0.95, 1.40, 0], color: '#9c6644', disposeGeo: true },
+    // Framed notice board + warm parchment
+    { geo: new THREE.BoxGeometry(2.45, 1.52, 0.18), pos: [0, 1.86, 0], color: '#b07d4f', disposeGeo: true },
+    { geo: new THREE.BoxGeometry(2.10, 1.18, 0.22), pos: [0, 1.86, 0], color: '#fff8ec', disposeGeo: true },
+    // Pinned colorful quest flyers + gold thumbtacks
+    { geo: new THREE.BoxGeometry(0.54, 0.68, 0.24), pos: [-0.58, 1.92, 0.02], rot: [0, 0, 0.06], color: '#ffe5ec', disposeGeo: true },
+    { geo: new THREE.BoxGeometry(0.54, 0.62, 0.24), pos: [0.04, 1.84, 0.02], rot: [0, 0, -0.05], color: '#e0fbfc', disposeGeo: true },
+    { geo: new THREE.BoxGeometry(0.50, 0.64, 0.24), pos: [0.62, 1.94, 0.02], rot: [0, 0, 0.04], color: '#fff3b0', disposeGeo: true },
+    // Pitched shingled gable roof + ridge beam
+    { geo: new THREE.BoxGeometry(2.80, 0.14, 0.56), pos: [0, 2.74, 0.22], rot: [0.42, 0, 0], color: '#8a5a44', disposeGeo: true },
+    { geo: new THREE.BoxGeometry(2.80, 0.14, 0.56), pos: [0, 2.74, -0.22], rot: [-0.42, 0, 0], color: '#8a5a44', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.10, 0.10, 2.86, 8), pos: [0, 2.88, 0], rot: [0, 0, Math.PI / 2], color: '#ffd166', disposeGeo: true }
   ]);
   const bangGeo = mergeVertexParts([
     { geo: new THREE.ConeGeometry(0.18, 0.55, 8), pos: [0, 0.35, 0], rot: [Math.PI, 0, 0], color: '#ff4d88', disposeGeo: true },
     { geo: new THREE.SphereGeometry(0.13, 8, 8), pos: [0, -0.05, 0], color: '#ffd166', disposeGeo: true }
   ]);
   const chestBaseGeo = mergeVertexParts([
-    { geo: new THREE.BoxGeometry(1.6, 0.72, 1.12), pos: [0, 0.36, 0], color: '#d4891c', disposeGeo: true },
-    { geo: new THREE.BoxGeometry(1.68, 0.14, 1.18), pos: [0, 0.70, 0], color: '#ffd166', disposeGeo: true }
+    { geo: new THREE.BoxGeometry(1.70, 0.14, 1.22), pos: [0, 0.07, 0], color: '#9c6644', disposeGeo: true },
+    { geo: new THREE.BoxGeometry(1.60, 0.68, 1.10), pos: [0, 0.42, 0], color: '#d4891c', disposeGeo: true },
+    { geo: new THREE.BoxGeometry(1.68, 0.14, 1.18), pos: [0, 0.72, 0], color: '#ffd166', disposeGeo: true },
+    // Gold vertical corner & center straps
+    { geo: new THREE.BoxGeometry(0.14, 0.70, 1.16), pos: [-0.68, 0.42, 0], color: '#ffd166', disposeGeo: true },
+    { geo: new THREE.BoxGeometry(0.14, 0.70, 1.16), pos: [0.68, 0.42, 0], color: '#ffd166', disposeGeo: true }
   ]);
   const chestLidGeo = mergeVertexParts([
-    { geo: new THREE.CylinderGeometry(0.56, 0.56, 1.60, 12, 1, false, 0, Math.PI), pos: [0, 0, 0.56], rot: [0, 0, Math.PI / 2], color: '#f4a261', disposeGeo: true },
-    { geo: new THREE.BoxGeometry(1.66, 0.14, 1.16), pos: [0, 0.04, 0.56], color: '#ffd166', disposeGeo: true },
-    { geo: new THREE.BoxGeometry(0.26, 0.24, 0.12), pos: [0, 0.02, 1.14], color: '#ff4d88', disposeGeo: true }
+    { geo: new THREE.CylinderGeometry(0.55, 0.55, 1.58, 14, 1, false, 0, Math.PI), pos: [0, 0, 0.55], rot: [0, 0, Math.PI / 2], color: '#f4a261', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.58, 0.58, 0.14, 14, 1, false, 0, Math.PI), pos: [-0.68, 0, 0.55], rot: [0, 0, Math.PI / 2], color: '#ffd166', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.58, 0.58, 0.14, 14, 1, false, 0, Math.PI), pos: [0.68, 0, 0.55], rot: [0, 0, Math.PI / 2], color: '#ffd166', disposeGeo: true },
+    { geo: new THREE.BoxGeometry(1.66, 0.14, 1.16), pos: [0, 0.04, 0.55], color: '#ffd166', disposeGeo: true },
+    { geo: new THREE.BoxGeometry(0.28, 0.26, 0.14), pos: [0, 0.02, 1.12], color: '#ff4d88', disposeGeo: true }
   ]);
   const portalGeo = mergeVertexParts([
-    { geo: new THREE.CylinderGeometry(0.75, 1.0, 4.4, 8), pos: [-2.6, 2.2, 0], color: '#6b5b7b', disposeGeo: true },
-    { geo: new THREE.CylinderGeometry(0.75, 1.0, 4.4, 8), pos: [2.6, 2.2, 0], color: '#6b5b7b', disposeGeo: true },
-    { geo: new THREE.TorusGeometry(2.6, 0.65, 8, 18, Math.PI), pos: [0, 4.2, 0], color: '#7f6d94', disposeGeo: true },
-    { geo: new THREE.OctahedronGeometry(0.55, 0), pos: [0, 6.8, 0], color: '#72efdd', disposeGeo: true }
+    // Stepped stone pillar bases + fluted stone columns + carved capitals
+    { geo: new THREE.CylinderGeometry(1.25, 1.45, 0.48, 8), pos: [-2.6, 0.24, 0], color: '#5b4b6e', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(1.25, 1.45, 0.48, 8), pos: [2.6, 0.24, 0], color: '#5b4b6e', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.76, 0.96, 4.1, 12), pos: [-2.6, 2.4, 0], color: '#78688c', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.76, 0.96, 4.1, 12), pos: [2.6, 2.4, 0], color: '#78688c', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(1.06, 0.82, 0.42, 8), pos: [-2.6, 4.4, 0], color: '#9d8cb5', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(1.06, 0.82, 0.42, 8), pos: [2.6, 4.4, 0], color: '#9d8cb5', disposeGeo: true },
+    // Carved archway + keystone + glowing crystal sconces
+    { geo: new THREE.TorusGeometry(2.6, 0.62, 10, 22, Math.PI), pos: [0, 4.3, 0], color: '#8b79a3', disposeGeo: true },
+    { geo: new THREE.BoxGeometry(0.95, 1.15, 1.35), pos: [0, 6.85, 0], color: '#b4a5cc', disposeGeo: true },
+    { geo: new THREE.OctahedronGeometry(0.56, 0), pos: [0, 7.85, 0], color: '#72efdd', disposeGeo: true },
+    { geo: new THREE.OctahedronGeometry(0.32, 0), pos: [-2.6, 4.92, 0], color: '#ffd166', disposeGeo: true },
+    { geo: new THREE.OctahedronGeometry(0.32, 0), pos: [2.6, 4.92, 0], color: '#ffd166', disposeGeo: true }
   ]);
   const arrowShape = new THREE.Shape();
   arrowShape.moveTo(0, 0.75); arrowShape.lineTo(0.65, -0.35); arrowShape.lineTo(0.22, -0.18);
@@ -143,7 +172,7 @@ function createVisualRig(scene, app) {
   const questMeshes = [];
   const eGeos = buildEnemyGeos();
   const qGeos = buildQuestWorldGeos();
-  const eMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.05 });
+  const eMat = applyCelRimShader(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.05 }), { rimStrength: 0.26, celCrisp: 0.30 });
   const teleRingGeo = new THREE.RingGeometry(0.90, 1.0, 24); teleRingGeo.rotateX(-Math.PI / 2);
   const teleFillGeo = new THREE.CircleGeometry(0.90, 22); teleFillGeo.rotateX(-Math.PI / 2);
 

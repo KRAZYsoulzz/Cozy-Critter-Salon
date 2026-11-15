@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import { clamp, lerp, lerpColor, dist2, TAU, WATER_Y, SQUISHIES, CHAR_SPECS, COSMETICS } from './config.js';
 import { mergeVertexParts, makeHeartShapeGeo, makeTubeArc } from './npcs3d.js';
-import { applyCelRimShader, makeFurBumpTex } from './capybara3d-parts.js';
+import { applyCelRimShader, squircle, makeColoredLoftGeo, makeAnimeEyeParts } from './capybara3d-v2.js';
+import { makeFurBumpTex } from './capybara3d-parts.js';
 import { buildRigHats } from './capybara3d-hats.js';
 
 const _geoCache = new Map();
@@ -54,98 +55,171 @@ function getFaceMetrics(sq) {
   return { eyeY: 0.62, eyeZ: 0.49, eyeX: 0.20, cheekX: 0.33, cheekY: 0.51, cheekZ: 0.43, mouthY: 0.54, mouthZ: 0.515, mouthW: 0.075, skipMouth: false };
 }
 
+function makeSquishyTorsoGeo(sq, { rx = 0.53, rz = 0.49, yMin = 0.14, yMax = 1.04, p = 2.75, bellyCol, backCol, stripeCol } = {}) {
+  const rings = [];
+  const N = 20;
+  for (let i = 0; i <= N; i++) {
+    const t = i / N;
+    const cap = Math.sin(Math.pow(t, 0.72) * Math.PI);
+    const pear = 1 + 0.12 * Math.exp(-(((t - 0.36) / 0.24) ** 2));
+    rings.push({ y: lerp(yMin, yMax, t), rx: Math.max(0.002, rx * cap * pear), rz: Math.max(0.002, rz * cap * pear), t });
+  }
+  return makeColoredLoftGeo(rings, 28, (ring, t, a) => {
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const [sx, sz] = squircle(ca, sa, p);
+    let hex = sq.col;
+    if (sq.sp === 'panda') {
+      if (t > 0.34 && t < 0.54) hex = sq.acc; // crisp panda shoulder belt
+      else if (sa < -0.55 && t > 0.60) hex = sq.acc;
+    } else {
+      if (bellyCol && sa > 0.38 && t > 0.10 && t < 0.72) hex = bellyCol;
+      else if (backCol && sa < -0.45 && t > 0.20 && t < 0.85) hex = backCol;
+      else if (stripeCol && sa < -0.35 && ((t > 0.38 && t < 0.46) || (t > 0.56 && t < 0.64))) hex = stripeCol;
+    }
+    return [sx * ring.rx, ring.y, sz * ring.rz, hex];
+  });
+}
+
 function addCheeksAndMouth(parts, o) {
   for (const s of [-1, 1]) {
-    parts.push({ geo: new THREE.SphereGeometry(0.082, 10, 8), pos: [s * o.cheekX, o.cheekY, o.cheekZ], scale: [1.2, 0.72, 0.45], color: '#ff7096', disposeGeo: true });
+    parts.push({ geo: new THREE.SphereGeometry(0.078, 12, 10), pos: [s * o.cheekX, o.cheekY, o.cheekZ], rot: [0, s * 0.48, 0], scale: [1.15, 0.70, 0.26], color: '#ff7096', disposeGeo: true });
   }
   if (!o.skipMouth) {
     parts.push(...makeTubeArc([[-o.mouthW, o.mouthY + 0.02, o.mouthZ - 0.01], [0, o.mouthY - 0.015, o.mouthZ + 0.01], [o.mouthW, o.mouthY + 0.02, o.mouthZ - 0.01]], 0.016, '#59183a'));
   }
 }
 
-function addArms(parts, col) {
-  for (const s of [-1, 1]) {
-    parts.push({ geo: new THREE.SphereGeometry(0.11, 10, 8), pos: [s * 0.49, 0.46, 0.06], rot: [0.2, 0, s * -0.4], scale: [0.8, 1.2, 0.8], color: col, disposeGeo: true });
+function addArms(parts, col, pawCol = col) {
+  const armRings = [];
+  for (let i = 0; i <= 8; i++) {
+    const t = i / 8;
+    const cap = (t < 0.18 ? Math.sin((t / 0.18) * Math.PI * 0.5) : 1) * (t > 0.82 ? Math.cos(((t - 0.82) / 0.18) * Math.PI * 0.5) : 1);
+    armRings.push({ y: lerp(0.14, -0.14, t), r: Math.max(0.002, lerp(0.105, 0.075, t) * cap), col: t > 0.65 ? pawCol : col });
   }
+  const armGeo = makeColoredLoftGeo(armRings, 12, (ring, _t, a) => [Math.cos(a) * ring.r, ring.y, Math.sin(a) * ring.r * 0.88, ring.col]);
+  for (const s of [-1, 1]) {
+    parts.push({ geo: armGeo.clone(), pos: [s * 0.48, 0.46, 0.06], rot: [0.2, 0, s * -0.4], disposeGeo: true });
+  }
+  armGeo.dispose();
 }
 
 function addCatBunnyFrogBody(parts, sq) {
-  const belly = lerpColor(sq.col, '#ffffff', 0.65);
-  parts.push({ geo: new THREE.SphereGeometry(0.55, 22, 16), pos: [0, 0.57, 0], scale: [1.05, 0.90, 0.95], color: sq.col, disposeGeo: true });
-  parts.push({ geo: new THREE.SphereGeometry(0.35, 14, 12), pos: [0, 0.48, 0.27], scale: [0.95, 0.95, 0.6], color: belly, disposeGeo: true });
-  addArms(parts, sq.col);
+  const belly = lerpColor(sq.col, '#ffffff', 0.68);
+  const darkCol = lerpColor(sq.col, sq.acc, 0.35);
+  parts.push({
+    geo: makeSquishyTorsoGeo(sq, {
+      rx: sq.sp === 'frog' ? 0.58 : 0.53,
+      rz: sq.sp === 'frog' ? 0.52 : 0.49,
+      bellyCol: belly,
+      stripeCol: sq.sp === 'cat' ? darkCol : null
+    }),
+    disposeGeo: true
+  });
+  addArms(parts, sq.col, sq.sp === 'cat' ? belly : sq.col);
   if (sq.sp === 'cat') {
     for (const s of [-1, 1]) {
-      parts.push({ geo: new THREE.ConeGeometry(0.17, 0.32, 4), pos: [s * 0.30, 1.04, 0.02], rot: [0, 0.78, s * -0.35], color: sq.col, disposeGeo: true });
-      parts.push({ geo: new THREE.ConeGeometry(0.10, 0.20, 4), pos: [s * 0.29, 1.03, 0.06], rot: [0, 0.78, s * -0.35], color: sq.acc, disposeGeo: true });
+      parts.push({ geo: new THREE.ConeGeometry(0.16, 0.32, 4), pos: [s * 0.30, 1.03, 0.02], rot: [0, 0.78, s * -0.35], color: sq.col, disposeGeo: true });
+      parts.push({ geo: new THREE.ConeGeometry(0.095, 0.20, 4), pos: [s * 0.29, 1.02, 0.06], rot: [0, 0.78, s * -0.35], color: sq.acc, disposeGeo: true });
     }
-    parts.push(...makeTubeArc([[0, 0.28, -0.45], [0.15, 0.42, -0.72], [0.22, 0.62, -0.68]], 0.075, sq.col));
+    parts.push(...makeTubeArc([[0, 0.28, -0.44], [0.15, 0.42, -0.72], [0.22, 0.62, -0.68]], 0.072, darkCol));
   } else if (sq.sp === 'bunny') {
     for (const s of [-1, 1]) {
-      parts.push({ geo: new THREE.CapsuleGeometry(0.12, 0.38, 6, 10), pos: [s * 0.22, 1.24, 0], rot: [0.1, 0, s * -0.18], scale: [1, 1, 0.6], color: sq.col, disposeGeo: true });
-      parts.push({ geo: new THREE.CapsuleGeometry(0.065, 0.26, 4, 8), pos: [s * 0.22, 1.24, 0.045], rot: [0.1, 0, s * -0.18], scale: [1, 1, 0.4], color: sq.acc, disposeGeo: true });
+      parts.push({ geo: new THREE.CapsuleGeometry(0.115, 0.38, 6, 10), pos: [s * 0.22, 1.23, 0], rot: [0.1, 0, s * -0.18], scale: [1, 1, 0.58], color: sq.col, disposeGeo: true });
+      parts.push({ geo: new THREE.CapsuleGeometry(0.062, 0.26, 4, 8), pos: [s * 0.22, 1.23, 0.042], rot: [0.1, 0, s * -0.18], scale: [1, 1, 0.38], color: sq.acc, disposeGeo: true });
     }
-    parts.push({ geo: new THREE.SphereGeometry(0.15, 10, 8), pos: [0, 0.30, -0.54], color: '#ffffff', disposeGeo: true });
+    parts.push({ geo: new THREE.SphereGeometry(0.15, 10, 8), pos: [0, 0.30, -0.52], color: '#ffffff', disposeGeo: true });
   } else {
     for (const s of [-1, 1]) {
-      parts.push({ geo: new THREE.SphereGeometry(0.16, 12, 10), pos: [s * 0.23, 0.99, 0.16], color: sq.col, disposeGeo: true });
+      parts.push({ geo: new THREE.SphereGeometry(0.155, 12, 10), pos: [s * 0.23, 0.99, 0.16], color: sq.col, disposeGeo: true });
     }
   }
 }
 
 function addBearPandaDuckBody(parts, sq) {
-  const belly = lerpColor(sq.col, '#ffffff', 0.65);
-  parts.push({ geo: new THREE.SphereGeometry(0.55, 22, 16), pos: [0, 0.57, 0], scale: [1.05, 0.90, 0.95], color: sq.col, disposeGeo: true });
-  parts.push({ geo: new THREE.SphereGeometry(0.35, 14, 12), pos: [0, 0.48, 0.27], scale: [0.95, 0.95, 0.6], color: belly, disposeGeo: true });
+  const belly = lerpColor(sq.col, '#ffffff', 0.68);
+  parts.push({
+    geo: makeSquishyTorsoGeo(sq, {
+      rx: sq.sp === 'duck' ? 0.51 : 0.54,
+      rz: 0.49,
+      bellyCol: sq.sp === 'panda' ? null : belly,
+      backCol: sq.sp === 'duck' ? lerpColor(sq.col, '#ffd166', 0.3) : null
+    }),
+    disposeGeo: true
+  });
   if (sq.sp === 'bear' || sq.sp === 'panda') {
     const earCol = sq.sp === 'panda' ? sq.acc : sq.col;
     const earIn = sq.sp === 'panda' ? sq.acc : belly;
-    addArms(parts, sq.col);
+    addArms(parts, sq.sp === 'panda' ? sq.acc : sq.col, earCol);
     for (const s of [-1, 1]) {
-      parts.push({ geo: new THREE.SphereGeometry(0.17, 12, 10), pos: [s * 0.36, 0.98, -0.02], scale: [1, 1, 0.6], color: earCol, disposeGeo: true });
-      parts.push({ geo: new THREE.SphereGeometry(0.095, 10, 8), pos: [s * 0.36, 0.98, 0.035], scale: [1, 1, 0.5], color: earIn, disposeGeo: true });
-      if (sq.sp === 'panda') parts.push({ geo: new THREE.SphereGeometry(0.145, 12, 10), pos: [s * 0.21, 0.62, 0.45], rot: [0, s * 0.22, s * -0.25], scale: [1.05, 1.25, 0.48], color: sq.acc, disposeGeo: true });
+      parts.push({ geo: new THREE.SphereGeometry(0.165, 12, 10), pos: [s * 0.36, 0.98, -0.02], scale: [1, 1, 0.56], color: earCol, disposeGeo: true });
+      parts.push({ geo: new THREE.SphereGeometry(0.095, 10, 8), pos: [s * 0.36, 0.98, 0.032], scale: [1, 1, 0.48], color: earIn, disposeGeo: true });
+      if (sq.sp === 'panda') parts.push({ geo: new THREE.SphereGeometry(0.135, 12, 10), pos: [s * 0.21, 0.62, 0.44], rot: [0, s * 0.22, s * -0.25], scale: [1.05, 1.25, 0.36], color: sq.acc, disposeGeo: true });
     }
-    parts.push({ geo: new THREE.SphereGeometry(0.14, 12, 10), pos: [0, 0.53, 0.48], scale: [1.2, 0.85, 0.6], color: belly, disposeGeo: true });
-    parts.push({ geo: new THREE.SphereGeometry(0.048, 10, 8), pos: [0, 0.57, 0.555], scale: [1.2, 0.8, 0.7], color: '#24142c', disposeGeo: true });
-    parts.push({ geo: new THREE.SphereGeometry(0.13, 10, 8), pos: [0, 0.28, -0.52], color: earCol, disposeGeo: true });
+    parts.push({ geo: new THREE.SphereGeometry(0.135, 12, 10), pos: [0, 0.53, 0.46], scale: [1.2, 0.85, 0.55], color: belly, disposeGeo: true });
+    parts.push({ geo: new THREE.SphereGeometry(0.048, 10, 8), pos: [0, 0.57, 0.535], scale: [1.2, 0.8, 0.7], color: '#24142c', disposeGeo: true });
+    parts.push({ geo: new THREE.SphereGeometry(0.13, 10, 8), pos: [0, 0.28, -0.50], color: earCol, disposeGeo: true });
   } else {
     for (const s of [-1, 1]) {
-      parts.push({ geo: new THREE.SphereGeometry(0.18, 12, 10), pos: [s * 0.54, 0.54, -0.02], rot: [0, 0, s * -0.45], scale: [0.45, 1.0, 0.8], color: sq.col, disposeGeo: true });
+      parts.push({ geo: new THREE.SphereGeometry(0.175, 12, 10), pos: [s * 0.52, 0.54, -0.02], rot: [0, 0, s * -0.45], scale: [0.42, 1.0, 0.82], color: sq.col, disposeGeo: true });
     }
-    parts.push({ geo: new THREE.SphereGeometry(0.155, 14, 10), pos: [0, 0.53, 0.54], scale: [1.35, 0.58, 1.05], color: '#ff9f1c', disposeGeo: true });
+    parts.push({ geo: new THREE.SphereGeometry(0.155, 14, 10), pos: [0, 0.53, 0.52], scale: [1.35, 0.58, 1.05], color: '#ff9f1c', disposeGeo: true });
   }
 }
 
 function addOctoSealNarwhalBody(parts, sq) {
-  const belly = lerpColor(sq.col, '#ffffff', 0.65);
+  const belly = lerpColor(sq.col, '#ffffff', 0.68);
   if (sq.sp === 'octo') {
-    parts.push({ geo: new THREE.SphereGeometry(0.52, 22, 16), pos: [0, 0.60, 0], scale: [1.02, 0.94, 1.02], color: sq.col, disposeGeo: true });
+    parts.push({
+      geo: makeSquishyTorsoGeo(sq, { rx: 0.52, rz: 0.52, yMin: 0.20, yMax: 1.06, p: 2.45, bellyCol: lerpColor(sq.col, '#ffffff', 0.35) }),
+      disposeGeo: true
+    });
     for (let i = 0; i < 8; i++) {
-      if (i === 1 || i === 3) continue; // Front-left & front-right become animated feetL/feetR
+      if (i === 1 || i === 3) continue;
       const a = (i / 8) * TAU + 0.2, ca = Math.cos(a), sa = Math.sin(a);
-      parts.push(...makeTubeArc([[ca * 0.28, 0.26, sa * 0.28], [ca * 0.52, 0.10, sa * 0.52], [ca * 0.70, 0.14, sa * 0.70]], 0.105, sq.col));
-      parts.push({ geo: new THREE.SphereGeometry(0.105, 10, 8), pos: [ca * 0.71, 0.145, sa * 0.71], color: sq.acc, disposeGeo: true });
+      parts.push(...makeTubeArc([[ca * 0.28, 0.26, sa * 0.28], [ca * 0.52, 0.10, sa * 0.52], [ca * 0.70, 0.14, sa * 0.70]], 0.10, sq.col));
+      parts.push({ geo: new THREE.SphereGeometry(0.10, 10, 8), pos: [ca * 0.71, 0.145, sa * 0.71], color: sq.acc, disposeGeo: true });
     }
-    parts.push({ geo: new THREE.TorusGeometry(0.048, 0.018, 6, 12), pos: [0, 0.51, 0.52], color: sq.acc, disposeGeo: true });
+    parts.push({ geo: new THREE.TorusGeometry(0.048, 0.018, 6, 12), pos: [0, 0.51, 0.50], color: sq.acc, disposeGeo: true });
   } else {
-    parts.push({ geo: new THREE.SphereGeometry(0.54, 22, 16), pos: [0, 0.51, 0], scale: [1.03, 0.86, 1.15], color: sq.col, disposeGeo: true });
-    parts.push({ geo: new THREE.SphereGeometry(0.35, 14, 10), pos: [0, 0.43, 0.29], scale: [0.94, 0.85, 0.72], color: belly, disposeGeo: true });
+    // Sleek lofted marine torpedo body with crisp underbelly
+    const rings = [];
+    for (let i = 0; i <= 20; i++) {
+      const t = i / 20;
+      const z = lerp(-0.68, 0.60, t);
+      const cap = Math.sin(Math.pow(t, 0.72) * Math.PI);
+      rings.push({ z, rx: Math.max(0.002, 0.52 * cap), ry: Math.max(0.002, 0.45 * cap), yCtr: lerp(0.36, 0.52, t) });
+    }
+    parts.push({
+      geo: makeColoredLoftGeo(rings, 24, (ring, t, a) => {
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const [sx, sy] = squircle(ca, sa, 2.6);
+        return [sx * ring.rx, ring.yCtr + sy * ring.ry, ring.z, sy < -0.18 && t > 0.15 ? belly : sq.col];
+      }),
+      disposeGeo: true
+    });
     for (const s of [-1, 1]) {
       const tailRot = sq.sp === 'seal' ? [0, s * 0.45, 0] : [0.3, s * 0.45, 0];
       const tailPos = sq.sp === 'seal' ? [s * 0.16, 0.14, -0.68] : [s * 0.15, 0.42, -0.72];
       const tailScale = sq.sp === 'seal' ? [0.8, 0.35, 1.3] : [1.05, 0.28, 1.2];
       parts.push({ geo: new THREE.SphereGeometry(sq.sp === 'seal' ? 0.14 : 0.18, 10, 8), pos: tailPos, rot: tailRot, scale: tailScale, color: sq.acc, disposeGeo: true });
     }
-    if (sq.sp === 'seal') parts.push({ geo: new THREE.SphereGeometry(0.042, 8, 8), pos: [0, 0.52, 0.62], color: '#4a2c1d', disposeGeo: true });
+    if (sq.sp === 'seal') parts.push({ geo: new THREE.SphereGeometry(0.042, 8, 8), pos: [0, 0.52, 0.59], color: '#4a2c1d', disposeGeo: true });
   }
 }
 
 function addUnicornFoxAxolotlBody(parts, sq) {
-  const belly = lerpColor(sq.col, '#ffffff', 0.65);
-  parts.push({ geo: new THREE.SphereGeometry(0.55, 22, 16), pos: [0, 0.57, 0], scale: [1.05, 0.90, 0.95], color: sq.col, disposeGeo: true });
-  parts.push({ geo: new THREE.SphereGeometry(0.35, 14, 12), pos: [0, 0.48, 0.27], scale: [0.95, 0.95, 0.6], color: belly, disposeGeo: true });
-  addArms(parts, sq.col);
+  const belly = lerpColor(sq.col, '#ffffff', 0.68);
+  const darkCol = lerpColor(sq.col, sq.acc, 0.35);
+  parts.push({
+    geo: makeSquishyTorsoGeo(sq, {
+      rx: 0.53,
+      rz: 0.49,
+      bellyCol: belly,
+      backCol: sq.sp === 'fox' ? darkCol : null
+    }),
+    disposeGeo: true
+  });
+  addArms(parts, sq.col, sq.sp === 'fox' ? '#24142c' : belly);
   if (sq.sp === 'unicorn') {
     for (const s of [-1, 1]) parts.push({ geo: new THREE.ConeGeometry(0.12, 0.26, 6), pos: [s * 0.28, 1.04, 0.04], rot: [0.1, 0, s * -0.3], color: sq.col, disposeGeo: true });
     ['#ff85a1', '#ffd166', '#72efdd', '#c77dff'].forEach((c, idx) => {
@@ -156,8 +230,8 @@ function addUnicornFoxAxolotlBody(parts, sq) {
       parts.push({ geo: new THREE.ConeGeometry(0.19, 0.42, 4), pos: [s * 0.30, 1.08, 0], rot: [0, 0.78, s * -0.32], color: sq.col, disposeGeo: true });
       parts.push({ geo: new THREE.ConeGeometry(0.11, 0.26, 4), pos: [s * 0.29, 1.06, 0.05], rot: [0, 0.78, s * -0.32], color: '#72efdd', disposeGeo: true });
     }
-    parts.push({ geo: new THREE.SphereGeometry(0.15, 12, 10), pos: [0, 0.52, 0.48], scale: [1.15, 0.78, 0.9], color: belly, disposeGeo: true });
-    parts.push({ geo: new THREE.SphereGeometry(0.045, 8, 8), pos: [0, 0.56, 0.59], color: '#24142c', disposeGeo: true });
+    parts.push({ geo: new THREE.SphereGeometry(0.145, 12, 10), pos: [0, 0.52, 0.46], scale: [1.15, 0.78, 0.9], color: belly, disposeGeo: true });
+    parts.push({ geo: new THREE.SphereGeometry(0.045, 8, 8), pos: [0, 0.56, 0.57], color: '#24142c', disposeGeo: true });
     parts.push(...makeTubeArc([[0, 0.28, -0.44], [0.22, 0.48, -0.76], [0.30, 0.76, -0.68]], 0.16, sq.col));
     parts.push({ geo: new THREE.SphereGeometry(0.17, 12, 10), pos: [0.30, 0.78, -0.66], color: '#72efdd', disposeGeo: true });
   } else {
@@ -181,7 +255,19 @@ function buildFootGeo(sq, side) {
     parts.push({ geo: new THREE.SphereGeometry(0.19, 12, 8), pos: [side * 0.14, 0.0, 0.08], rot: [0, side * -0.35, side * -0.16], scale: [1.18, 0.36, 0.75], color: sq.acc, disposeGeo: true });
   } else {
     const footCol = sq.sp === 'axolotl' ? '#ff8fab' : (sq.sp === 'bear' || sq.sp === 'panda' ? sq.acc : lerpColor(sq.col, sq.acc, 0.35));
-    parts.push({ geo: new THREE.SphereGeometry(0.145, 12, 8), pos: [0, -0.04, 0.08], scale: [1.0, 0.54, 1.25], color: footCol, disposeGeo: true });
+    const pawRings = [];
+    for (let i = 0; i <= 8; i++) {
+      const t = i / 8;
+      const cap = Math.sin(Math.pow(t, 0.7) * Math.PI);
+      pawRings.push({ y: lerp(-0.10, 0.02, t), rx: Math.max(0.002, 0.145 * cap), rz: Math.max(0.002, 0.18 * cap) });
+    }
+    parts.push({
+      geo: makeColoredLoftGeo(pawRings, 12, (ring, _t, a) => {
+        const [sx, sz] = squircle(Math.cos(a), Math.sin(a), 2.4);
+        return [sx * ring.rx, ring.y, 0.08 + sz * ring.rz, footCol];
+      }),
+      disposeGeo: true
+    });
   }
   return mergeVertexParts(parts);
 }
@@ -191,9 +277,14 @@ function buildFaceExprGeos(sq) {
   const openParts = [], closedParts = [];
   for (const s of [-1, 1]) {
     const x = s * o.eyeX;
-    openParts.push({ geo: new THREE.SphereGeometry(0.082, 12, 10), pos: [x, o.eyeY, o.eyeZ], rot: [0, s * 0.24, 0], scale: [0.92, 1.08, 0.56], color: '#1d0a29', disposeGeo: true });
-    openParts.push({ geo: new THREE.SphereGeometry(0.028, 8, 8), pos: [x - s * 0.015, o.eyeY + 0.026, o.eyeZ + 0.044], scale: [1, 1, 0.5], color: '#ffffff', disposeGeo: true });
-    openParts.push({ geo: new THREE.SphereGeometry(0.013, 6, 6), pos: [x + s * 0.018, o.eyeY - 0.025, o.eyeZ + 0.042], scale: [1, 1, 0.5], color: '#ffffff', disposeGeo: true });
+    openParts.push(...makeAnimeEyeParts({
+      side: s,
+      pos: [x, o.eyeY, o.eyeZ],
+      rot: [0, s * 0.24, 0],
+      size: 0.082,
+      irisCol: sq.acc || '#4a2c6a',
+      lashes: (sq.sp === 'cat' || sq.sp === 'bunny' || sq.sp === 'unicorn') ? 2 : 0
+    }));
     closedParts.push(...makeTubeArc([[x - 0.065, o.eyeY - 0.01, o.eyeZ + 0.025], [x, o.eyeY + 0.032, o.eyeZ + 0.042], [x + 0.065, o.eyeY - 0.01, o.eyeZ + 0.025]], 0.017, '#24142c'));
   }
   const singParts = [

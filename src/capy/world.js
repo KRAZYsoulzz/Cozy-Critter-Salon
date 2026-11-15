@@ -12,6 +12,7 @@ import { outerPathMask, outerGrassMask } from './world-zones.js';
 import { createNpcs3D } from './npcs3d.js';
 import { createSquishies3D } from './squishies3d.js';
 import { createBoss3D } from './boss3d.js';
+import { applyCelRimShader } from './capybara3d-v2.js';
 
 const texLoader = new THREE.TextureLoader();
 
@@ -943,7 +944,7 @@ function buildMimiPavilion(scene) {
   const pavilionParts = [...baseParts, ...structParts, ...fabricParts];
   const pavilionMesh = new THREE.Mesh(
     mergeParts(pavilionParts),
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.56, metalness: 0.08, side: THREE.DoubleSide })
+    applyCelRimShader(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.56, metalness: 0.08, side: THREE.DoubleSide }), { rimStrength: 0.22, celCrisp: 0.24 })
   );
   pavilionMesh.castShadow = true;
   pavilionMesh.receiveShadow = true;
@@ -982,10 +983,11 @@ function buildMimiPavilion(scene) {
 
 function buildBossCitadelRuins(scene, tex, appRef) {
   const parts = [];
-  const pillarGeo = new THREE.CylinderGeometry(0.95, 1.25, 5.2, 8);
-  const shortGeo = new THREE.CylinderGeometry(1.05, 1.32, 2.0, 8);
-  const capGeo = new THREE.CylinderGeometry(1.38, 1.12, 0.55, 8);
-  const baseGeo = new THREE.CylinderGeometry(1.45, 1.65, 0.52, 8);
+  const pillarGeo = new THREE.CylinderGeometry(0.95, 1.25, 5.2, 16);
+  const shortGeo = new THREE.CylinderGeometry(1.05, 1.32, 2.0, 16);
+  const capGeo = new THREE.CylinderGeometry(1.42, 1.12, 0.55, 8);
+  const baseGeo = new THREE.CylinderGeometry(1.48, 1.72, 0.52, 8);
+  const collarGeo = new THREE.TorusGeometry(1.08, 0.10, 6, 16).rotateX(Math.PI / 2);
 
   const pillars = [
     { ang: -2.65, r: 21.5, tall: true },
@@ -1004,6 +1006,7 @@ function buildBossCitadelRuins(scene, tex, appRef) {
     parts.push({ geo: baseGeo, pos: [px, py + 0.24, pz], color: '#8f7eb8' });
     if (p.tall) {
       parts.push({ geo: pillarGeo, pos: [px, py + 2.8, pz], color: '#a896d4' });
+      parts.push({ geo: collarGeo, pos: [px, py + 4.95, pz], color: '#ffd166' });
       parts.push({ geo: capGeo, pos: [px, py + 5.45, pz], color: '#c4b5ea' });
       colApi?.registerStatic?.({
         kind: 'circle', x: px, z: pz, r: 1.32,
@@ -1053,6 +1056,7 @@ function buildBossCitadelRuins(scene, tex, appRef) {
   shortGeo.dispose();
   capGeo.dispose();
   baseGeo.dispose();
+  collarGeo.dispose();
   scene.add(ruinMesh);
 }
 

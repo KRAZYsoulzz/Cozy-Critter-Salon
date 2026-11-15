@@ -3,7 +3,7 @@
 // ============================================================================
 import * as THREE from 'three';
 import {
-  clamp, dist2, SAVE_KEY, QUALITY_TIERS, COSMETICS, SQUISHIES,
+  clamp, dist2, WATER_Y, SAVE_KEY, QUALITY_TIERS, COSMETICS, SQUISHIES,
   BIOME_LIST, BIOME_MAP, CHAR_SPECS, CAVE_DEFS, GOLDEN_CHEST_SPOTS,
   ARCADE_SPOTS, GACHA_ITEMS, SPA_TOY_DEFS, QUEST_BOARDS
 } from './config.js';
@@ -953,160 +953,172 @@ const MAP_BANNERS = {
   canyon:    { x: 0,    y: 358,  label: 'Mushroom Canyon' }
 };
 
-function buildWorldSvg(app) {
+let _terrainMapUrl = null;
+function hexToRgb(hex) {
+  const n = parseInt(hex.replace('#', ''), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function getTerrainMapUrl(app) {
+  if (_terrainMapUrl) return _terrainMapUrl;
+  if (typeof app.terrainY !== 'function' || typeof app.biomeAt !== 'function') return '';
+  const W = 480, H = 420;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const cx = cv.getContext('2d');
+  const img = cx.createImageData(W, H);
+  const d = img.data;
+  const heights = new Float32Array(W * H);
+  for (let py = 0; py < H; py++) {
+    const z = -420 + (py + 0.5) * 2;
+    for (let px = 0; px < W; px++) {
+      const x = -480 + (px + 0.5) * 2;
+      heights[py * W + px] = app.terrainY(x, z);
+    }
+  }
+  const biomeRgb = new Map();
+  for (const b of BIOME_LIST) biomeRgb.set(b.id, hexToRgb(b.color));
+  const cDeep = [46, 152, 214], cShallow = [126, 228, 246], cFoam = [245, 253, 255], cSand = [248, 224, 174];
+  for (let py = 0; py < H; py++) {
+    const z = -420 + (py + 0.5) * 2;
+    for (let px = 0; px < W; px++) {
+      const i = py * W + px, p = i * 4;
+      const h = heights[i];
+      if (h < WATER_Y) {
+        const depth = clamp((WATER_Y - h) / 4.5, 0, 1);
+        const wv = Math.sin(px * 0.14 + py * 0.08) * 4;
+        d[p]     = clamp(cShallow[0] + (cDeep[0] - cShallow[0]) * depth + wv, 0, 255);
+        d[p + 1] = clamp(cShallow[1] + (cDeep[1] - cShallow[1]) * depth + wv, 0, 255);
+        d[p + 2] = clamp(cShallow[2] + (cDeep[2] - cShallow[2]) * depth + wv, 0, 255);
+        d[p + 3] = 255;
+        continue;
+      }
+      if (h < WATER_Y + 0.48) {
+        d[p] = cFoam[0]; d[p + 1] = cFoam[1]; d[p + 2] = cFoam[2]; d[p + 3] = 255;
+        continue;
+      }
+      const b = app.biomeAt(-480 + (px + 0.5) * 2, z);
+      const bId = typeof b === 'string' ? b : b?.id;
+      const base = h < WATER_Y + 1.5 ? cSand : (biomeRgb.get(bId) || [185, 232, 175]);
+      const hx = heights[py * W + Math.min(W - 1, px + 1)] - heights[py * W + Math.max(0, px - 1)];
+      const hz = heights[Math.min(H - 1, py + 1) * W + px] - heights[Math.max(0, py - 1) * W + px];
+      // NW directional relief hillshade + topographic elevation contour lines every 3.5m
+      const shade = clamp(1.0 + (-hx * 0.07 - hz * 0.07), 0.72, 1.18);
+      const hR = heights[py * W + Math.min(W - 1, px + 1)];
+      const hD = heights[Math.min(H - 1, py + 1) * W + px];
+      const contour = (Math.floor(h / 3.5) !== Math.floor(hR / 3.5) || Math.floor(h / 3.5) !== Math.floor(hD / 3.5)) ? 0.88 : 1.0;
+      const mul = shade * contour;
+      d[p]     = clamp(base[0] * mul, 0, 255);
+      d[p + 1] = clamp(base[1] * mul, 0, 255);
+      d[p + 2] = clamp(base[2] * mul, 0, 255);
+      d[p + 3] = 255;
+    }
+  }
+  cx.putImageData(img, 0, 0);
+  _terrainMapUrl = cv.toDataURL('image/png');
+  return _terrainMapUrl;
+}
+
+function buildWorldSvg(ui, app) {
   const { G, P } = app;
-  const defs = [
-    '<defs>',
-    '  <linearGradient id="mapSea" x1="0" y1="0" x2="0" y2="1">',
-    '    <stop offset="0%" stop-color="#9BE3FA"/>',
-    '    <stop offset="100%" stop-color="#5DBCE6"/>',
-    '  </linearGradient>',
-    '  <linearGradient id="mapTurf" x1="0" y1="0" x2="1" y2="1">',
-    '    <stop offset="0%" stop-color="#C9F0B8"/>',
-    '    <stop offset="55%" stop-color="#DCF5C6"/>',
-    '    <stop offset="100%" stop-color="#B9E6C9"/>',
-    '  </linearGradient>',
-    '  <filter id="mapShadow" x="-10%" y="-10%" width="120%" height="120%">',
-    '    <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#2B6B8A" flood-opacity="0.28"/>',
-    '  </filter>',
-    '</defs>'
-  ].join('');
-
-  // Organic main island + SE Carnival Pier Island + seafoam contour
-  const islandPath = 'M -365 -140 C -405 -70 -415 55 -375 160 C -395 255 -360 345 -270 355 C -185 365 -130 330 -65 352 C 5 375 80 355 115 290 C 138 235 122 150 155 105 C 185 60 190 -20 165 -90 C 205 -150 310 -150 385 -195 C 435 -235 435 -335 355 -360 C 265 -385 180 -335 125 -335 C 65 -335 45 -375 -25 -375 C -105 -375 -145 -320 -195 -280 C -255 -235 -330 -210 -365 -140 Z';
-  const pierIsland = 'M 225 90 C 265 40 375 50 410 115 C 440 175 405 245 320 250 C 245 255 195 165 225 90 Z';
-
-  const oceanWaves = [
-    'M -430 -290 q 22 -10 44 0 t 44 0',
-    'M 250 -40 q 24 -10 48 0 t 48 0',
-    'M -420 20 q 20 -9 40 0 t 40 0',
-    'M 180 320 q 25 -10 50 0 t 50 0',
-    'M -190 -375 q 18 -8 36 0 t 36 0'
-  ].map(d => `<path d="${d}" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" opacity="0.5"/>`).join('');
-
-  const biomeShapes = [
-    // Soft watercolor terrain patches (organic paths, sandy beach, rivers, bridges) instead of flat circles
-    '<path d="M -365 -140 C -390 -50 -385 45 -350 110 C -265 130 -185 85 -165 -20 C -175 -135 -265 -210 -365 -140 Z" fill="#8CD7A8" opacity="0.58"/>',
-    '<path d="M -375 160 C -390 255 -350 335 -260 345 C -195 340 -160 275 -170 190 C -225 140 -315 130 -375 160 Z" fill="#FFD4E5" opacity="0.65"/>',
-    '<path d="M -145 -290 C -80 -365 20 -370 85 -310 C 125 -240 85 -170 -20 -175 C -125 -175 -175 -225 -145 -290 Z" fill="#B185EB" opacity="0.48"/>',
-    '<path d="M 185 -315 C 275 -370 390 -345 405 -245 C 405 -175 305 -145 215 -180 C 165 -215 150 -275 185 -315 Z" fill="#E3F2FD" opacity="0.88"/>',
-    '<path d="M 65 -65 C 125 -65 165 -20 165 40 C 155 100 90 110 55 75 C 40 20 40 -40 65 -65 Z" fill="#FFE0B2" opacity="0.78"/>',
-    '<path d="M -75 55 C -15 35 65 45 85 110 C 65 155 -25 160 -85 120 Z" fill="#D5B8FF" opacity="0.52"/>',
-    '<path d="M -90 210 C -15 190 75 215 95 290 C 65 345 -45 355 -105 310 Z" fill="#B8E4D0" opacity="0.62"/>',
-    '<path d="M -135 -60 C -85 -95 -35 -65 -40 5 C -55 55 -115 65 -145 20 Z" fill="#FFB8D4" opacity="0.52"/>',
-    // Winding Sparkle River + Wooden Bridge + Pier Boardwalk
-    '<path d="M 46 -110 Q 38 0 112 18 Q 165 45 225 120" fill="none" stroke="#64D2FF" stroke-width="18" stroke-linecap="round" opacity="0.85"/>',
-    '<rect x="33" y="-6" width="26" height="12" rx="3" fill="#B07D4F" stroke="#5C3A21" stroke-width="2"/>',
-    '<rect x="145" y="75" width="90" height="10" rx="3" transform="rotate(24 145 75)" fill="#D9A066" stroke="#5C3A21" stroke-width="2"/>',
-    // Central Spa Plaza & Yuzu Hot Spring
-    '<ellipse cx="0" cy="0" rx="44" ry="38" fill="#FFF1D6" stroke="#E5B789" stroke-width="3"/>',
-    '<circle cx="0" cy="0" r="14" fill="#72EFDD" stroke="#3FA7D6" stroke-width="2.5"/>'
-  ].join('');
-
-  // Charming illustrated landmarks per biome
-  const doodles = [
-    // Forest trees
-    ...([-330, -270, -310].map((tx, i) => `<g transform="translate(${tx},${-95 + i * 42})"><polygon points="0,-16 12,4 -12,4" fill="#2D8A5B"/><polygon points="0,-8 14,12 -14,12" fill="#3AA76D"/><rect x="-3" y="12" width="6" height="6" fill="#8A5A44"/></g>`)),
-    // Alpine peaks
-    '<g transform="translate(320,-265)"><polygon points="-38,24 -12,-22 14,24" fill="#89B6E8"/><polygon points="-12,-22 -2,-4 -22,-4" fill="#FFF"/><polygon points="-4,26 24,-28 50,26" fill="#6D9FD8"/><polygon points="24,-28 35,-6 13,-6" fill="#FFF"/></g>',
-    // Windmill
-    '<g transform="translate(-310,235)"><rect x="-7" y="-6" width="14" height="24" rx="3" fill="#FFF8FA" stroke="#D4749C" stroke-width="2"/><path d="M -18 -18 L 18 18 M 18 -18 L -18 18" stroke="#FF70A6" stroke-width="4" stroke-linecap="round"/></g>',
-    // Grotto & Cavern crystals
-    '<g transform="translate(-25,-285)"><polygon points="-12,10 -4,-16 4,10" fill="#D4B8FF" stroke="#6B3FA0" stroke-width="1.5"/><polygon points="2,12 12,-12 20,12" fill="#9D4EDD" stroke="#5A189A" stroke-width="1.5"/></g>',
-    // Canyon toadstool
-    '<g transform="translate(22,278)"><rect x="-4" y="0" width="8" height="14" rx="2" fill="#FFF3E0"/><path d="M -16 2 C -16 -14 16 -14 16 2 Z" fill="#FF6B8B" stroke="#8E324B" stroke-width="1.5"/><circle cx="-6" cy="-5" r="2.5" fill="#FFF"/><circle cx="6" cy="-4" r="2" fill="#FFF"/></g>',
-    // Carnival boardwalk & ferris circle
-    '<g transform="translate(332,145)"><circle cx="0" cy="-6" r="14" fill="none" stroke="#FF70A6" stroke-width="3"/><circle cx="0" cy="-6" r="3" fill="#FFD166"/><rect x="-32" y="10" width="64" height="8" rx="3" fill="#D9A066"/></g>',
-    // Meadow sakura trees
-    '<g transform="translate(-108,-22)"><rect x="-2" y="4" width="4" height="10" fill="#8A5A44"/><circle cx="0" cy="0" r="10" fill="#FF9EBB"/><circle cx="-7" cy="3" r="6" fill="#FFB3C6"/></g>'
-  ].join('');
+  const terrainUrl = getTerrainMapUrl(app);
+  const selBiome = ui.selectedBiome ?? 0;
 
   const roads = BIOME_LIST.slice(1).map(b => {
     const isOuter = Math.abs(b.center[0]) > 150 || Math.abs(b.center[1]) > 150;
-    const stroke = isOuter ? '#FFB5D0' : '#F4DFC2';
-    const dash = isOuter ? 'stroke-dasharray="9 7"' : '';
-    return `<path d="M 0 0 Q ${Math.round(b.center[0] * 0.45)} ${Math.round(b.center[1] * 0.6)} ${b.center[0]} ${b.center[1]}" fill="none" stroke="${stroke}" stroke-width="${isOuter ? 5 : 10}" stroke-linecap="round" ${dash} opacity="0.9"/>`;
+    return `<path d="M 0 0 Q ${Math.round(b.center[0] * 0.45)} ${Math.round(b.center[1] * 0.6)} ${b.center[0]} ${b.center[1]}" fill="none" stroke="${isOuter ? '#FFF4E2' : '#F6DFB8'}" stroke-width="${isOuter ? 3.5 : 6}" stroke-linecap="round" stroke-dasharray="${isOuter ? '8 7' : 'none'}" opacity="0.72"/>`;
   }).join('');
 
   const caves = CAVE_DEFS.map((c, i) =>
-    `<g><rect x="${c.x - 10}" y="${c.z - 10}" width="20" height="20" rx="5" fill="${G.cavesCleared?.[i] ? '#58C97E' : '#8358C7'}" stroke="#3B2034" stroke-width="2.5"/>` +
-    `<text x="${c.x}" y="${c.z + 4}" text-anchor="middle" font-size="11" font-weight="800" fill="#FFF">${c.recLevel}</text></g>`
+    `<g><rect x="${c.x - 11}" y="${c.z - 11}" width="22" height="22" rx="6" fill="${G.cavesCleared?.[i] ? '#38B000' : '#7B2CBF'}" stroke="#FFFDF8" stroke-width="2.2"/>` +
+    `<text x="${c.x}" y="${c.z + 4}" text-anchor="middle" font-size="11" font-weight="900" fill="#FFF">${G.cavesCleared?.[i] ? '✓' : c.recLevel}</text></g>`
   ).join('');
   const chests = GOLDEN_CHEST_SPOTS.map((c, i) =>
-    `<rect x="${c.x - 6}" y="${c.z - 6}" width="12" height="12" rx="3" fill="${G.goldenChests?.[i] ? '#D9C2A3' : '#FFD166'}" stroke="#3B2034" stroke-width="2"/>`
+    `<g opacity="${G.goldenChests?.[i] ? 0.45 : 1}"><rect x="${c.x - 6.5}" y="${c.z - 5.5}" width="13" height="11" rx="3" fill="${G.goldenChests?.[i] ? '#C4B39B' : '#FFD166'}" stroke="#3B2034" stroke-width="1.8"/><line x1="${c.x - 6.5}" y1="${c.z - 1}" x2="${c.x + 6.5}" y2="${c.z - 1}" stroke="#3B2034" stroke-width="1.4"/></g>`
   ).join('');
-  const boards = QUEST_BOARDS.map(b => `<circle cx="${b.x}" cy="${b.z}" r="6" fill="#E5B789" stroke="#3B2034" stroke-width="2"/>`).join('');
-  const sqPins = SQUISHIES.map((sq, i) => `<circle cx="${sq.x}" cy="${sq.z}" r="7" fill="${G.squishies[i] ? '#FFD166' : '#FF5D8F'}" stroke="#3B2034" stroke-width="2"/>`).join('');
+  const sqPins = SQUISHIES.map((sq, i) =>
+    `<g><circle cx="${sq.x}" cy="${sq.z}" r="7.5" fill="${G.squishies[i] ? '#58C97E' : '#FF5D8F'}" stroke="#FFFDF8" stroke-width="2"/>` +
+    `<circle cx="${sq.x}" cy="${sq.z}" r="2.6" fill="#FFFDF8"/></g>`
+  ).join('');
+
   const ways = BIOME_LIST.map((b, i) => {
     const lit = Boolean(G.waystones?.[i]);
     const [wx, wz] = b.waystone;
-    return `<g class="waystone-pin" data-ui-interactive="1" data-act="waystone" data-idx="${i}">` +
-      `<polygon points="${wx},${wz - 15} ${wx + 11},${wz + 7} ${wx - 11},${wz + 7}" fill="${lit ? '#5CEAD6' : '#C2B2BA'}" stroke="#3B2034" stroke-width="2.5"/></g>`;
+    return `<g class="waystone-pin" data-ui-interactive="1" data-act="${lit ? 'waystone' : 'selectBiome'}" data-idx="${i}">` +
+      `<polygon points="${wx},${wz - 14} ${wx + 10},${wz} ${wx},${wz + 12} ${wx - 10},${wz}" fill="${lit ? '#5CEAD6' : '#B8A8B2'}" stroke="#3B2034" stroke-width="2.2"/>` +
+      `<circle cx="${wx}" cy="${wz - 2}" r="3" fill="#FFFDF8"/></g>`;
   }).join('');
 
-  const zoneLabels = BIOME_LIST.map(b => {
+  const zoneLabels = BIOME_LIST.map((b, i) => {
     const info = MAP_BANNERS[b.id] || { x: b.center[0], y: b.center[1], label: b.name };
+    const isSel = i === selBiome;
     const text = `${clean(info.label)} · Lv.${b.recLevel}`;
-    const w = Math.max(96, text.length * 7.2 + 18);
-    return `<g transform="translate(${info.x},${info.y})">` +
-      `<rect x="${(-w / 2).toFixed(1)}" y="-12" width="${w.toFixed(1)}" height="22" rx="11" fill="#FFFDF8" fill-opacity="0.93" stroke="${esc(b.accent)}" stroke-width="2.2"/>` +
-      `<text x="0" y="3" text-anchor="middle" font-size="11.5" font-weight="800" fill="#3B2034">${text}</text></g>`;
+    const w = Math.max(92, text.length * 6.9 + 18);
+    return `<g class="waystone-pin" data-ui-interactive="1" data-act="selectBiome" data-idx="${i}" transform="translate(${info.x},${info.y})">` +
+      `<rect x="${(-w / 2).toFixed(1)}" y="-11" width="${w.toFixed(1)}" height="21" rx="10.5" fill="${isSel ? '#3B2034' : '#FFFDF8'}" fill-opacity="0.95" stroke="${esc(b.accent)}" stroke-width="${isSel ? 3 : 2}"/>` +
+      `<text x="0" y="3.5" text-anchor="middle" font-size="11" font-weight="800" fill="${isSel ? '#FFFDF8' : '#3B2034'}">${text}</text></g>`;
   }).join('');
 
-  const compass = [
-    '<g transform="translate(415,350)">',
-    '  <circle r="30" fill="#FFFDF8" fill-opacity="0.9" stroke="#C99363" stroke-width="2.5"/>',
-    '  <polygon points="0,-24 6,-4 -6,-4" fill="#FF5D8F"/>',
-    '  <polygon points="0,24 6,4 -6,4" fill="#8A6E5A"/>',
-    '  <polygon points="-24,0 -4,-5 -4,5" fill="#C99363"/>',
-    '  <polygon points="24,0 4,-5 4,5" fill="#C99363"/>',
-    '  <text x="0" y="-27" text-anchor="middle" font-size="10" font-weight="900" fill="#3B2034">N</text>',
-    '</g>'
-  ].join('');
+  // Custom player waypoint pin + dashed guide line
+  const pin = G.mapPin;
+  const customPinHtml = pin
+    ? `<line x1="${P.x.toFixed(1)}" y1="${P.z.toFixed(1)}" x2="${pin.x.toFixed(1)}" y2="${pin.z.toFixed(1)}" stroke="#FF4D88" stroke-width="2.5" stroke-dasharray="6 5" opacity="0.85"/>` +
+      `<g transform="translate(${pin.x.toFixed(1)},${pin.z.toFixed(1)})" pointer-events="none"><circle r="13" fill="#FF4D88" fill-opacity="0.22"/><path d="M 0 -16 C 7 -16 11 -10 11 -5 C 11 3 0 13 0 13 C 0 13 -11 3 -11 -5 C -11 -10 -7 -16 0 -16 Z" fill="#FF4D88" stroke="#FFFDF8" stroke-width="2.2"/><circle cy="-6" r="3.5" fill="#FFFDF8"/></g>`
+    : '';
 
-  const legend = [
-    '<g transform="translate(-455,365)">',
-    '  <rect x="0" y="0" width="388" height="32" rx="16" fill="#FFFDF8" fill-opacity="0.94" stroke="#C99363" stroke-width="2.2"/>',
-    '  <polygon points="22,8 30,22 14,22" fill="#5CEAD6" stroke="#3B2034" stroke-width="1.6"/>',
-    '  <text x="36" y="20" font-size="11" font-weight="700" fill="#3B2034">Waystone</text>',
-    '  <circle cx="106" cy="16" r="5.5" fill="#FF5D8F" stroke="#3B2034" stroke-width="1.6"/>',
-    '  <text x="117" y="20" font-size="11" font-weight="700" fill="#3B2034">Friend / You</text>',
-    '  <rect x="195" y="10" width="12" height="12" rx="3" fill="#8358C7" stroke="#3B2034" stroke-width="1.6"/>',
-    '  <text x="213" y="20" font-size="11" font-weight="700" fill="#3B2034">Cave</text>',
-    '  <rect x="256" y="10" width="11" height="11" rx="2" fill="#FFD166" stroke="#3B2034" stroke-width="1.6"/>',
-    '  <text x="273" y="20" font-size="11" font-weight="700" fill="#3B2034">Chest</text>',
-    '  <circle cx="322" cy="16" r="5" fill="#E5B789" stroke="#3B2034" stroke-width="1.6"/>',
-    '  <text x="333" y="20" font-size="11" font-weight="700" fill="#3B2034">Board</text>',
-    '</g>'
-  ].join('');
+  // Active Mission Objective pulsing beacon
+  const miss = app.getCurrentMission?.();
+  const mTarget = miss?.target || (miss?.x != null ? miss : null);
+  const missionPinHtml = mTarget && Number.isFinite(mTarget.x) && Number.isFinite(mTarget.z)
+    ? `<g transform="translate(${mTarget.x.toFixed(1)},${mTarget.z.toFixed(1)})" pointer-events="none"><circle r="18" fill="none" stroke="#FFD166" stroke-width="3" stroke-dasharray="5 4"/><circle r="9" fill="#FFD166" stroke="#3B2034" stroke-width="2"/><text y="4" text-anchor="middle" font-size="12" font-weight="900" fill="#3B2034">!</text></g>`
+    : '';
 
-  const playerPin = `<g pointer-events="none"><circle cx="${P.x.toFixed(1)}" cy="${P.z.toFixed(1)}" r="12" fill="#FF4D88" stroke="#FFFDF8" stroke-width="4"/><circle cx="${P.x.toFixed(1)}" cy="${P.z.toFixed(1)}" r="15" fill="none" stroke="#3B2034" stroke-width="2"/></g>`;
+  const deg = ((P.ang || 0) * 180 / Math.PI).toFixed(1);
+  const playerPin = `<g transform="translate(${P.x.toFixed(1)},${P.z.toFixed(1)}) rotate(${deg})" pointer-events="none">` +
+    `<circle r="15" fill="#FF4D88" fill-opacity="0.24" stroke="#FFFDF8" stroke-width="1.5"/>` +
+    `<polygon points="0,-13 9,9 0,4 -9,9" fill="#FF4D88" stroke="#FFFDF8" stroke-width="2.4"/></g>`;
 
-  return `<svg class="world-svg" viewBox="-480 -420 960 840" role="img" aria-label="11-Biome Storybook World Map">` +
-    defs +
-    `<rect x="-480" y="-420" width="960" height="840" fill="url(#mapSea)"/>` +
-    `<rect x="-466" y="-406" width="932" height="812" rx="28" fill="none" stroke="#FFFDF8" stroke-width="2.5" stroke-dasharray="10 8" opacity="0.65"/>` +
-    `<g pointer-events="none">${oceanWaves}</g>` +
-    `<g filter="url(#mapShadow)" pointer-events="none">` +
-    `  <path d="${islandPath}" fill="#FBE5B8" stroke="#FFFDF8" stroke-width="10"/>` +
-    `  <path d="${pierIsland}" fill="#FBE5B8" stroke="#FFFDF8" stroke-width="9"/>` +
-    `  <path d="${islandPath}" fill="url(#mapTurf)" stroke="#C99363" stroke-width="3.5" transform="scale(0.975)"/>` +
-    `  <path d="${pierIsland}" fill="#F4E3C1" stroke="#C99363" stroke-width="3" transform="translate(8,4) scale(0.975)"/>` +
-    `</g>` +
-    `<g pointer-events="none">${biomeShapes}${doodles}${roads}${chests}${boards}${caves}${sqPins}</g>` +
-    `${ways}` +
-    `<g pointer-events="none">${zoneLabels}${compass}${legend}</g>${playerPin}</svg>`;
+  const compass = '<g transform="translate(425,355)" pointer-events="none"><circle r="27" fill="#FFFDF8" fill-opacity="0.92" stroke="#C99363" stroke-width="2.2"/><polygon points="0,-21 5,-4 -5,-4" fill="#FF5D8F"/><polygon points="0,21 5,4 -5,4" fill="#8A6E5A"/><text x="0" y="-23" text-anchor="middle" font-size="10" font-weight="900" fill="#3B2034">N</text></g>';
+  const legend = '<g transform="translate(-455,368)" pointer-events="none"><rect x="0" y="0" width="435" height="30" rx="15" fill="#FFFDF8" fill-opacity="0.94" stroke="#C99363" stroke-width="2"/><polygon points="20,6 27,15 20,24 13,15" fill="#5CEAD6" stroke="#3B2034" stroke-width="1.5"/><text x="33" y="19" font-size="10.5" font-weight="800" fill="#3B2034">Waystone</text><circle cx="102" cy="15" r="5" fill="#FF5D8F" stroke="#3B2034" stroke-width="1.5"/><text x="112" y="19" font-size="10.5" font-weight="800" fill="#3B2034">Friend</text><rect x="158" y="9" width="12" height="12" rx="3" fill="#7B2CBF" stroke="#3B2034" stroke-width="1.5"/><text x="175" y="19" font-size="10.5" font-weight="800" fill="#3B2034">Cave</text><rect x="214" y="10" width="11" height="10" rx="2" fill="#FFD166" stroke="#3B2034" stroke-width="1.5"/><text x="230" y="19" font-size="10.5" font-weight="800" fill="#3B2034">Chest</text><text x="275" y="19" font-size="10.5" font-weight="800" fill="#8A5A44">· Click map to place Pin</text></g>';
+
+  return `<svg class="world-svg" viewBox="-480 -420 960 840" role="img" aria-label="11-Biome Storybook World Map" data-act="setMapPin">` +
+    (terrainUrl ? `<image href="${terrainUrl}" x="-480" y="-420" width="960" height="840" preserveAspectRatio="none"/>` : '<rect x="-480" y="-420" width="960" height="840" fill="#82D9F5"/>') +
+    `<rect x="-468" y="-408" width="936" height="816" rx="24" fill="none" stroke="#FFFDF8" stroke-width="2.5" stroke-dasharray="10 8" opacity="0.6" pointer-events="none"/>` +
+    `<g pointer-events="none">${roads}${chests}${caves}${sqPins}</g>` +
+    `${ways}${zoneLabels}${customPinHtml}${missionPinHtml}${playerPin}${compass}${legend}</svg>`;
 }
 
 function buildPauseBodyHtml(ui, app) {
-  const { G } = app;
+  const { G, P } = app;
   const tab = PAUSE_TABS[ui.pauseTab];
   if (tab === 'map') {
-    const wsButtons = BIOME_LIST.map((b, i) => G.waystones?.[i]
-      ? btn('waystone', `${iconSvg('waystone', { size: 15 })}<span>${clean(b.name)} (Lv.${b.recLevel})</span>`, 'mint sm', `data-idx="${i}"`)
-      : `<span class="mini-stat key-dim">${iconSvg('lock', { size: 14 })}<span>${clean(b.name)}</span></span>`
-    ).join('');
-    return `<div class="map-layout"><div class="map-canvas-wrap">${buildWorldSvg(app)}</div><div class="waystone-list"><strong>Fast-Travel Waystones (${(G.waystones || []).filter(Boolean).length}/11)</strong>${wsButtons}</div></div>`;
+    const selIdx = ui.selectedBiome ?? 0;
+    const b = BIOME_LIST[selIdx] || BIOME_LIST[0];
+    const lit = Boolean(G.waystones?.[selIdx]);
+    const distM = Math.round(Math.hypot(b.center[0] - P.x, b.center[1] - P.z));
+    const nearFriends = SQUISHIES
+      .map((sq, i) => ({ sq, i, d: Math.hypot(sq.x - b.center[0], sq.z - b.center[1]) }))
+      .filter(x => x.d < 68)
+      .map(x => `<span class="sticker-pill ${G.squishies[x.i] ? 'mint' : ''}">${clean(x.sq.name)}${G.squishies[x.i] ? ' ✓' : ''}</span>`)
+      .join('') || '<span class="mini-stat">Explore &amp; Collect!</span>';
+    const nearChests = GOLDEN_CHEST_SPOTS.filter(c => Math.hypot(c.x - b.center[0], c.z - b.center[1]) < 150);
+    const openChests = nearChests.filter(c => G.goldenChests?.[GOLDEN_CHEST_SPOTS.indexOf(c)]).length;
+    const pinDist = G.mapPin ? Math.round(Math.hypot(G.mapPin.x - P.x, G.mapPin.z - P.z)) : 0;
+
+    const inspector = `<div class="info-tile" style="border-color:${esc(b.accent)}">` +
+      `<div class="hero-title-row"><strong>${clean(b.name)}</strong><span class="sticker-pill">Lv.${b.recLevel} · ${distM}m</span></div>` +
+      `<div>${clean(b.subtitle)}</div>` +
+      `<div class="stat-pills-row">${nearFriends}</div>` +
+      `<div class="hero-title-row"><span class="tnum">Chests Nearby: ${openChests}/${nearChests.length}</span>` +
+      `${lit ? btn('waystone', `${iconSvg('waystone', { size: 15 })}<span>Fast Travel</span>`, 'mint sm', `data-idx="${selIdx}"`) : btn('pinBiome', 'Set Waypoint', 'sky sm', `data-idx="${selIdx}"`)}</div>` +
+      (G.mapPin ? `<div class="hero-title-row"><span class="tnum">Waypoint Pin: ${pinDist}m</span>${btn('clearMapPin', 'Clear Pin', 'wood sm')}</div>` : '') +
+      `</div>`;
+
+    const wsButtons = BIOME_LIST.map((bm, i) => {
+      const bmLit = Boolean(G.waystones?.[i]);
+      const isSel = i === selIdx;
+      return btn('selectBiome', `${iconSvg(bmLit ? 'waystone' : 'lock', { size: 14 })}<span>${clean(bm.name)} · Lv.${bm.recLevel}</span>`, isSel ? 'primary sm' : (bmLit ? 'mint sm' : 'sm'), `data-idx="${i}"`);
+    }).join('');
+    return `<div class="map-layout"><div class="map-canvas-wrap">${buildWorldSvg(ui, app)}</div><div class="waystone-list">${inspector}<strong>11-Biome Atlas (${(G.waystones || []).filter(Boolean).length}/11 Lit)</strong>${wsButtons}</div></div>`;
   }
   if (tab === 'quests') {
     const miss = app.getCurrentMission();
@@ -1153,7 +1165,8 @@ function syncPause(ui, app) {
   if (Input.B() || Input.Start() || Input.MapKey()) { SFX.ui(true); app.state = 'play'; return; }
 
   const { G, P } = app;
-  const key = `${ui.pauseTab}|${Math.round(P.x)}|${Math.round(P.z)}|${G.waystones?.join('')}|${G.cavesCleared?.join('')}|${G.goldenChests?.join('')}|${G.squishies?.join('')}|${G.pinnedQuest}|${G.gachaOwned?.length}|${G.wishDust}|${app.quality.mode}|${app.quality.tier}|${SFX.muted}|${SFX.musicMuted}|${Input.gpConnected}|${Input.invertCamY}|${Input.invertCamX}|${G.guide}|${G.cozy}`;
+  const pinKey = G.mapPin ? `${Math.round(G.mapPin.x)},${Math.round(G.mapPin.z)}` : '';
+  const key = `${ui.pauseTab}|${ui.selectedBiome ?? 0}|${pinKey}|${Math.round(P.x)}|${Math.round(P.z)}|${Math.round((P.ang || 0) * 10)}|${G.waystones?.join('')}|${G.cavesCleared?.join('')}|${G.goldenChests?.join('')}|${G.squishies?.join('')}|${G.pinnedQuest}|${G.gachaOwned?.length}|${G.wishDust}|${app.quality.mode}|${app.quality.tier}|${SFX.muted}|${SFX.musicMuted}|${Input.gpConnected}|${Input.invertCamY}|${Input.invertCamX}|${G.guide}|${G.cozy}`;
   if (ui.keys.pause !== key) {
     ui.keys.pause = key;
     const tabsHtml = PAUSE_TABS.map((tId, i) => btn('pauseTab', `${iconSvg(PAUSE_TAB_META[tId].icon, { size: 16 })}<span>${PAUSE_TAB_META[tId].label}</span>`, i === ui.pauseTab ? 'primary sm' : 'sm', `data-tab="${i}"`)).join('');
@@ -1382,6 +1395,22 @@ function bindActions(ui, app) {
     pauseTab: (d) => { ui.pauseTab = Number(d.tab) || 0; SFX.ui(false); },
     resumePlay: () => { SFX.ui(true); app.state = 'play'; },
     waystone: (d) => triggerFastTravel(ui, app, Number(d.idx) || 0),
+    selectBiome: (d) => { ui.selectedBiome = Number(d.idx) || 0; SFX.ui(false); },
+    pinBiome: (d) => {
+      const b = BIOME_LIST[Number(d.idx) || 0];
+      if (b) { app.G.mapPin = { x: b.waystone[0], z: b.waystone[1] }; SFX.ui(true); }
+    },
+    clearMapPin: () => { app.G.mapPin = null; SFX.ui(false); },
+    setMapPin: (_d, appRef, e) => {
+      const svg = e?.currentTarget || e?.target?.closest?.('.world-svg');
+      if (!svg) return;
+      const r = svg.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const wx = clamp(-480 + ((e.clientX - r.left) / r.width) * 960, -460, 460);
+      const wz = clamp(-420 + ((e.clientY - r.top) / r.height) * 840, -400, 400);
+      appRef.G.mapPin = { x: Math.round(wx), z: Math.round(wz) };
+      SFX.ui(true);
+    },
     pinQuest: (d) => { app.G.pinnedQuest = app.G.pinnedQuest === d.qid ? null : d.qid; SFX.ui(true); app.saveGame(); },
     toggleGuide: () => { app.G.guide = !app.G.guide; SFX.ui(true); app.saveGame(); },
     toggleCozy: () => { app.G.cozy = !app.G.cozy; SFX.ui(true); app.saveGame(); },

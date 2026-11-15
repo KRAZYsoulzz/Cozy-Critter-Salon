@@ -18,13 +18,13 @@ function smooth(t) {
 }
 
 // Superellipse ("squircle") helper for chiseled Switch-style organic forms
-function squircle(ca, sa, p = 2.6) {
+export function squircle(ca, sa, p = 2.6) {
   const ax = Math.abs(ca), ay = Math.abs(sa);
   const d = Math.pow(Math.pow(ax, p) + Math.pow(ay, p), 1 / p) || 1;
   return [ca / d, sa / d];
 }
 
-function makeLoftedGeo(rings, radSegs, evalRingPt) {
+export function makeLoftedGeo(rings, radSegs, evalRingPt) {
   const cols = radSegs + 1;
   const pos = [];
   const uv = [];
@@ -54,6 +54,59 @@ function makeLoftedGeo(rings, radSegs, evalRingPt) {
   g.setIndex(idx);
   g.computeVertexNormals();
   return g;
+}
+
+// Lofted squircle geometry with per-vertex color-blocked Switch/Legends styling
+export function makeColoredLoftGeo(rings, radSegs, evalRingPt) {
+  const cols = radSegs + 1;
+  const pos = [];
+  const col = [];
+  const idx = [];
+  const c = new THREE.Color();
+  for (let r = 0; r < rings.length; r++) {
+    const ring = rings[r];
+    const t = r / (rings.length - 1);
+    for (let s = 0; s <= radSegs; s++) {
+      const a = (s / radSegs) * Math.PI * 2;
+      const [vx, vy, vz, hex] = evalRingPt(ring, t, a, s / radSegs);
+      pos.push(vx, vy, vz);
+      c.set(hex);
+      col.push(c.r, c.g, c.b);
+    }
+  }
+  for (let r = 0; r < rings.length - 1; r++) {
+    for (let s = 0; s < radSegs; s++) {
+      const a = r * cols + s, b = a + 1, c0 = (r + 1) * cols + s, d = c0 + 1;
+      idx.push(a, b, c0, b, d, c0);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+// Reusable flush Switch-style anime eye parts (sclera + colored iris + pupil + twin catchlights)
+export function makeAnimeEyeParts({ side = 1, pos, rot = [0, 0, 0], size = 0.082, irisCol = '#3b1e42', lashes = 0 }) {
+  const parts = [
+    { geo: new THREE.SphereGeometry(size, 18, 12), pos, rot, scale: [0.88, 1.04, 0.24], color: '#fff9fb', disposeGeo: true },
+    { geo: new THREE.SphereGeometry(size * 0.78, 16, 10), pos: [pos[0] + side * size * 0.06, pos[1] - size * 0.02, pos[2] + size * 0.09], rot, scale: [0.84, 1.00, 0.26], color: irisCol, disposeGeo: true },
+    { geo: new THREE.SphereGeometry(size * 0.50, 14, 8), pos: [pos[0] + side * size * 0.08, pos[1] + size * 0.02, pos[2] + size * 0.14], rot, scale: [0.82, 0.96, 0.28], color: '#14081c', disposeGeo: true },
+    { geo: new THREE.SphereGeometry(size * 0.24, 10, 8), pos: [pos[0] - side * size * 0.14, pos[1] + size * 0.28, pos[2] + size * 0.20], rot, scale: [0.95, 1.0, 0.35], color: '#ffffff', disposeGeo: true },
+    { geo: new THREE.SphereGeometry(size * 0.11, 8, 6), pos: [pos[0] + side * size * 0.18, pos[1] - size * 0.24, pos[2] + size * 0.19], rot, scale: [1.0, 1.0, 0.35], color: '#ffffff', disposeGeo: true }
+  ];
+  for (let l = 0; l < Math.min(3, lashes); l++) {
+    parts.push({
+      geo: new THREE.CapsuleGeometry(size * 0.08, size * 0.32, 4, 6),
+      pos: [pos[0] + side * size * (0.28 + l * 0.20), pos[1] + size * (0.82 - l * 0.16), pos[2] + size * 0.06],
+      rot: [0, rot[1] || 0, side * (-0.75 - l * 0.22)],
+      color: '#1d0a29',
+      disposeGeo: true
+    });
+  }
+  return parts;
 }
 
 // ============================================================================
