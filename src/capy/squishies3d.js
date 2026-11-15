@@ -507,7 +507,7 @@ BUILD.narwhal = (sq, pal) => {
       blush: { d: [44, -16], size: [11, 8], kind: 'soft', col: '#ff8ad0' },
       sing: { d: [0, -32], size: [7, 6] }
     },
-    hat: [0, 1.02, 0.04]
+    hat: [0, 1.03, -0.08]
   };
 };
 
@@ -535,8 +535,8 @@ BUILD.unicorn = (sq, pal) => {
   });
   const locks = crest.map((b, i) => ribbon(b, i % 2 ? 1 : -1, 1 + i * 0.08, mane[i]));
   locks.push(...crest.slice(1, 5).map((b, i) => ribbon(b, i % 2 ? -1 : 1, 0.85, mane[(i + 3) % mane.length], 0.8)));
-  const fore = onSurf(head, dir(-6, 64), 0.06);
-  locks.push({ geo: tubeGeo({ pts: [fore, offset(fore, -0.04, 0.07, 0.05), offset(fore, -0.1, 0.02, 0.11), offset(fore, -0.14, -0.08, 0.1)], r: t => 0.055 * Math.sin(Math.PI * Math.min(1, 0.2 + t * 0.85)) + 0.006, sx: 0.45, up: [1, 0, 0], segs: 14, radial: 12, capStart: false, paint: (t) => mixC(mane[0], '#ffffff', smooth(0.5, 1, t) * 0.45) }) });
+  const fore = onSurf(head, dir(-6, 66), 0.06);
+  locks.push({ geo: tubeGeo({ pts: [fore, offset(fore, -0.04, 0.07, 0.05), offset(fore, -0.09, 0.04, 0.10), offset(fore, -0.12, -0.02, 0.09)], r: t => 0.052 * Math.sin(Math.PI * Math.min(1, 0.2 + t * 0.85)) + 0.006, sx: 0.45, up: [1, 0, 0], segs: 14, radial: 12, capStart: false, paint: (t) => mixC(mane[0], '#ffffff', smooth(0.5, 1, t) * 0.45) }) });
   const hb = onSurf(head, dir(0, 46), 0.04);
   const horn = { geo: tubeGeo({ pts: [hb, offset(hb, 0, 0.15, 0.06), offset(hb, 0, 0.29, 0.1)], r: t => 0.052 * (1 - t) + 0.002, segs: 24, radial: 12, capStart: false, capEnd: false, paint: (t, nd, ang) => mixC('#ffd45c', '#fff6d0', smooth(-0.3, 0.3, Math.sin(ang + t * 30))) }), gloss: 0.9 };
   const earOpts = { yaw: 34, pitch: 52, len: 0.14, out: 0.05, r: 0.075, col: pal.main, inner: mixHex(pal.acc, '#ff9ecf', 0.6), back: -0.04 };
@@ -548,13 +548,13 @@ BUILD.unicorn = (sq, pal) => {
     tail: { parts: tailLocks, pivot: [0, 0.6, -0.36], amp: 0.45 },
     topper: [{ geo: blossomGeo('#ffb3e0', '#ffd166', 1), pos: offset(onSurf(head, dir(-38, 50)), 0, 0.02, 0).toArray(), rot: eulerFacing(dir(-38, 50), 0.4) }],
     face: {
-      eyes: { d: [33, 6], size: [12, 15.5], style: 'lash', iris: '#9b5de5', roll: 6 },
-      mouth: { d: [0, -38], size: [7, 4], kind: 'smile' },
-      blush: { d: [50, -10], size: [10, 7], kind: 'soft', col: '#ff8ac6' },
-      sing: { d: [0, -38], size: [8, 7] },
+      eyes: { d: [26, 4], size: [12.5, 16], style: 'lash', iris: '#9b5de5', roll: 5 },
+      mouth: { d: [0, -36], size: [7, 4], kind: 'smile' },
+      blush: { d: [46, -12], size: [10, 7], kind: 'soft', col: '#ff8ac6' },
+      sing: { d: [0, -36], size: [8, 7] },
       extra: [-1, 1].map(s => ({ on: body, d: [s * 88, 8], size: [13, 13], tile: markTile('star', '#ffd45c', '#ffffff') }))
     },
-    hat: [0, 1.12, 0.25]
+    hat: [0, 1.12, 0.10]
   };
 };
 
@@ -662,6 +662,7 @@ function makeSlot(mat, outline = false, thin = false) {
   const m = new THREE.Mesh(EMPTY_GEO, mat);
   m.castShadow = false;
   m.receiveShadow = true;
+  m.frustumCulled = false;
   if (outline) m.userData.outline = addOutline(m, thin);
   m.visible = false;
   return m;

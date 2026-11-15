@@ -3,14 +3,8 @@
 // ============================================================================
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
-import { clamp, lerp, lerpColor, dist2, TAU } from './config.js';
-import { makeFurBumpTex } from './capybara3d-parts.js';
-import {
-  NECK_POS, BODY_Y, HAT_POS, makeCapyV2PaletteManager as makePlushPaletteManager,
-  makeFaceGlamManager, buildFaceGlamGeometry, buildTorsoGeometry, buildHeadGeometry, buildEarGeometry,
-  buildEyesClosedGeometry, applyCelRimShader, squircle, makeColoredLoftGeo, makeAnimeEyeParts
-} from './capybara3d-v2.js';
-import { buildRigHats } from './capybara3d-hats.js';
+import { clamp, lerp, dist2, TAU } from './config.js';
+import { buildCapyInstance } from './capybara3d.js';
 import {
   makeBlob, blobGeo, tubeGeo, mergeParts, bakeShade, prim, starShapeGeo, heartShapeGeo,
   tone, mixHex, mixC, dir, yawPitch, patch, smooth, layers, edge, spotW, markTile, blushTile,
@@ -439,63 +433,27 @@ function buildNpcRig(def) {
 }
 
 function createSpaCapyProxy(parentGroup, App) {
-  const paletteMgr = makePlushPaletteManager();
-  const glamMgr = makeFaceGlamManager();
-  const plushMat = applyCelRimShader(new THREE.MeshPhysicalMaterial({
-    map: paletteMgr.tex, bumpMap: makeFurBumpTex(), bumpScale: 0.04,
-    roughness: 0.64, sheen: 0.82, sheenRoughness: 0.42, sheenColor: new THREE.Color('#fff5e6')
-  }), { rimStrength: 0.30, celCrisp: 0.32 });
-  const eyeMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.05, clearcoat: 1.0 });
-  const hatMat = applyCelRimShader(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.08 }), { rimStrength: 0.24, celCrisp: 0.28 });
-  const glamMat = new THREE.MeshStandardMaterial({
-    map: glamMgr.tex, transparent: true, depthWrite: false, alphaTest: 0.02, roughness: 0.68,
-    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
-  });
+  const inst = buildCapyInstance({ withLegs: false, castShadow: false });
+  inst.eyesOpenMesh.visible = false;
+  inst.eyesClosedMesh.visible = true;
+  inst.group.position.set(2.2, 0.42 - 0.84, -2.4);
+  inst.group.rotation.y = Math.atan2(-2.2, 2.4);
+  inst.group.visible = App.G?.activeChar !== 'capy';
+  parentGroup.add(inst.group);
 
-  const group = new THREE.Group();
-  const bodyPivot = new THREE.Group();
-  bodyPivot.position.set(0, BODY_Y, 0);
-  const torso = new THREE.Mesh(buildTorsoGeometry(), plushMat);
-  const headGroup = new THREE.Group();
-  headGroup.position.set(...NECK_POS);
-  const head = new THREE.Mesh(buildHeadGeometry(), plushMat);
-  const earL = new THREE.Mesh(buildEarGeometry(-1), plushMat);
-  earL.position.set(-0.24, 0.39, -0.14); earL.rotation.set(-0.18, 0.25, 0.36);
-  const earR = new THREE.Mesh(buildEarGeometry(1), plushMat);
-  earR.position.set(0.24, 0.39, -0.14); earR.rotation.set(-0.18, -0.25, -0.36);
-  const eyesClosed = new THREE.Mesh(buildEyesClosedGeometry(), eyeMat);
-  const faceGlam = new THREE.Mesh(buildFaceGlamGeometry(), glamMat);
-  const hatAnchor = new THREE.Group();
-  hatAnchor.position.set(...HAT_POS);
-  const { hatMeshes, axolotlGills } = buildRigHats(hatAnchor, hatMat);
-
-  headGroup.add(head, earL, earR, eyesClosed, faceGlam, hatAnchor);
-  bodyPivot.add(torso, headGroup);
-  group.add(bodyPivot);
-  group.position.set(2.2, 0.42 - 0.86, -2.4);
-  group.rotation.y = Math.atan2(-2.2, 2.4);
-  group.visible = App.G?.activeChar !== 'capy';
-  parentGroup.add(group);
-
-  const skipMeshes = [earL, earR, eyesClosed, faceGlam, ...Object.values(hatMeshes), ...axolotlGills];
-  for (const m of [torso, head, ...skipMeshes]) if (m) m.castShadow = false;
+  const skipMeshes = [...inst.skipMeshes, ...Object.values(inst.hatMeshes)];
   if (App.World && Array.isArray(App.World.reflectionSkipMeshes)) {
-    for (const m of skipMeshes) if (!App.World.reflectionSkipMeshes.includes(m)) App.World.reflectionSkipMeshes.push(m);
+    for (const m of skipMeshes) if (m && !App.World.reflectionSkipMeshes.includes(m)) App.World.reflectionSkipMeshes.push(m);
   }
 
   return {
-    group, headGroup, hatMeshes, axolotlGills, paletteMgr, glamMgr, skipMeshes,
-    get visible() { return group.visible; },
-    position: group.position,
+    group: inst.group, headGroup: inst.headGroup, hatMeshes: inst.hatMeshes, axolotlGills: inst.axolotlGills, skipMeshes,
+    get visible() { return inst.group.visible; },
+    position: inst.group.position,
     x: 2.2, z: -2.4, name: App.G?.name || 'Mochi', role: 'Relaxing Spa Guardian',
     col: '#ffafcc', gill: '#ff5d8f', pitch: 540,
     syncEq(eq, t) {
-      const sEq = eq || App.P?.eq || {};
-      paletteMgr.update(sEq.fur || 'pink', t);
-      glamMgr.update(sEq.makeup || 'pinkglam', sEq.blush || 'hearts', t);
-      const hatId = sEq.hat || 'yuzu';
-      for (const [id, m] of Object.entries(hatMeshes)) m.visible = id === hatId;
-      for (const g of axolotlGills) g.visible = hatId === 'axolotl';
+      inst.applyCosmetics(eq || App.P?.eq || {}, t);
     }
   };
 }

@@ -359,9 +359,9 @@ export function heartShapeGeo(size = 0.1, depth = 0.04) {
 }
 
 // ---------------------------------------------------------------------------
-// FACE ATLAS — 2048² canvas, 256px tiles, lazily painted & cached by key
+// FACE ATLAS — 4096² canvas, 256px tiles (256 slots), lazily painted & cached
 // ---------------------------------------------------------------------------
-const ATLAS = 2048, TILE = 256, PER_ROW = ATLAS / TILE;
+const ATLAS = 4096, TILE = 256, PER_ROW = ATLAS / TILE;
 let _atlas = null;
 function getAtlas() {
   if (_atlas) return _atlas;
@@ -379,7 +379,10 @@ export function faceTile(key, draw) {
   const A = getAtlas();
   if (A.map.has(key)) return A.map.get(key);
   const i = A.next++;
-  if (i >= PER_ROW * PER_ROW) return A.map.values().next().value;
+  if (i >= PER_ROW * PER_ROW) {
+    console.warn('critter-kit faceTile capacity exceeded:', key);
+    return A.map.values().next().value;
+  }
   const x = (i % PER_ROW) * TILE, y = Math.floor(i / PER_ROW) * TILE;
   const ctx = A.ctx;
   ctx.save();
@@ -390,7 +393,7 @@ export function faceTile(key, draw) {
   draw(ctx, TILE);
   ctx.restore();
   A.tex.needsUpdate = true;
-  const pad = 3 / ATLAS;
+  const pad = 4 / ATLAS;
   const tile = { u0: x / ATLAS + pad, u1: (x + TILE) / ATLAS - pad, v0: 1 - (y + TILE) / ATLAS + pad, v1: 1 - y / ATLAS - pad };
   A.map.set(key, tile);
   return tile;
