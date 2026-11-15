@@ -26,7 +26,7 @@ function normVirtualBtn(btn) {
 }
 
 export const Input = {
-  keys: {}, pKeys: {}, gp: {}, pGp: {},
+  keys: {}, pKeys: {}, _kEdge: {}, gp: {}, pGp: {},
   vBtns: {}, pVBtns: {}, _vEdge: {},
   touchMoveX: 0, touchMoveY: 0,
   usingGP: false, gpConnected: false, gpName: '',
@@ -142,6 +142,7 @@ export const Input = {
   },
   end() {
     this.pKeys = { ...this.keys };
+    this._kEdge = {};
     this.pVBtns = { ...this.vBtns };
     this._vEdge = {};
     this.pointer.clicked = false;
@@ -149,7 +150,7 @@ export const Input = {
     this.pointer.dragY = 0;
     this.typed.length = 0;
   },
-  kj(c)     { return !!this.keys[c] && !this.pKeys[c]; },
+  kj(c)     { return !!this._kEdge[c] || (!!this.keys[c] && !this.pKeys[c]); },
   gj(b)     { return !!this.gp[b] && !this.pGp[b]; },
   vj(b)     { const k = normVirtualBtn(b); return !!this._vEdge[k] || (!!this.vBtns[k] && !this.pVBtns[k]); },
   A()       { return this.gj(0) || this.kj('Space') || this.kj('Enter') || this.vj('A'); },
@@ -185,6 +186,7 @@ addEventListener('keydown', e => {
     return;
   }
   if (!Input.keys[e.code]) {
+    Input._kEdge[e.code] = true;
     if (e.code === 'Backquote') {
       App.debug.open = !App.debug.open;
     } else if (e.key.length === 1 && /^[a-zA-Z0-9 !♥★-]$/.test(e.key)) {

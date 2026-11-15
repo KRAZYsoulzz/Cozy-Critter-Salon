@@ -636,8 +636,8 @@ export function updatePlay(dt, appRef = App) {
   updateNeeds(dt, appRef);
   if (appRef.Dialog) { advanceDialog(dt, appRef); return; }
 
-  if (Input.Start()) { SFX.ui(true); appRef.state = 'pause'; return; }
-  if (Input.Y() && (appRef.hasSwim() || dist2(P.x, P.z, -18, -4) < 12)) { SFX.glam(); appRef.state = 'glam'; return; }
+  if (Input.Start()) { Input.end(); SFX.ui(true); appRef.state = 'pause'; return; }
+  if (Input.Y()) { Input.end(); SFX.glam(); appRef.state = 'glam'; return; }
   if (Input.A()) interactOrJump(appRef);
   if (Input.B()) handleDodgeSlideOrDash(appRef);
   if (Input.X() && !appRef.Arcade?.isNearXInteract?.(appRef)) triggerSing(appRef);

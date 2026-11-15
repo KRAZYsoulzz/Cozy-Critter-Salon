@@ -155,20 +155,30 @@ export const SFX = {
 
   tone(f, d, type = 'sine', vol = 0.25, slide = 0, echo = false, wait = 0) {
     if (!this.ready || this.muted) return;
-    const t = this.ctx.currentTime + wait;
+    if (!Number.isFinite(f) || f <= 0 || !Number.isFinite(d) || d <= 0) return;
+    const freq = Math.max(40, Math.min(4400, f));
+    const dur = Math.max(0.025, Math.min(2.5, d));
+    const peak = Math.max(0.002, Math.min(0.45, vol));
+    const now = this.ctx.currentTime;
+    const t = now + Math.max(0, wait);
+    // Rate-limit identical rapid triggers (prevents continuous buzz/beep if triggered repeatedly)
+    this._lastToneAt ??= 0;
+    if (wait === 0 && now - this._lastToneAt < 0.018 && Math.abs(freq - (this._lastToneFreq || 0)) < 2) return;
+    if (wait === 0) { this._lastToneAt = now; this._lastToneFreq = freq; }
     const o = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     o.type = type;
-    o.frequency.setValueAtTime(f, t);
-    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, slide), t + d);
+    o.frequency.setValueAtTime(freq, t);
+    if (slide && Number.isFinite(slide)) o.frequency.exponentialRampToValueAtTime(Math.max(30, slide), t + dur);
     g.gain.setValueAtTime(0.001, t);
-    g.gain.linearRampToValueAtTime(vol, t + Math.min(0.02, d * 0.25));
-    g.gain.exponentialRampToValueAtTime(0.0008, t + d);
+    g.gain.linearRampToValueAtTime(peak, t + Math.min(0.02, dur * 0.25));
+    g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
     o.connect(g);
     g.connect(this.sGain);
     if (echo) g.connect(this.delay);
+    o.onended = () => { try { o.disconnect(); g.disconnect(); } catch {} };
     o.start(t);
-    o.stop(t + d + 0.02);
+    o.stop(t + dur + 0.02);
   },
 
   shaker(vol = 0.035) {
@@ -191,16 +201,18 @@ export const SFX = {
 
   note(freq, dur, type, vol, toDelay = true, attack = 0.08) {
     if (!this.ready || this.muted || this.musicMuted) return;
+    if (!Number.isFinite(freq) || freq <= 0 || !Number.isFinite(dur) || dur <= 0) return;
     const t = this.ctx.currentTime;
     const o = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     o.type = type;
     o.frequency.setValueAtTime(freq, t);
     g.gain.setValueAtTime(0.0005, t);
-    g.gain.linearRampToValueAtTime(vol, t + Math.min(attack, dur * 0.4));
+    g.gain.linearRampToValueAtTime(Math.min(0.25, vol), t + Math.min(attack, dur * 0.4));
     g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
     o.connect(g);
     g.connect(toDelay ? this.mGain : this.master);
+    o.onended = () => { try { o.disconnect(); g.disconnect(); } catch {} };
     o.start(t);
     o.stop(t + dur + 0.04);
   },

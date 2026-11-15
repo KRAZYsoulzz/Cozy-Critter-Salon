@@ -196,27 +196,27 @@ function mergeStaticParts(parts) {
 
 const BIOME_PALETTES = {
   hub: {
-    zenith: '#3892e8', horizon: '#ffdce8', glow: '#ffe0b5', fog: '#cbeeff',
-    cloudLit: '#fff9f2', cloudShade: '#c9b4de', beam: '#ffe8b8',
-    hemiSky: '#dff4ff', hemiGround: '#b6a8d6',
-    fogDensity: 0.0011, cavern: 0.0
+    zenith: '#257ec4', horizon: '#cfeaf2', glow: '#ffe4b8', fog: '#c6e4ea',
+    cloudLit: '#ffffff', cloudShade: '#9dbbd4', beam: '#ffe8b8',
+    hemiSky: '#cbe8ff', hemiGround: '#5c7344',
+    fogDensity: 0.0010, cavern: 0.0
   },
   meadow: {
-    zenith: '#52b2f5', horizon: '#ffe2ee', glow: '#d8f8e1', fog: '#d4f5df',
-    cloudLit: '#fff8fb', cloudShade: '#d9b5d8', beam: '#fff0c8',
-    hemiSky: '#e8fff0', hemiGround: '#a8cfb2',
-    fogDensity: 0.0011, cavern: 0.0
+    zenith: '#2d88cc', horizon: '#f0e0d4', glow: '#ffe2c2', fog: '#d7ebe2',
+    cloudLit: '#ffffff', cloudShade: '#a6bdd4', beam: '#fff0c8',
+    hemiSky: '#d4f0ff', hemiGround: '#637a47',
+    fogDensity: 0.0010, cavern: 0.0
   },
   lagoon: {
-    zenith: '#1da8d8', horizon: '#ffcca0', glow: '#ffb884', fog: '#ffe2bd',
-    cloudLit: '#fff4e6', cloudShade: '#d8a6be', beam: '#ffdca8',
-    hemiSky: '#ffe8cc', hemiGround: '#d4b898',
-    fogDensity: 0.0011, cavern: 0.0
+    zenith: '#1888bd', horizon: '#ffd6ad', glow: '#ffc28c', fog: '#e6dec8',
+    cloudLit: '#fff9f0', cloudShade: '#9db4cc', beam: '#ffdca8',
+    hemiSky: '#d8f0ff', hemiGround: '#757c52',
+    fogDensity: 0.0010, cavern: 0.0
   },
   marsh: {
-    zenith: '#5d34a8', horizon: '#e3b5ff', glow: '#f0b3ff', fog: '#d8c0fb',
-    cloudLit: '#f7e6ff', cloudShade: '#9772c9', beam: '#ebc4ff',
-    hemiSky: '#ead4ff', hemiGround: '#8e74b8',
+    zenith: '#4c3899', horizon: '#d6b6ec', glow: '#e8b6ff', fog: '#c8b6e6',
+    cloudLit: '#f7eaff', cloudShade: '#8b6ec2', beam: '#ebc4ff',
+    hemiSky: '#dfd0ff', hemiGround: '#625680',
     fogDensity: 0.0012, cavern: 0.0
   },
   cavern: {
@@ -226,15 +226,15 @@ const BIOME_PALETTES = {
     fogDensity: 0.0018, cavern: 1.0
   },
   forest: {
-    zenith: '#287a58', horizon: '#bfe8c8', glow: '#d8f7b8', fog: '#b0dfc4',
-    cloudLit: '#f2fff5', cloudShade: '#7eb59d', beam: '#d9ffb3',
-    hemiSky: '#cff5dc', hemiGround: '#568c6a',
-    fogDensity: 0.0012, cavern: 0.12
+    zenith: '#227268', horizon: '#bfe3cb', glow: '#d8f5ba', fog: '#add6c0',
+    cloudLit: '#f5fff8', cloudShade: '#76a89a', beam: '#d9ffb3',
+    hemiSky: '#c4f0d6', hemiGround: '#45694b',
+    fogDensity: 0.0011, cavern: 0.12
   },
   hills: {
-    zenith: '#7a7be8', horizon: '#ffc4dd', glow: '#ffe0f0', fog: '#ffdcf0',
-    cloudLit: '#fff2fa', cloudShade: '#d89ec8', beam: '#ffd6ec',
-    hemiSky: '#ffe3f2', hemiGround: '#b29ec4',
+    zenith: '#4b68c4', horizon: '#f5d2df', glow: '#ffe0ed', fog: '#e2d7e8',
+    cloudLit: '#fff7fb', cloudShade: '#a89dc7', beam: '#ffd6ec',
+    hemiSky: '#e8e2ff', hemiGround: '#686b5c',
     fogDensity: 0.0010, cavern: 0.0
   },
   grotto: {
@@ -244,15 +244,15 @@ const BIOME_PALETTES = {
     fogDensity: 0.0017, cavern: 1.0
   },
   peaks: {
-    zenith: '#1d74d8', horizon: '#dff4ff', glow: '#e6fbff', fog: '#d8f1ff',
-    cloudLit: '#ffffff', cloudShade: '#a6c4e6', beam: '#e6f7ff',
-    hemiSky: '#e4f6ff', hemiGround: '#9fb8d4',
+    zenith: '#1a68c4', horizon: '#d6eefc', glow: '#e6fbff', fog: '#cde6f5',
+    cloudLit: '#ffffff', cloudShade: '#92b3d6', beam: '#e6f7ff',
+    hemiSky: '#d8f0ff', hemiGround: '#6b7d8a',
     fogDensity: 0.0009, cavern: 0.0
   },
   boardwalk: {
-    zenith: '#228ce0', horizon: '#ffbf8c', glow: '#ffe0a3', fog: '#ffd9b8',
-    cloudLit: '#fff4e3', cloudShade: '#d498b8', beam: '#ffe099',
-    hemiSky: '#ffe8cc', hemiGround: '#c4a890',
+    zenith: '#1f7ec9', horizon: '#ffd1a8', glow: '#ffe0a3', fog: '#ebdcc8',
+    cloudLit: '#fff7eb', cloudShade: '#a4aec7', beam: '#ffe099',
+    hemiSky: '#ffe8cc', hemiGround: '#75755c',
     fogDensity: 0.0010, cavern: 0.0
   },
   canyon: {
@@ -308,6 +308,29 @@ export function createAtmosphere(scene, engine, App, heightTex) {
       uniform float uTime;
       uniform float uCavern;
       varying vec3 vPos;
+      float skyHash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+      float skyNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(skyHash(i), skyHash(i + vec2(1.0, 0.0)), f.x),
+          mix(skyHash(i + vec2(0.0, 1.0)), skyHash(i + vec2(1.0, 1.0)), f.x),
+          f.y
+        );
+      }
+      float skyFbm(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        for (int i = 0; i < 4; i++) {
+          v += a * skyNoise(p);
+          p = p * 2.07 + vec2(17.1, 31.4);
+          a *= 0.5;
+        }
+        return v;
+      }
       void main() {
         vec3 dir = normalize(vPos);
         float up = clamp(dir.y, 0.0, 1.0);
@@ -329,6 +352,33 @@ export function createAtmosphere(scene, engine, App, heightTex) {
         // Keep base sky < 0.84 linear luminance so selective bloom leaves sky crisp
         float baseLum = dot(sky, vec3(0.2126, 0.7152, 0.0722));
         if (baseLum > 0.82) sky *= 0.82 / baseLum;
+
+        // Painterly cumulus cloud deck & distant layered mountain ridges (daytime)
+        float dayMask = 1.0 - smoothstep(0.15, 0.75, uCavern);
+        if (dayMask > 0.01 && dir.y > 0.005) {
+          vec2 clUv = dir.xz / (dir.y + 0.22) * 1.45 + vec2(uTime * 0.007, uTime * 0.003);
+          float n1 = skyFbm(clUv);
+          float n2 = skyFbm(clUv * 2.3 + vec2(4.2, -1.7));
+          float cloudShape = smoothstep(0.47, 0.72, n1 * 0.72 + n2 * 0.28);
+          float cloudFade = smoothstep(0.02, 0.16, dir.y) * (1.0 - smoothstep(0.62, 0.96, dir.y));
+          float cloudAlpha = cloudShape * cloudFade * dayMask * 0.92;
+          float cloudLitBand = smoothstep(0.32, 0.78, n2 + sunAmt * 0.22);
+          vec3 clCol = mix(mix(uZenith, uFogColor, 0.68), vec3(0.98, 0.99, 1.0), cloudLitBand);
+          sky = mix(sky, clCol, cloudAlpha);
+
+          // Two-tier atmospheric mountain silhouettes framing the horizon
+          float az = atan(dir.z, dir.x);
+          float farRidge = 0.032 + 0.048 * skyNoise(vec2(az * 3.8 + 2.1, 1.3))
+                         + 0.022 * skyNoise(vec2(az * 9.5 + 5.7, 3.1));
+          float nearRidge = 0.016 + 0.036 * skyNoise(vec2(az * 5.2 - 1.4, 7.9))
+                          + 0.015 * skyNoise(vec2(az * 13.0 + 0.9, 2.4));
+          float farMask = (1.0 - smoothstep(farRidge - 0.004, farRidge + 0.004, dir.y)) * dayMask;
+          float nearMask = (1.0 - smoothstep(nearRidge - 0.003, nearRidge + 0.003, dir.y)) * dayMask;
+          vec3 farMtnCol = mix(uFogColor, uZenith * vec3(0.55, 0.72, 0.74), 0.42);
+          vec3 nearMtnCol = mix(uFogColor, vec3(0.34, 0.50, 0.44), 0.52);
+          sky = mix(sky, farMtnCol, farMask * 0.68);
+          sky = mix(sky, nearMtnCol, nearMask * 0.85);
+        }
 
         if (uCavern > 0.005 && dir.y > 0.02) {
           vec2 starUv = dir.xz / (dir.y + 0.35) * 28.0;

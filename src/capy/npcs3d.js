@@ -7,7 +7,7 @@ import { clamp, lerp, lerpColor, dist2, TAU } from './config.js';
 import {
   NECK_POS, BODY_Y, HAT_POS, makeFurBumpTex, makePlushPaletteManager,
   makeFaceGlamManager, buildTorsoGeometry, buildHeadGeometry, buildEarGeometry,
-  buildEyesClosedGeometry, buildFaceGlamGeometry
+  buildEyesClosedGeometry, buildFaceGlamGeometry, applyCelRimShader
 } from './capybara3d-parts.js';
 import { buildRigHats } from './capybara3d-hats.js';
 
@@ -366,12 +366,12 @@ function buildNpcEyesGeo(n) {
 function createSpaCapyProxy(parentGroup, App) {
   const paletteMgr = makePlushPaletteManager();
   const glamMgr = makeFaceGlamManager();
-  const plushMat = new THREE.MeshPhysicalMaterial({
+  const plushMat = applyCelRimShader(new THREE.MeshPhysicalMaterial({
     map: paletteMgr.tex, bumpMap: makeFurBumpTex(), bumpScale: 0.04,
-    roughness: 0.68, sheen: 0.90, sheenRoughness: 0.42, sheenColor: new THREE.Color('#ffeef6')
-  });
+    roughness: 0.64, sheen: 0.82, sheenRoughness: 0.42, sheenColor: new THREE.Color('#fff5e6')
+  }), { rimStrength: 0.30, celCrisp: 0.32 });
   const eyeMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.05, clearcoat: 1.0 });
-  const hatMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.08 });
+  const hatMat = applyCelRimShader(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.08 }), { rimStrength: 0.24, celCrisp: 0.28 });
   const glamMat = new THREE.MeshStandardMaterial({
     map: glamMgr.tex, transparent: true, depthWrite: false, alphaTest: 0.02, roughness: 0.68,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
@@ -458,14 +458,14 @@ export function getNpcDialogue(n, App) {
 
 export function createNpcs3D(parentGroup, App) {
   const furBump = makeFurBumpTex();
-  const bodyMat = addEmissiveGlowShader(new THREE.MeshPhysicalMaterial({
-    vertexColors: true, roughness: 0.50, metalness: 0.0, sheen: 0.85, sheenRoughness: 0.42,
-    sheenColor: new THREE.Color('#ffeef6'), clearcoat: 0.20, bumpMap: furBump, bumpScale: 0.028
-  }));
-  const headMat = new THREE.MeshPhysicalMaterial({
-    vertexColors: true, roughness: 0.50, metalness: 0.0, sheen: 0.85, sheenRoughness: 0.42,
-    sheenColor: new THREE.Color('#ffeef6'), clearcoat: 0.20, bumpMap: furBump, bumpScale: 0.028
-  });
+  const bodyMat = applyCelRimShader(addEmissiveGlowShader(new THREE.MeshPhysicalMaterial({
+    vertexColors: true, roughness: 0.48, metalness: 0.0, sheen: 0.80, sheenRoughness: 0.42,
+    sheenColor: new THREE.Color('#fff5e6'), clearcoat: 0.18, bumpMap: furBump, bumpScale: 0.028
+  })), { rimStrength: 0.28, celCrisp: 0.30 });
+  const headMat = applyCelRimShader(new THREE.MeshPhysicalMaterial({
+    vertexColors: true, roughness: 0.48, metalness: 0.0, sheen: 0.80, sheenRoughness: 0.42,
+    sheenColor: new THREE.Color('#fff5e6'), clearcoat: 0.18, bumpMap: furBump, bumpScale: 0.028
+  }), { rimStrength: 0.28, celCrisp: 0.30 });
   const eyeMat = new THREE.MeshPhysicalMaterial({
     vertexColors: true, roughness: 0.05, metalness: 0.0, clearcoat: 1.0, clearcoatRoughness: 0.04
   });

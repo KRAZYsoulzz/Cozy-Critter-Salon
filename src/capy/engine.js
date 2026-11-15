@@ -140,15 +140,15 @@ const GradeShader = {
       vec3 col = tex.rgb;
 
       float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      vec3 shadowTint = vec3(0.003, 0.001, 0.007) * (1.0 - smoothstep(0.0, 0.25, lum));
-      col = col * vec3(1.03, 1.01, 0.99) + shadowTint;
+      vec3 shadowTint = vec3(0.001, 0.003, 0.005) * (1.0 - smoothstep(0.0, 0.25, lum));
+      col = col * vec3(1.03, 1.02, 0.98) + shadowTint;
 
       float maxC = max(col.r, max(col.g, col.b));
       float minC = min(col.r, min(col.g, col.b));
       float sat = clamp(maxC - minC, 0.0, 1.0);
       float avg = (col.r + col.g + col.b) * (1.0 / 3.0);
-      col = mix(vec3(avg), col, 1.0 + 0.34 * (1.0 - sat * 0.55));
-      col = clamp((col - 0.5) * 1.07 + 0.5, 0.0, 1.0);
+      col = mix(vec3(avg), col, 1.0 + 0.30 * (1.0 - sat * 0.55));
+      col = clamp((col - 0.5) * 1.12 + 0.5, 0.0, 1.0);
 
       vec2 d = vUv - 0.5;
       float vig = 1.0 - smoothstep(0.18, 0.72, dot(d, d)) * 0.13;
@@ -293,10 +293,10 @@ export function createEngine(glCanvas, hudCanvas, App) {
   const tmpTarget = new THREE.Vector3();
   const tmpSnapped = new THREE.Vector3();
 
-  const hemiLight = new THREE.HemisphereLight('#fff8ee', '#7b6cf6', 0.85);
+  const hemiLight = new THREE.HemisphereLight('#bfe6ff', '#5c7344', 0.78);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight('#fff0d4', 1.85);
+  const sunLight = new THREE.DirectionalLight('#fff2d6', 2.05);
   sunLight.position.copy(sunOffset);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
@@ -311,7 +311,7 @@ export function createEngine(glCanvas, hudCanvas, App) {
   sunLight.shadow.normalBias = 0.035;
   scene.add(sunLight, sunLight.target);
 
-  const rimLight = new THREE.DirectionalLight('#a5f3fc', 0.38);
+  const rimLight = new THREE.DirectionalLight('#d8f3ff', 0.45);
   rimLight.castShadow = false;
   rimLight.position.set(-55, 36, -45);
   scene.add(rimLight, rimLight.target);

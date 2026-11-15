@@ -31,6 +31,45 @@ export function smooth(t) {
   return c * c * (3 - 2 * c);
 }
 
+/**
+ * Adds a crisp Arceus-style cel-band + warm Fresnel rim highlight to any MeshStandard/PhysicalMaterial,
+ * chaining cleanly with any existing onBeforeCompile hook.
+ */
+export function applyCelRimShader(mat, { rimHex = '#fff5dc', rimStrength = 0.28, celCrisp = 0.26 } = {}) {
+  const prevCompile = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey;
+  const rimCol = new THREE.Color(rimHex);
+  mat.customProgramCacheKey = () => `${prevKey ? prevKey.call(mat) + '_' : ''}cel_rim_v1_${rimStrength}_${celCrisp}`;
+  mat.onBeforeCompile = (shader, renderer) => {
+    if (prevCompile) prevCompile(shader, renderer);
+    shader.uniforms.uCelRimColor = { value: rimCol };
+    shader.uniforms.uCelRimStrength = { value: rimStrength };
+    shader.uniforms.uCelCrisp = { value: celCrisp };
+    shader.fragmentShader = `
+      uniform vec3 uCelRimColor;
+      uniform float uCelRimStrength;
+      uniform float uCelCrisp;
+    ` + shader.fragmentShader
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+         float directLum = dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722));
+         float celStep = smoothstep(0.14, 0.42, directLum);
+         reflectedLight.directDiffuse *= mix(1.0, mix(0.82, 1.16, celStep), uCelCrisp);`
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `#include <opaque_fragment>
+         vec3 celN = normalize(vNormal);
+         vec3 celV = normalize(vViewPosition);
+         float celRim = pow(1.0 - clamp(dot(celN, celV), 0.0, 1.0), 2.7);
+         float celRimMask = smoothstep(0.32, 0.86, celRim) * (0.72 + 0.28 * max(celN.y, 0.0));
+         gl_FragColor.rgb += uCelRimColor * celRimMask * uCelRimStrength;`
+      );
+  };
+  return mat;
+}
+
 function tagUvBounds(geo, bounds) {
   const uv = geo.attributes.uv;
   if (!uv) return;

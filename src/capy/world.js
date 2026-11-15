@@ -1066,30 +1066,30 @@ export function setupStaticWorld(scene, appRef, heightTex) {
   const tex = ensurePBRTextures();
 
   const BIOME_GRASS_BY_ID = {
-    hub: '#96f2d7',
-    meadow: '#8ce99a',
-    marsh: '#c8a8ff',
-    lagoon: '#ffd991',
-    cavern: '#6247a8',
-    forest: '#40916c',
-    hills: '#f9b4d0',
-    grotto: '#4f3a88',
-    peaks: '#dfeff5',
-    boardwalk: '#ffe5a3',
-    canyon: '#7e9176'
+    hub: '#6b9e43',
+    meadow: '#72a33e',
+    marsh: '#8a6dc4',
+    lagoon: '#9fb85e',
+    cavern: '#564196',
+    forest: '#3d7d4b',
+    hills: '#89a84f',
+    grotto: '#493680',
+    peaks: '#9db89c',
+    boardwalk: '#a6ba66',
+    canyon: '#6e8254'
   };
   const BIOME_ROCK_BY_ID = {
-    hub: '#d2cae6',
-    meadow: '#cfc8e2',
-    marsh: '#b7a6d6',
-    lagoon: '#f0cba8',
-    cavern: '#7a5fb8',
-    forest: '#85908a',
-    hills: '#e3c7db',
-    grotto: '#674ea7',
-    peaks: '#b8cbe0',
-    boardwalk: '#e8d0ad',
-    canyon: '#b59279'
+    hub: '#768074',
+    meadow: '#727c70',
+    marsh: '#7c7194',
+    lagoon: '#a8967d',
+    cavern: '#67529c',
+    forest: '#5e6b62',
+    hills: '#85857b',
+    grotto: '#594591',
+    peaks: '#8b99a8',
+    boardwalk: '#9e927d',
+    canyon: '#94745c'
   };
   const biomeGrassCols = Array.from({ length: 11 }, () => new THREE.Color('#8ce99a'));
   const biomeRockCols = Array.from({ length: 11 }, () => new THREE.Color('#d2cae6'));
@@ -1118,8 +1118,8 @@ export function setupStaticWorld(scene, appRef, heightTex) {
     shader.uniforms.uWorldSize = { value: new THREE.Vector2(WORLD_W, WORLD_D) };
     shader.uniforms.uBiomeGrassCols = { value: biomeGrassCols };
     shader.uniforms.uBiomeRockCols = { value: biomeRockCols };
-    shader.uniforms.uColPath = { value: new THREE.Color('#fff1d6') };
-    shader.uniforms.uColSand = { value: new THREE.Color('#ffe2a8') };
+    shader.uniforms.uColPath = { value: new THREE.Color('#a67e55') };
+    shader.uniforms.uColSand = { value: new THREE.Color('#e0c48e') };
     shader.uniforms.uColSnow = { value: new THREE.Color('#f4f9ff') };
     shader.uniforms.uPeaksCode = { value: BIOME_CODE_BY_ID.peaks ?? 8 };
     shader.uniforms.uLagoonCode = { value: BIOME_CODE_BY_ID.lagoon ?? 3 };
@@ -1163,9 +1163,9 @@ export function setupStaticWorld(scene, appRef, heightTex) {
 
       vec3 pastelTex(vec3 texLin) {
         float lum = dot(texLin, vec3(0.2126, 0.7152, 0.0722));
-        vec3 neutral = mix(vec3(lum), texLin, 0.36);
-        vec3 lifted = clamp(neutral * 1.85 + vec3(0.20), vec3(0.0), vec3(1.22));
-        return mix(vec3(1.0), lifted, 0.42);
+        vec3 rich = mix(vec3(lum), texLin, 1.15);
+        vec3 lifted = clamp(rich * 1.42 + vec3(0.05), vec3(0.0), vec3(1.18));
+        return mix(vec3(1.0), lifted, 0.86);
       }
 
       vec3 safeNorm(vec3 v) {
@@ -1287,13 +1287,16 @@ export function setupStaticWorld(scene, appRef, heightTex) {
                        + texture2D(uRockDiff, uvRockY).rgb * triW.y
                        + texture2D(uRockDiff, uvRockZ).rgb * triW.z;
 
-         float macroVar = 0.96 + 0.05 * sin(vTerrainWPos.x * 0.09) * cos(vTerrainWPos.z * 0.08);
-         float elevLift = clamp((vTerrainWPos.y - 0.5) * 0.025, -0.05, 0.10);
+         float macroVar = 0.92 + 0.11 * sin(vTerrainWPos.x * 0.075) * cos(vTerrainWPos.z * 0.07);
+         float elevLift = clamp((vTerrainWPos.y - 0.5) * 0.025, -0.06, 0.10);
 
          vec3 colGrass = biomeGrassCol * pastelTex(grassDiff) * (macroVar + elevLift);
          vec3 colSand = uColSand * pastelTex(sandDiff);
          vec3 colPath = uColPath * pastelTex(pathDiff);
          vec3 colRock = rockTint * pastelTex(rockDiff);
+         // Mossy grass cap on upper rock shoulders like Hisui hillsides
+         float mossCap = smoothstep(0.42, 0.78, tNormW.y) * (0.5 + 0.5 * sin(vTerrainWPos.x * 0.18 + vTerrainWPos.z * 0.14));
+         colRock = mix(colRock, biomeGrassCol * 0.85, mossCap * 0.45);
 
          // Wet sand & wet spa stone darkening + glossy roughness
          float wetSandMask = wSand * (1.0 - smoothstep(${(WATER_Y + 0.02).toFixed(2)}, ${(WATER_Y + 0.36).toFixed(2)}, vTerrainWPos.y))
@@ -2252,19 +2255,19 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
          float wHills = step(abs(vBiomeCode - uHillsCode), 0.25);
          float wPeaks = step(abs(vBiomeCode - uPeaksCode), 0.25);
          float wCanyon = step(abs(vBiomeCode - uCanyonCode), 0.25);
-         vec3 rootCol = vec3(0.14, 0.48, 0.25);
-         vec3 tipCol  = vec3(0.56, 0.92, 0.46);
-         rootCol = mix(rootCol, vec3(0.36, 0.18, 0.58), wMarsh);
-         tipCol  = mix(tipCol,  vec3(0.88, 0.58, 0.98), wMarsh);
-         rootCol = mix(rootCol, vec3(0.08, 0.34, 0.20), wForest);
-         tipCol  = mix(tipCol,  vec3(0.32, 0.76, 0.44), wForest);
-         rootCol = mix(rootCol, vec3(0.28, 0.52, 0.34), wHills);
-         tipCol  = mix(tipCol,  vec3(0.96, 0.70, 0.84), wHills);
-         rootCol = mix(rootCol, vec3(0.16, 0.46, 0.44), wPeaks);
-         tipCol  = mix(tipCol,  vec3(0.76, 0.95, 0.98), wPeaks);
-         rootCol = mix(rootCol, vec3(0.24, 0.40, 0.22), wCanyon);
-         tipCol  = mix(tipCol,  vec3(0.78, 0.84, 0.48), wCanyon);
-         tipCol += vec3(vHueShift * 0.05, vHueShift * 0.03, -vHueShift * 0.04);
+         vec3 rootCol = vec3(0.16, 0.29, 0.08);
+         vec3 tipCol  = vec3(0.42, 0.58, 0.19);
+         rootCol = mix(rootCol, vec3(0.28, 0.16, 0.44), wMarsh);
+         tipCol  = mix(tipCol,  vec3(0.64, 0.45, 0.78), wMarsh);
+         rootCol = mix(rootCol, vec3(0.08, 0.24, 0.11), wForest);
+         tipCol  = mix(tipCol,  vec3(0.24, 0.52, 0.26), wForest);
+         rootCol = mix(rootCol, vec3(0.22, 0.34, 0.11), wHills);
+         tipCol  = mix(tipCol,  vec3(0.50, 0.64, 0.25), wHills);
+         rootCol = mix(rootCol, vec3(0.16, 0.32, 0.24), wPeaks);
+         tipCol  = mix(tipCol,  vec3(0.56, 0.72, 0.58), wPeaks);
+         rootCol = mix(rootCol, vec3(0.20, 0.30, 0.14), wCanyon);
+         tipCol  = mix(tipCol,  vec3(0.54, 0.60, 0.28), wCanyon);
+         tipCol += vec3(vHueShift * 0.04, vHueShift * 0.03, -vHueShift * 0.02);
          diffuseColor.rgb *= mix(rootCol, tipCol, pow(max(vBladeH, 0.0001), 0.72));`
       )
       .replace(
@@ -2277,9 +2280,9 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
          vec3 gViewDir = normalize(vViewPosition);
-         float gSss = pow(max(dot(gViewDir, -vGrassSunV), 0.0), 3.0) * vBladeH * 0.45
-                    + max(dot(-normal, vGrassSunV), 0.0) * vBladeH * 0.22;
-         vec3 gSssCol = mix(vec3(0.76, 0.96, 0.42), vec3(0.96, 0.68, 1.0), step(abs(vBiomeCode - uMarshCode), 0.25));
+         float gSss = pow(max(dot(gViewDir, -vGrassSunV), 0.0), 3.0) * vBladeH * 0.22
+                    + max(dot(-normal, vGrassSunV), 0.0) * vBladeH * 0.12;
+         vec3 gSssCol = mix(vec3(0.58, 0.72, 0.24), vec3(0.76, 0.52, 0.85), step(abs(vBiomeCode - uMarshCode), 0.25));
          totalEmissiveRadiance += gSssCol * gSss * 0.55;`
       );
   };
@@ -2328,7 +2331,7 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
   cloverInst.computeBoundingSphere();
   scene.add(cloverInst);
 
-  flowerMax = 650;
+  flowerMax = 2400;
   const flowerMat = new THREE.MeshStandardMaterial({
     color: '#ffffff',
     vertexColors: true,
@@ -2367,21 +2370,24 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
   };
   flowerInst = new THREE.InstancedMesh(makeWildflowerGeo(), flowerMat, flowerMax);
   flowerInst.receiveShadow = true;
-  const flColors = ['#ff70a6', '#ffd166', '#ffffff', '#c77dff', '#72efdd'];
+  const flColors = ['#e8669b', '#ff85b3', '#fff7f9', '#f7d165', '#f272a8'];
   let flPlaced = 0;
-  for (let i = 0; i < 4000 && flPlaced < flowerMax; i++) {
+  for (let i = 0; i < 12000 && flPlaced < flowerMax; i++) {
     const x = rng() * 240 - 120, z = rng() * 200 - 100, y = terrainY(x, z);
     if (y < WATER_Y + 0.35 || dist2(x, z, 0, 0) < 13.5 || dist2(x, z, -18, -8) < 5.5) continue;
     if ((Math.abs(z - 3) < 3.8 && x > -76 && x < 66) || (Math.abs(x) < 3.8 && z > -94 && z < 70)) continue;
     if (isNearInnerLandmark(x, z, 4.5)) continue;
     const b = biomeAt(x, z);
     if (b === 'cavern' || b === 'lagoon') continue;
+    const patchWave = Math.sin(x * 0.13 + 0.4) * Math.cos(z * 0.13 - 0.3);
+    if (patchWave < -0.18 && rng() < 0.72) continue;
     dummy.position.set(x, y, z);
     dummy.rotation.set(rand(-0.08, 0.08), rng() * TAU, rand(-0.08, 0.08));
-    dummy.scale.setScalar(0.8 + rng() * 0.65);
+    dummy.scale.setScalar(0.85 + rng() * 0.72);
     dummy.updateMatrix();
     flowerInst.setMatrixAt(flPlaced, dummy.matrix);
-    flowerInst.setColorAt(flPlaced, _tmpCol.set(flColors[flPlaced % flColors.length]));
+    const patchColIdx = patchWave > 0.22 ? (flPlaced % 3 === 0 ? 2 : flPlaced % 2) : (flPlaced % flColors.length);
+    flowerInst.setColorAt(flPlaced, _tmpCol.set(flColors[patchColIdx]));
     flPlaced++;
   }
   flowerMax = flPlaced;

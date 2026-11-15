@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { clamp, lerp, lerpColor, dist2, TAU, WATER_Y, SQUISHIES, CHAR_SPECS, COSMETICS } from './config.js';
 import { mergeVertexParts, makeHeartShapeGeo, makeTubeArc } from './npcs3d.js';
+import { applyCelRimShader, makeFurBumpTex } from './capybara3d-parts.js';
 import { buildRigHats } from './capybara3d-hats.js';
 
 const _geoCache = new Map();
@@ -13,11 +14,12 @@ let _sharedHatMat = null;
 
 function getSharedMaterials() {
   if (!_sharedBodyMat) {
-    _sharedBodyMat = new THREE.MeshPhysicalMaterial({
-      vertexColors: true, roughness: 0.24, metalness: 0.0,
-      clearcoat: 0.65, clearcoatRoughness: 0.18,
-      sheen: 0.85, sheenRoughness: 0.42, sheenColor: new THREE.Color('#fff5fa')
-    });
+    _sharedBodyMat = applyCelRimShader(new THREE.MeshPhysicalMaterial({
+      vertexColors: true, roughness: 0.44, metalness: 0.0,
+      clearcoat: 0.24, clearcoatRoughness: 0.22,
+      sheen: 0.82, sheenRoughness: 0.42, sheenColor: new THREE.Color('#fff5e6'),
+      bumpMap: makeFurBumpTex(), bumpScale: 0.024
+    }), { rimStrength: 0.28, celCrisp: 0.30 });
   }
   if (!_sharedEyeMat) {
     _sharedEyeMat = new THREE.MeshPhysicalMaterial({
@@ -25,7 +27,7 @@ function getSharedMaterials() {
     });
   }
   if (!_sharedHatMat) {
-    _sharedHatMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.08 });
+    _sharedHatMat = applyCelRimShader(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.08 }), { rimStrength: 0.24, celCrisp: 0.28 });
   }
   return { bodyMat: _sharedBodyMat, eyeMat: _sharedEyeMat, hatMat: _sharedHatMat };
 }

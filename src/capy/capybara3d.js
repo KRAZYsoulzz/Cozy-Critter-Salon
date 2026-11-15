@@ -7,7 +7,7 @@ import {
   NECK_POS, BODY_Y, HAT_POS, makeFurBumpTex, makePlushPaletteManager,
   makeFaceGlamManager, evalHeadFrame, buildTorsoGeometry, buildLegGeometry,
   buildHeadGeometry, buildEarGeometry, buildSingleEyesOpenGeo, resolveEyeVariantSpec,
-  buildEyesClosedGeometry, buildSingMouthGeometry, buildFaceGlamGeometry
+  buildEyesClosedGeometry, buildSingMouthGeometry, buildFaceGlamGeometry, applyCelRimShader
 } from './capybara3d-parts.js';
 import { buildRigHats } from './capybara3d-hats.js';
 
@@ -43,16 +43,16 @@ function registerReflectionSkips(App, skipList) {
 
 function makeRigMaterials(paletteMgr, glamMgr) {
   return {
-    plushMat: new THREE.MeshPhysicalMaterial({
+    plushMat: applyCelRimShader(new THREE.MeshPhysicalMaterial({
       map: paletteMgr.tex,
       bumpMap: makeFurBumpTex(),
       bumpScale: 0.042,
-      roughness: 0.68,
+      roughness: 0.64,
       metalness: 0.0,
-      sheen: 0.90,
+      sheen: 0.82,
       sheenRoughness: 0.42,
-      sheenColor: new THREE.Color('#ffeef6')
-    }),
+      sheenColor: new THREE.Color('#fff5e6')
+    }), { rimStrength: 0.30, celCrisp: 0.32 }),
     eyeMat: new THREE.MeshPhysicalMaterial({
       vertexColors: true,
       roughness: 0.05,
@@ -60,7 +60,7 @@ function makeRigMaterials(paletteMgr, glamMgr) {
       clearcoat: 1.0,
       clearcoatRoughness: 0.04
     }),
-    hatMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.08 }),
+    hatMat: applyCelRimShader(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.08 }), { rimStrength: 0.24, celCrisp: 0.28 }),
     glamMat: new THREE.MeshStandardMaterial({
       map: glamMgr.tex,
       transparent: true,
