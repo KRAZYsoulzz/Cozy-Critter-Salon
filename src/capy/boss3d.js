@@ -87,18 +87,21 @@ function makeBossTelegraphs(parentGroup, App) {
   fillGeo.rotateX(-Math.PI / 2);
   const shockGeo = new THREE.RingGeometry(0.76, 1.0, 36);
   shockGeo.rotateX(-Math.PI / 2);
+  const waveGeo = new THREE.RingGeometry(0.93, 1.0, 48);
+  waveGeo.rotateX(-Math.PI / 2);
 
   const teleRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#ff5c8a', transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
   const teleFill = new THREE.Mesh(fillGeo, new THREE.MeshBasicMaterial({ color: '#ff5c8a', transparent: true, opacity: 0.34, depthWrite: false, side: THREE.DoubleSide }));
   const shockMesh = new THREE.Mesh(shockGeo, new THREE.MeshBasicMaterial({ color: '#ff70a6', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
-  teleRing.visible = teleFill.visible = shockMesh.visible = false;
-  teleRing.renderOrder = teleFill.renderOrder = shockMesh.renderOrder = 3;
-  parentGroup.add(teleRing, teleFill, shockMesh);
+  const waveMesh = new THREE.Mesh(waveGeo, new THREE.MeshBasicMaterial({ color: '#ffd166', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+  teleRing.visible = teleFill.visible = shockMesh.visible = waveMesh.visible = false;
+  teleRing.renderOrder = teleFill.renderOrder = shockMesh.renderOrder = waveMesh.renderOrder = 3;
+  parentGroup.add(teleRing, teleFill, shockMesh, waveMesh);
 
   if (App.World && Array.isArray(App.World.reflectionSkipMeshes)) {
-    App.World.reflectionSkipMeshes.push(teleRing, teleFill, shockMesh);
+    App.World.reflectionSkipMeshes.push(teleRing, teleFill, shockMesh, waveMesh);
   }
-  return { teleRing, teleFill, shockMesh };
+  return { teleRing, teleFill, shockMesh, waveMesh };
 }
 
 export function createBoss3D(parentGroup, App) {
@@ -128,19 +131,34 @@ export function createBoss3D(parentGroup, App) {
   mouthMesh.castShadow = false;
   mouthMesh.renderOrder = 1;
 
-  squashPivot.add(crownAndCharmsMesh, mouthMesh, jellyBodyMesh);
+  const dizzyHalo = new THREE.Group();
+  dizzyHalo.position.y = 3.85;
+  dizzyHalo.visible = false;
+  const starGeo = new THREE.OctahedronGeometry(0.24, 0);
+  const starMat = new THREE.MeshBasicMaterial({ color: '#ffd166', toneMapped: false });
+  for (let s = 0; s < 3; s++) {
+    const a = (s / 3) * TAU;
+    const star = new THREE.Mesh(starGeo, starMat);
+    star.position.set(Math.cos(a) * 1.35, 0, Math.sin(a) * 1.35);
+    dizzyHalo.add(star);
+  }
+
+  squashPivot.add(crownAndCharmsMesh, mouthMesh, jellyBodyMesh, dizzyHalo);
   parentGroup.add(group);
   const tele = makeBossTelegraphs(parentGroup, App);
   if (App.World && Array.isArray(App.World.reflectionSkipMeshes)) {
-    App.World.reflectionSkipMeshes.push(crownAndCharmsMesh, mouthMesh);
+    App.World.reflectionSkipMeshes.push(crownAndCharmsMesh, mouthMesh, dizzyHalo);
   }
 
   const rig = {
-    group, squashPivot, jellyBodyMesh, crownAndCharmsMesh, mouthMesh, mouthGeos,
+    group, squashPivot, jellyBodyMesh, crownAndCharmsMesh, mouthMesh, mouthGeos, dizzyHalo,
     ...tele, meshes: [jellyBodyMesh, crownAndCharmsMesh, mouthMesh],
     _cured: Boolean(Boss.cured), _hits: Boss.hits || 0, _scale: Boss.cured ? 0.62 : 1,
     _wobbleAmp: 0, _yaw: 0, _prevT: NaN,
-    _ai: { mode: 'patrol', timer: 1.4, tx: 0, tz: -106, sx: 0, teleR: 6.5, shockT: 0, shockMax: 0.42, shockR: 6.5, shockHit: false }
+    _ai: {
+      mode: 'patrol', timer: 1.4, tx: 0, tz: -106, sx: 0, teleR: 6.5, shockT: 0, shockMax: 0.42, shockR: 6.5, shockHit: false,
+      dizzyT: 0, waveActive: false, waveR: 0, waveHit: false, wx: 0, wz: -106
+    }
   };
   Boss.group = Boss.sprite = group;
   Boss.texObj = null;
@@ -171,12 +189,37 @@ function updateBossShockwave(rig, dt, App) {
   }
 }
 
+function updateBossArenaWave(rig, dt, App) {
+  const { Boss, G, P } = App;
+  const ai = rig._ai;
+  if (Boss.cured || !ai.waveActive) { rig.waveMesh.visible = false; return; }
+  const spd = G.cozy ? 8.5 : 10.5 + (Boss.phase || 1) * 1.3;
+  ai.waveR += spd * dt;
+  if (ai.waveR > 28) {
+    ai.waveActive = false;
+    rig.waveMesh.visible = false;
+    return;
+  }
+  rig.waveMesh.visible = true;
+  rig.waveMesh.position.set(ai.wx, App.terrainY(ai.wx, ai.wz) + 0.16, ai.wz);
+  rig.waveMesh.scale.setScalar(ai.waveR);
+  rig.waveMesh.material.opacity = (1 - ai.waveR / 28) * 0.92;
+  if (!ai.waveHit && App.state === 'play' && (P.iFrames || 0) <= 0) {
+    const d = dist2(P.x, P.z, ai.wx, ai.wz);
+    if (Math.abs(d - ai.waveR) < 0.85 && P.y <= App.terrainY(P.x, P.z) + 0.95) {
+      ai.waveHit = true;
+      App.Quests?.damagePlayer?.(ai.wx, ai.wz, 1, App);
+    }
+  }
+}
+
 function stepBossPhaseAI(rig, dt, t, App) {
   const { Boss, G, P } = App;
   const ai = rig._ai;
   const near = !Boss.cured && App.state === 'play' && dist2(P.x, P.z, 0, -106) < 35;
   if (!near) {
     ai.mode = 'patrol'; ai.timer = 1.2;
+    ai.waveActive = false; rig.waveMesh.visible = false;
     rig.teleRing.visible = rig.teleFill.visible = false;
     Boss.phase = Boss.cured ? 0 : clamp((Boss.hits || 0) + 1, 1, 3);
     if (Boss.cured) Boss.x = lerp(Boss.x, 0, clamp(dt * 4, 0, 1));
@@ -215,6 +258,7 @@ function stepBossPhaseAI(rig, dt, t, App) {
     ai.mode = 'patrol';
     ai.timer = Math.max(0.85, (2.3 - phase * 0.35) * (G.cozy ? 1.35 : 1.0));
     ai.shockT = ai.shockMax; ai.shockR = ai.teleR; ai.shockHit = false;
+    ai.waveActive = true; ai.waveR = 2.0; ai.waveHit = false; ai.wx = ai.tx; ai.wz = ai.tz;
     rig._wobbleAmp = Math.max(rig._wobbleAmp, 0.22);
     App.Juice?.boingPuff?.(ai.tx, App.terrainY(ai.tx, ai.tz) + 0.2, ai.tz, '#ff70a6');
   }
@@ -226,7 +270,7 @@ export function updateBoss3D(t, App) {
   if (!rig) return;
   const { Boss, P } = App;
   if (dist2(P.x, P.z, Boss.x, Boss.z) > 165) {
-    rig.group.visible = rig.teleRing.visible = rig.teleFill.visible = rig.shockMesh.visible = false;
+    rig.group.visible = rig.teleRing.visible = rig.teleFill.visible = rig.shockMesh.visible = rig.waveMesh.visible = false;
     return;
   }
   rig.group.visible = true;
@@ -237,11 +281,18 @@ export function updateBoss3D(t, App) {
 
   const hopY = stepBossPhaseAI(rig, dt, t, App);
   updateBossShockwave(rig, dt, App);
+  updateBossArenaWave(rig, dt, App);
   Boss.group.position.set(Boss.x, App.terrainY(Boss.x, Boss.z), Boss.z);
 
-  if ((Boss.hits || 0) > rig._hits) rig._wobbleAmp = 0.28;
+  if ((Boss.hits || 0) > rig._hits) {
+    rig._wobbleAmp = 0.28;
+    rig._ai.dizzyT = 2.2;
+  }
   rig._hits = Boss.hits || 0;
   rig._wobbleAmp = snap ? 0 : rig._wobbleAmp * Math.exp(-dt * 4.5);
+  rig._ai.dizzyT = snap ? 0 : Math.max(0, rig._ai.dizzyT - dt);
+  rig.dizzyHalo.visible = !Boss.cured && rig._ai.dizzyT > 0;
+  if (rig.dizzyHalo.visible) rig.dizzyHalo.rotation.y = t * 5.2;
 
   const targetScale = Boss.cured ? 0.62 : Math.max(0.55, 1 - rig._hits * 0.10);
   rig._scale = snap ? targetScale : lerp(rig._scale, targetScale, clamp(dt * 8, 0, 1));

@@ -623,13 +623,18 @@ function getFallbackInteractPrompt(app) {
   const npc = World.npcs?.find(n => dist2(P.x, P.z, n.x, n.z) < 6.5);
   if (npc) return npc.id === 'mimi' ? 'Open Makeover Closet' : `Talk to ${npc.name}`;
   for (const b of QUEST_BOARDS) if (dist2(P.x, P.z, b.x, b.z) < 5.5) return 'Read Quest Notice Board';
-  for (const c of GOLDEN_CHEST_SPOTS) if (dist2(P.x, P.z, c.x, c.z) < 5) return app.G.goldenKey ? `Open ${c.label}` : `${c.label} (Locked)`;
+  for (let i = 0; i < GOLDEN_CHEST_SPOTS.length; i++) {
+    const c = GOLDEN_CHEST_SPOTS[i];
+    if (!app.G.goldenChests?.[i] && dist2(P.x, P.z, c.x, c.z) < 5) return app.G.goldenKey ? `Open ${c.label}` : `${c.label} (Locked)`;
+  }
   for (const a of ARCADE_SPOTS.gachapon) if (dist2(P.x, P.z, a.x, a.z) < 5.5) return 'Play Capsule Gachapon';
   for (const a of ARCADE_SPOTS.clamshell) if (dist2(P.x, P.z, a.x, a.z) < 5.5) return 'Play Clamshell Shuffle';
   for (const a of ARCADE_SPOTS.wheel) if (dist2(P.x, P.z, a.x, a.z) < 5.5) return 'Spin Rainbow Prize Wheel';
   if (dist2(P.x, P.z, ARCADE_SPOTS.toyBox.x, ARCADE_SPOTS.toyBox.z) < 5.5) return 'Open Spa Toy Box';
   for (const m of ARCADE_SPOTS.minigames) if (dist2(P.x, P.z, m.x, m.z) < 5.5) return `Start ${m.name}`;
-  for (const c of CAVE_DEFS) if (dist2(P.x, P.z, c.x, c.z) < 6) return `Enter ${c.name}`;
+  if (!app.Quests?.activeCave) {
+    for (const c of CAVE_DEFS) if (dist2(P.x, P.z, c.x, c.z) < 6) return `Enter ${c.name}`;
+  }
   return '';
 }
 
@@ -714,23 +719,31 @@ function syncHudControlsAndMg(ui, app) {
   }
   const mg = app.Arcade?.minigameHud;
   const chHud = !mg ? app.Challenges?.activeHud : null;
-  const hoopBanner = (!mg && !chHud && app.hoopTimer > 0 && !app.G.squishies[9])
+  const caveBanner = (!mg && !chHud) ? app.Quests?.activeCaveHud : null;
+  const hoopBanner = (!mg && !chHud && !caveBanner && app.hoopTimer > 0 && !app.G.squishies[9])
     ? { id: 'hoop_gauntlet', name: 'Tidal Hoop Gauntlet', remTime: app.hoopTimer, checkpoints: app.World.hoops.filter(h => h.lit).length, total: 5, noQuit: true }
     : null;
-  const activeBanner = mg || chHud || hoopBanner;
+  const bossBanner = (!mg && !chHud && !caveBanner && !hoopBanner && !app.Boss.cured && dist2(app.P.x, app.P.z, 0, -106) < 34)
+    ? { id: 'king_wobble', name: `King Wobble · Phase ${app.Boss.phase || 1}`, sub: 'Jump Jelly Ripples & Sing [E] at Yuzu Buds!', checkpoints: app.Boss.hits || 0, total: 3, noQuit: true }
+    : null;
+  const activeBanner = mg || chHud || caveBanner || hoopBanner || bossBanner;
   ui.els.mgHud.classList.toggle('is-hidden', !activeBanner);
   if (activeBanner) {
     const cd = Math.ceil(activeBanner.countdown || 0);
     const stars = Number(activeBanner.starsEarned) || 0;
+    const hasTimer = activeBanner.remTime !== undefined || activeBanner.elapsed !== undefined;
     const tVal = activeBanner.remTime !== undefined ? activeBanner.remTime : (activeBanner.elapsed || 0);
-    const tLbl = activeBanner.remTime !== undefined ? `${Math.max(0, tVal).toFixed(1)}s left` : `${tVal.toFixed(1)}s`;
-    const mgKey = `${activeBanner.id}|${cd}|${tVal.toFixed(1)}|${activeBanner.checkpoints}|${activeBanner.total}|${stars}`;
+    const tLbl = !hasTimer
+      ? (activeBanner.sub || '')
+      : (activeBanner.remTime !== undefined ? `${Math.max(0, tVal).toFixed(1)}s left` : `${tVal.toFixed(1)}s`);
+    const subProg = hasTimer ? `${tLbl} · ${activeBanner.checkpoints || 0}/${activeBanner.total || 0}` : `${tLbl} · ${activeBanner.checkpoints || 0}/${activeBanner.total || 0}`;
+    const mgKey = `${activeBanner.id}|${activeBanner.name || ''}|${activeBanner.sub || ''}|${cd}|${hasTimer ? tVal.toFixed(1) : 'nt'}|${activeBanner.checkpoints}|${activeBanner.total}|${stars}`;
     if (ui.keys.mg !== mgKey) {
       ui.keys.mg = mgKey;
       const starHtml = stars > 0 ? `<span class="sticker-pill">${iconSvg('star', { size: 14 })}<span>${stars}/3 Stars</span></span>` : '';
       ui.els.mgHud.innerHTML = [
         cd > 0 ? `<span class="mg-countdown tnum">${cd}</span>` : iconSvg('trophy', { size: 22 }),
-        `<div><div><strong>${clean(activeBanner.name || 'Skill Trial')}</strong></div><div class="tnum">${tLbl} · ${activeBanner.checkpoints || 0}/${activeBanner.total || 0}</div></div>`,
+        `<div><div><strong>${clean(activeBanner.name || 'Skill Trial')}</strong></div><div class="tnum">${clean(subProg)}</div></div>`,
         starHtml,
         activeBanner.noQuit ? '' : btn('mgQuit', 'Quit', 'sm wood')
       ].join('');

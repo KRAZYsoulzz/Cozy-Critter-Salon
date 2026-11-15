@@ -199,8 +199,12 @@ function singOnChimesAndBuds(appRef, singR) {
     appRef.engine?.pulseBloom?.(0.14, 0.28); Input.rumble(0.15, 0.28, 100); SFX.pearl(idx * 2);
     if (World.chimes.every(c => c.lit) && !G.squishies[10]) rescueSquishy(10, appRef);
   });
+  let spawnedYuzu = false;
   World.buds.forEach(b => {
-    if (G.squishies[11] || dist2(P.x, P.z, b.x, b.z) >= singR || World.yuzus.length >= 3) return;
+    if (G.squishies[11] || spawnedYuzu || (b.readyAt || 0) > appRef.gTime || dist2(P.x, P.z, b.x, b.z) >= singR || World.yuzus.length >= 3) return;
+    spawnedYuzu = true;
+    b.readyAt = appRef.gTime + 7.5;
+    b.mesh?.scale.setScalar(0.68);
     const m = new THREE.Mesh(
       new THREE.SphereGeometry(0.9, 10, 10),
       new THREE.MeshStandardMaterial({ color: '#ff9f1c', emissive: '#ffd166', emissiveIntensity: 0.4 })
@@ -636,6 +640,9 @@ function updateLagoonQuests(dt, appRef) {
 function updateBossEncounter(dt, appRef) {
   const { P, Boss, World } = appRef;
   if (Boss.cured || dist2(P.x, P.z, 0, -106) >= 34) return;
+  World.buds?.forEach(b => {
+    if (b.mesh) b.mesh.scale.setScalar((b.readyAt || 0) > appRef.gTime ? 0.68 : 1);
+  });
   World.yuzus.forEach(yz => {
     if (!yz.homing && dist2(P.x, P.z, yz.x, yz.z) < 3.5) { yz.homing = true; SFX.boing(1.25); }
     if (!yz.homing) return;

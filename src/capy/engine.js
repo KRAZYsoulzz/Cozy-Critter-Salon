@@ -140,8 +140,9 @@ const GradeShader = {
       vec3 col = tex.rgb;
 
       float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      vec3 shadowTint = vec3(0.001, 0.003, 0.005) * (1.0 - smoothstep(0.0, 0.25, lum));
-      col = col * vec3(1.03, 1.02, 0.98) + shadowTint;
+      vec3 shadowTint = vec3(0.004, 0.006, 0.014) * (1.0 - smoothstep(0.0, 0.28, lum));
+      vec3 hiBloom = vec3(0.012, 0.008, -0.004) * smoothstep(0.62, 0.96, lum) * (1.0 - smoothstep(0.95, 1.0, lum));
+      col = col * vec3(1.03, 1.02, 0.98) + shadowTint + hiBloom;
 
       float maxC = max(col.r, max(col.g, col.b));
       float minC = min(col.r, min(col.g, col.b));
@@ -149,6 +150,7 @@ const GradeShader = {
       float avg = (col.r + col.g + col.b) * (1.0 / 3.0);
       col = mix(vec3(avg), col, 1.0 + 0.30 * (1.0 - sat * 0.55));
       col = clamp((col - 0.5) * 1.12 + 0.5, 0.0, 1.0);
+      col = mix(col, smoothstep(0.0, 1.0, col), 0.055);
 
       vec2 d = vUv - 0.5;
       float vig = 1.0 - smoothstep(0.18, 0.72, dot(d, d)) * 0.13;

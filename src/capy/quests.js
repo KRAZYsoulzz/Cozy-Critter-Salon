@@ -206,7 +206,9 @@ function createVisualRig(scene, app) {
 
   const bubbleMat = new THREE.MeshPhysicalMaterial({ color: '#d8f8ff', emissive: '#c77dff', emissiveIntensity: 0.25, transparent: true, opacity: 0.34, roughness: 0.08, clearcoat: 1.0, iridescence: 0.8, depthWrite: false });
   const bubbleInst = makeInst(scene, new THREE.IcosahedronGeometry(1.18, 1), bubbleMat, 12, questMeshes);
+  const bubbleHaloInst = makeInst(scene, new THREE.TorusGeometry(1.52, 0.045, 8, 32), new THREE.MeshBasicMaterial({ color: '#ffd166', transparent: true, opacity: 0.72, toneMapped: false }), 12, questMeshes);
   const pipInst = makeInst(scene, new THREE.OctahedronGeometry(0.18, 0), new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }), 36, questMeshes);
+  const guideWispInst = makeInst(scene, new THREE.OctahedronGeometry(0.16, 1), new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }), 5, questMeshes);
 
   const guideArrow = new THREE.Mesh(qGeos.arrowGeo, new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: '#ff9f1c', emissiveIntensity: 1.4, roughness: 0.2 }));
   guideArrow.visible = guideArrow.castShadow = false;
@@ -233,7 +235,7 @@ function createVisualRig(scene, app) {
   return {
     slimeInst, pufferInst, crabInst, teleRingInst, teleFillInst,
     boardInst, bangInst, chestBaseInst, chestLidInst,
-    portalInst, bubbleInst, pipInst, guideArrow, keyAltar, storyStarInst, questMeshes
+    portalInst, bubbleInst, bubbleHaloInst, pipInst, guideWispInst, guideArrow, keyAltar, storyStarInst, questMeshes
   };
 }
 
@@ -369,7 +371,11 @@ function syncBubblesAndGuide(vis, appRef) {
     const wy = Math.max(appRef.surfaceY(wx, wz), WATER_Y - 0.12) + 0.65;
     _dummy.position.set(wx, wy, wz); _dummy.rotation.set(0, gTime * 0.6 + i, 0); _dummy.scale.setScalar(1 + Math.sin(gTime * 3 + i) * 0.04);
     _dummy.updateMatrix();
-    vis.bubbleInst.setMatrixAt(bIdx++, _dummy.matrix);
+    vis.bubbleInst.setMatrixAt(bIdx, _dummy.matrix);
+    _dummy.rotation.set(Math.sin(gTime * 1.7 + i) * 0.65, gTime * 1.3 + i, Math.cos(gTime * 1.4 + i) * 0.65);
+    _dummy.scale.setScalar(1);
+    _dummy.updateMatrix();
+    vis.bubbleHaloInst.setMatrixAt(bIdx++, _dummy.matrix);
     const maxS = SQ_MAX_STAGE[i], doneS = G.sqStage?.[i] || 0;
     for (let k = 0; k < maxS; k++) {
       const a = gTime * 2.2 + (k / maxS) * TAU;
@@ -381,21 +387,49 @@ function syncBubblesAndGuide(vis, appRef) {
     }
   }
   vis.bubbleInst.count = bIdx; vis.bubbleInst.visible = bIdx > 0;
+  vis.bubbleHaloInst.count = bIdx; vis.bubbleHaloInst.visible = bIdx > 0;
   vis.pipInst.count = pIdx; vis.pipInst.visible = pIdx > 0;
-  if (bIdx > 0) vis.bubbleInst.instanceMatrix.needsUpdate = true;
+  if (bIdx > 0) {
+    vis.bubbleInst.instanceMatrix.needsUpdate = true;
+    vis.bubbleHaloInst.instanceMatrix.needsUpdate = true;
+  }
   if (pIdx > 0) {
     vis.pipInst.instanceMatrix.needsUpdate = true;
     if (vis.pipInst.instanceColor) vis.pipInst.instanceColor.needsUpdate = true;
   }
 
   const miss = appRef.getCurrentMission();
-  const showArrow = Boolean(G.guide && appRef.state === 'play' && miss && dist2(P.x, P.z, miss.x, miss.z) > 4.5);
+  const missDist = miss ? dist2(P.x, P.z, miss.x, miss.z) : 0;
+  const showArrow = Boolean(G.guide && appRef.state === 'play' && miss && missDist > 4.5);
   vis.guideArrow.visible = showArrow;
   if (showArrow) {
     const a = Math.atan2(miss.x - P.x, miss.z - P.z);
     const ax = P.x + Math.sin(a) * 1.8, az = P.z + Math.cos(a) * 1.8;
     vis.guideArrow.position.set(ax, Math.max(appRef.surfaceY(ax, az), P.y, WATER_Y) + 0.38 + Math.sin(gTime * 4) * 0.08, az);
     vis.guideArrow.rotation.set(0, a, 0);
+  }
+  if (showArrow && missDist > 9.0) {
+    const span = Math.min(12.0, missDist - 1.5);
+    const a = Math.atan2(miss.x - P.x, miss.z - P.z);
+    for (let w = 0; w < 5; w++) {
+      const frac = ((w / 5) + gTime * 0.55) % 1;
+      const r = 2.6 + frac * Math.max(1.0, span - 2.6);
+      const gx = P.x + Math.sin(a) * r, gz = P.z + Math.cos(a) * r;
+      const gy = Math.max(appRef.surfaceY(gx, gz), WATER_Y) + 0.55 + Math.sin(frac * Math.PI) * 1.35 + Math.sin(gTime * 4.5 + w) * 0.14;
+      _dummy.position.set(gx, gy, gz);
+      _dummy.rotation.set(gTime * 2.2 + w, gTime * 3.0 + w, 0);
+      _dummy.scale.setScalar(0.85 + Math.sin(frac * Math.PI) * 0.45);
+      _dummy.updateMatrix();
+      vis.guideWispInst.setMatrixAt(w, _dummy.matrix);
+      vis.guideWispInst.setColorAt(w, _col.set(w % 2 === 0 ? '#ffd166' : '#80ffdb'));
+    }
+    vis.guideWispInst.count = 5;
+    vis.guideWispInst.visible = true;
+    vis.guideWispInst.instanceMatrix.needsUpdate = true;
+    if (vis.guideWispInst.instanceColor) vis.guideWispInst.instanceColor.needsUpdate = true;
+  } else {
+    vis.guideWispInst.count = 0;
+    vis.guideWispInst.visible = false;
   }
   vis.keyAltar.position.set(KEY_ALTAR_POS.x, appRef.surfaceY(KEY_ALTAR_POS.x, KEY_ALTAR_POS.z), KEY_ALTAR_POS.z);
   vis.keyAltar.visible = !G.goldenKey && dist2(P.x, P.z, KEY_ALTAR_POS.x, KEY_ALTAR_POS.z) <= QUEST_CULL_DIST;
@@ -446,7 +480,19 @@ export function initQuests(scene, app = DefaultApp) {
     boardModal: null,
     lastToast: null,
     reflectionSkipMeshes: [],
+    get vis() { return vis; },
+    get critters() { return critters; },
     get activeCave() { return activeCave; },
+    get activeCaveHud() {
+      return activeCave ? {
+        id: activeCave.id,
+        name: activeCave.name,
+        sub: `Wave ${activeCave.wave}/${activeCave.totalWaves} · ${activeCave.remaining} Fizzy left`,
+        checkpoints: activeCave.wave - 1,
+        total: activeCave.totalWaves,
+        noQuit: true
+      } : null;
+    },
     xpNeeded,
     playSfx,
 
@@ -643,7 +689,7 @@ export function initQuests(scene, app = DefaultApp) {
 
     onPlayerSing(px, py, pz, singR, appRef = app) {
       const r = Math.max(11, singR * 0.78);
-      for (const c of critters) {
+      for (const c of [...critters]) {
         if (!c.cured && dist2(px, pz, c.x, c.z) < r) cureCritter(c, appRef);
       }
       if (!appRef.G.squishies[0] && dist2(px, pz, SQUISHIES[0].x, SQUISHIES[0].z) < 8) {
@@ -702,6 +748,15 @@ export function initQuests(scene, app = DefaultApp) {
 
   function cureCritter(c, appRef) {
     const { G, P } = appRef;
+    if ((c.hp || 1) > 1) {
+      c.hp -= 1;
+      c.hopY = 0.9; c.ai = 'patrol'; c.timer = 0.7;
+      P.iFrames = Math.max(P.iFrames || 0, 0.35);
+      playSfx('boopCure', () => SFX.boing());
+      appRef.Juice?.boingPuff?.(c.x, c.y + 0.9, c.z, '#ff9f1c');
+      pushToast(appRef, 'Alpha Armor Cracked!', 'Boop or Sing 1 more time to cure the Cave Alpha!', '#ffd166', 2.4);
+      return;
+    }
     c.cured = true;
     c.respawnT = c.isCave || c.isKeyGuard ? 99999 : 35;
     G.xpStats.crittersCured = (G.xpStats.crittersCured || 0) + 1;
@@ -729,11 +784,12 @@ export function initQuests(scene, app = DefaultApp) {
     for (let k = 0; k < count; k++) {
       const a = (k / count) * TAU;
       const cx = cv.x + Math.cos(a) * 8.5, cz = cv.z + Math.sin(a) * 8.5;
+      const isAlpha = waveNum === cv.waves && k === 0;
       critters.push({
         id: `cv_${caveIdx}_${waveNum}_${k}`, type: types[(k + caveIdx) % 3], biome: cv.biome,
         hx: cv.x, hz: cv.z, x: cx, z: cz, sqGuardIdx: -1, isKeyGuard: false,
-        isCave: true, caveIdx, cured: false, respawnT: 99999,
-        ai: 'patrol', timer: 0.6 + k * 0.25, tx: cx, tz: cz, teleR: 3.1, phase: k, hopY: 0,
+        isCave: true, caveIdx, isAlpha, hp: isAlpha ? 2 : 1, scale: isAlpha ? 1.55 : 1, cured: false, respawnT: 99999,
+        ai: 'patrol', timer: 0.6 + k * 0.25, tx: cx, tz: cz, teleR: isAlpha ? 4.1 : 3.1, phase: k, hopY: 0,
         y: appRef.surfaceY(cx, cz)
       });
     }
@@ -971,7 +1027,7 @@ export function initQuests(scene, app = DefaultApp) {
     }
     if (!G.squishies[1] && World.ring?.filter(p => p.lit).length >= 3) quests.advanceRescueStage(1, appRef, 1);
     if (!G.squishies[2]) {
-      if (dist2(P.x, P.z, -89, 8) < 3.6 || dist2(P.x, P.z, -104, 16) < 3.6) quests.advanceRescueStage(2, appRef, 1);
+      if (!appRef.Challenges && (dist2(P.x, P.z, -89, 8) < 3.6 || dist2(P.x, P.z, -104, 16) < 3.6)) quests.advanceRescueStage(2, appRef, 1);
       if ((G.sqStage[2] || 0) >= 1 && dist2(P.x, P.z, SQUISHIES[2].x, SQUISHIES[2].z) < 3.5 && Math.abs(P.y - appRef.surfaceY(SQUISHIES[2].x, SQUISHIES[2].z)) < 2.5) rescueSquishy(2, appRef);
     }
     if (!G.squishies[3]) {
@@ -983,8 +1039,10 @@ export function initQuests(scene, app = DefaultApp) {
       if (hm > (G.sqStage[4] || 0)) quests.advanceRescueStage(4, appRef, hm);
     }
     if (!G.squishies[5]) {
-      if (dist2(P.x, P.z, 8, 64) < 3.6) quests.advanceRescueStage(5, appRef, 1);
-      if (dist2(P.x, P.z, 20, 76) < 3.6) quests.advanceRescueStage(5, appRef, 2);
+      if (!appRef.Challenges) {
+        if (dist2(P.x, P.z, 8, 64) < 3.6) quests.advanceRescueStage(5, appRef, 1);
+        if (dist2(P.x, P.z, 20, 76) < 3.6) quests.advanceRescueStage(5, appRef, 2);
+      }
       if ((G.sqStage[5] || 0) >= 2 && dist2(P.x, P.z, SQUISHIES[5].x, SQUISHIES[5].z) < 3.6 && Math.abs(P.y - appRef.surfaceY(SQUISHIES[5].x, SQUISHIES[5].z)) < 2.5) rescueSquishy(5, appRef);
     }
     if (!G.squishies[6] && G.barriers?.marsh) quests.advanceRescueStage(6, appRef, 1);
@@ -1019,7 +1077,7 @@ export function initQuests(scene, app = DefaultApp) {
       if (c.cured || dist2(P.x, P.z, c.x, c.z) > QUEST_CULL_DIST) continue;
       _dummy.position.set(c.x, c.y + c.hopY, c.z);
       _dummy.rotation.set(0, Math.atan2(P.x - c.x, P.z - c.z), 0);
-      _dummy.scale.setScalar(1);
+      _dummy.scale.setScalar(c.scale || 1);
       _dummy.updateMatrix();
       if (c.type === 'slime' && sN < MAX_CRITTERS) visRef.slimeInst.setMatrixAt(sN++, _dummy.matrix);
       else if (c.type === 'puffer' && pN < MAX_CRITTERS) visRef.pufferInst.setMatrixAt(pN++, _dummy.matrix);

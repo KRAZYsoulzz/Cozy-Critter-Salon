@@ -111,7 +111,47 @@ function createArenaVisuals(root) {
   );
   wisp.visible = false; root.add(wisp);
 
-  return { targetBeacon, meadowWave, chimeWave, trialWaveA, trialWaveB, spotlightRing, sweepBar, hoopBars, mines, geysers, orbs, boulders, wisp };
+  // Puddles (#2) Aerial Dew-Hoops + Jiggly (#5) Spore-Bounce Chain
+  const puddlesHoopGeo = new THREE.TorusGeometry(2.15, 0.16, 10, 28);
+  const puddlesHoops = [
+    { x: -89, z: 8, h: 4.3 }, { x: -96.5, z: 12, h: 5.1 }, { x: -104, z: 16, h: 4.3 }
+  ].map(def => {
+    const mesh = new THREE.Mesh(
+      puddlesHoopGeo,
+      new THREE.MeshStandardMaterial({ color: '#72efdd', emissive: '#00b4d8', emissiveIntensity: 0.75, roughness: 0.2 })
+    );
+    mesh.visible = false; root.add(mesh);
+    return { ...def, lit: false, mesh };
+  });
+
+  const jigglyRingGeo = new THREE.TorusGeometry(2.6, 0.12, 8, 28);
+  jigglyRingGeo.rotateX(Math.PI / 2);
+  const jigglyPads = [
+    { x: 8, z: 64 }, { x: 15, z: 70, spore: true }, { x: 20, z: 76 }, { x: 29, z: 82 }
+  ].map(def => {
+    const ring = new THREE.Mesh(jigglyRingGeo, new THREE.MeshBasicMaterial({ color: '#c77dff', toneMapped: false }));
+    ring.visible = false; root.add(ring);
+    let capMesh = null;
+    if (def.spore) {
+      capMesh = new THREE.Group();
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.9, 0.9, 12), new THREE.MeshStandardMaterial({ color: '#fff3d6', roughness: 0.55 }));
+      stem.position.y = 0.25;
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 1.5, 0.55, 16), new THREE.MeshStandardMaterial({ color: '#ff9f1c', emissive: '#ffd166', emissiveIntensity: 0.35, roughness: 0.28 }));
+      cap.position.y = 0.75;
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(2.15, 0.12, 8, 24).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#ffe97f', emissive: '#ff9f1c', emissiveIntensity: 0.45, roughness: 0.25 }));
+      rim.position.y = 0.88;
+      capMesh.add(stem, cap, rim);
+      root.add(capMesh);
+    }
+    return { ...def, lit: false, ring, capMesh };
+  });
+  const jigglyWave = makeRing('#ff9f1c');
+
+  return {
+    targetBeacon, meadowWave, chimeWave, trialWaveA, trialWaveB, spotlightRing,
+    sweepBar, hoopBars, mines, geysers, orbs, boulders, wisp,
+    puddlesHoops, jigglyPads, jigglyWave
+  };
 }
 
 function checkRingHit(P, cx, cz, groundY, r, prevR) {
@@ -534,10 +574,117 @@ function stepOrbCollectAndHazards(tr, vis, dt, t, app) {
   }
 }
 
+function stepPuddlesBounceChallenge(st, vis, dt, t, app) {
+  const { G, P } = app;
+  const hide = G.squishies[2] || (G.sqStage[2] || 0) >= 1 || dist2(P.x, P.z, -96.5, 12) > 58;
+  if (hide) {
+    vis.puddlesHoops.forEach(h => { h.mesh.visible = false; if ((G.sqStage[2] || 0) < 1) h.lit = false; });
+    st.puddlesTimer = 0;
+    return;
+  }
+  if (st.puddlesTimer > 0) {
+    st.puddlesTimer -= dt;
+    if (st.puddlesTimer <= 0) {
+      vis.puddlesHoops.forEach(h => { h.lit = false; });
+      SFX.bump();
+      app.Quests?.pushToast?.('Dew-Hoops Faded!', 'Bounce & thread all 3 Aerial Dew-Hoops before the timer ends!', '#72efdd', 2.6);
+      return;
+    }
+  }
+  const yaw = Math.atan2(-15, 8);
+  vis.puddlesHoops.forEach((h, i) => {
+    const hy = app.terrainY(h.x, h.z) + h.h + Math.sin(t * 2.6 + i) * 0.25;
+    h.mesh.visible = true;
+    h.mesh.position.set(h.x, hy, h.z);
+    h.mesh.rotation.set(0, yaw, 0);
+    h.mesh.material.color.set(h.lit ? '#ffd166' : '#72efdd');
+    h.mesh.material.emissive.set(h.lit ? '#ff9f1c' : '#00b4d8');
+    if (!h.lit && dist2(P.x, P.z, h.x, h.z) < 2.8 && Math.abs((P.y + 0.6) - hy) < 2.5) {
+      h.lit = true;
+      if (st.puddlesTimer <= 0) st.puddlesTimer = G.cozy ? 24 : 18;
+      SFX.pearl(i); burst3D(h.x, hy, h.z, '#ffd166', 14);
+      if (vis.puddlesHoops.every(hp => hp.lit)) {
+        st.puddlesTimer = 0;
+        vis.puddlesHoops.forEach(hp => { hp.mesh.visible = false; });
+        app.Quests?.advanceRescueStage?.(2, app, 1);
+        SFX.fanfare();
+        app.Quests?.pushToast?.('Dew-Hoops Cleared!', 'Leap over to Puddles (#2) at the cliff top!', '#95f2d9', 3.4);
+      }
+    }
+  });
+}
+
+function stepJigglyPadsChallenge(st, vis, dt, t, app) {
+  const { G, P } = app;
+  const hide = G.squishies[5] || (G.sqStage[5] || 0) >= 2 || dist2(P.x, P.z, 19, 74) > 58;
+  if (hide) {
+    vis.jigglyWave.visible = false;
+    vis.jigglyPads.forEach(p => { p.ring.visible = false; if ((G.sqStage[5] || 0) < 1) p.lit = false; });
+    st.jigglyTimer = 0;
+    return;
+  }
+  const cy = app.surfaceY(19, 74);
+  const spd = G.cozy ? 4.8 : 6.4;
+  const prevR = st.jigglyWaveR;
+  st.jigglyWaveR = (st.jigglyWaveR + spd * dt) % 22;
+  vis.jigglyWave.visible = true;
+  vis.jigglyWave.position.set(19, cy + 0.4, 74);
+  vis.jigglyWave.scale.setScalar(Math.max(0.5, st.jigglyWaveR));
+  vis.jigglyWave.material.opacity = clamp(1 - st.jigglyWaveR / 22, 0.14, 0.9);
+  if (st.jigglyWaveR > prevR && checkRingHit(P, 19, 74, cy, st.jigglyWaveR, prevR)) {
+    bumpPlayer(app, 19, 74, { title: 'Marsh Spore Pulse!', sub: 'Jump [Space] or bounce between pads over orange waves!' });
+  }
+  if (st.jigglyTimer > 0) {
+    st.jigglyTimer -= dt;
+    if (st.jigglyTimer <= 0) {
+      vis.jigglyPads.forEach(p => { p.lit = false; });
+      SFX.bump();
+      app.Quests?.pushToast?.('Spore Chain Reset!', 'Bounce pad-to-pad in gold target order!', '#ffe97f', 2.6);
+      return;
+    }
+  }
+  const nextIdx = vis.jigglyPads.findIndex(p => !p.lit);
+  vis.jigglyPads.forEach((pad, i) => {
+    const py = app.surfaceY(pad.x, pad.z);
+    pad.ring.visible = true;
+    pad.ring.position.set(pad.x, py + 0.35, pad.z);
+    pad.ring.scale.setScalar(i === nextIdx ? 1.06 + Math.sin(t * 7) * 0.08 : 1.0);
+    pad.ring.material.color.set(i === nextIdx ? '#ffd166' : (pad.lit ? '#80ffdb' : '#c77dff'));
+  });
+  if (nextIdx >= 0) {
+    const pad = vis.jigglyPads[nextIdx];
+    const py = app.surfaceY(pad.x, pad.z);
+    if (dist2(P.x, P.z, pad.x, pad.z) < 3.4 && P.y <= py + 2.4) {
+      if (st.jigglyTimer <= 0) st.jigglyTimer = G.cozy ? 26 : 20;
+      pad.lit = true; SFX.pearl(nextIdx); burst3D(pad.x, py + 0.7, pad.z, '#ffd166', 14);
+      const litCount = vis.jigglyPads.filter(p => p.lit).length;
+      if (litCount === 2 && (G.sqStage[5] || 0) < 1) app.Quests?.advanceRescueStage?.(5, app, 1);
+      if (litCount >= vis.jigglyPads.length) {
+        st.jigglyTimer = 0;
+        app.Quests?.advanceRescueStage?.(5, app, 2);
+        SFX.fanfare();
+        app.Quests?.pushToast?.('Spore Chain Complete!', 'Hop over to Jiggly (#5) at (34, 88) to rescue her!', '#ffe97f', 3.4);
+        vis.jigglyWave.visible = false;
+        vis.jigglyPads.forEach(p => { p.ring.visible = false; });
+      }
+    }
+  }
+}
+
 export function initChallenges(scene, app) {
   const root = new THREE.Group();
   scene.add(root);
   const vis = createArenaVisuals(root);
+  const sporePad = vis.jigglyPads.find(p => p.spore);
+  if (sporePad?.capMesh) {
+    const gy = Math.max(app.terrainY(sporePad.x, sporePad.z), WATER_Y);
+    sporePad.capMesh.position.set(sporePad.x, gy, sporePad.z);
+    app.Collision?.registerStatic?.({
+      kind: 'circle', x: sporePad.x, z: sporePad.z, r: 2.35,
+      baseY: gy - 0.2, topY: gy + 0.85,
+      jumpable: true, bounceVy: 17.5, camBlock: false, tag: 'spore_pad'
+    });
+  }
   const totemObjs = TOTEM_DEFS.map(def => {
     const mesh = makeTotemMesh(def.col);
     mesh.position.set(def.x, app.surfaceY(def.x, def.z), def.z);
@@ -555,18 +702,31 @@ export function initChallenges(scene, app) {
   }
 
   const st = {
-    meadowWaveR: 0, meadowDecay: 8, chimeWaveR: 0, beaconOwner: '', tadHintCd: 0, trial: null
+    meadowWaveR: 0, meadowDecay: 8, chimeWaveR: 0, beaconOwner: '', tadHintCd: 0, trial: null,
+    puddlesTimer: 0, jigglyTimer: 0, jigglyWaveR: 0
   };
 
   const api = {
     totems: TOTEM_DEFS,
     get activeHud() {
       const tr = st.trial;
-      if (!tr) return null;
-      return {
+      if (tr) return {
         id: tr.id, name: tr.name, sub: tr.sub,
         remTime: tr.timeLeft, checkpoints: tr.score, total: tr.goal
       };
+      if (st.puddlesTimer > 0 && !app.G.squishies[2] && (app.G.sqStage[2] || 0) < 1) {
+        return {
+          id: 'puddles_hoops', name: 'Meadow Cliff Dew-Hoops', sub: 'Bounce & jump through 3 aerial hoops!',
+          remTime: st.puddlesTimer, checkpoints: vis.puddlesHoops.filter(h => h.lit).length, total: 3, noQuit: true
+        };
+      }
+      if (st.jigglyTimer > 0 && !app.G.squishies[5] && (app.G.sqStage[5] || 0) < 2) {
+        return {
+          id: 'jiggly_pads', name: 'Marsh Spore-Bounce Chain', sub: 'Bounce pad-to-pad & jump orange waves!',
+          remTime: st.jigglyTimer, checkpoints: vis.jigglyPads.filter(p => p.lit).length, total: 4, noQuit: true
+        };
+      }
+      return null;
     },
     quitTrial() {
       if (!st.trial) return;
@@ -649,6 +809,8 @@ export function initChallenges(scene, app) {
       });
       if (appRef.state !== 'play' || appRef.Dialog) return;
       stepMeadowRingChallenge(st, vis, dt, t, appRef);
+      stepPuddlesBounceChallenge(st, vis, dt, t, appRef);
+      stepJigglyPadsChallenge(st, vis, dt, t, appRef);
       stepLagoonChallenges(st, vis, dt, t, appRef);
       stepMarshTadpolesChallenge(st, vis, dt, t, appRef);
       stepClamsAndChimes(st, vis, dt, t, appRef);

@@ -687,7 +687,9 @@ function makeBirdGeo() {
 const windUniforms = {
   uTime: { value: 0 },
   uPlayerPos: { value: new THREE.Vector3() },
-  uCamPos: { value: new THREE.Vector3() }
+  uCamPos: { value: new THREE.Vector3() },
+  uSingWave: { value: new THREE.Vector4(0, 0, -1, 16) },
+  uSlideBoost: { value: 0 }
 };
 const partGeo = new THREE.SphereGeometry(0.24, 6, 6);
 
@@ -2157,10 +2159,12 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
     metalness: 0.0,
     side: THREE.DoubleSide
   });
-  gMat.customProgramCacheKey = () => 'pbr_sss_grass_v2';
+  gMat.customProgramCacheKey = () => 'pbr_sss_grass_v3';
   gMat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = windUniforms.uTime;
     shader.uniforms.uPlayerPos = windUniforms.uPlayerPos;
+    shader.uniforms.uSingWave = windUniforms.uSingWave;
+    shader.uniforms.uSlideBoost = windUniforms.uSlideBoost;
     shader.uniforms.uHeightMap = { value: heightTex };
     shader.uniforms.uWorldSize = { value: new THREE.Vector2(WORLD_W, WORLD_D) };
     shader.uniforms.uMarshCode = { value: BIOME_CODE_BY_ID.marsh ?? 2 };
@@ -2171,6 +2175,8 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
     shader.vertexShader = `
       uniform float uTime;
       uniform vec3 uPlayerPos;
+      uniform vec4 uSingWave;
+      uniform float uSlideBoost;
       uniform sampler2D uHeightMap;
       uniform vec2 uWorldSize;
       attribute vec3 aSeed;
@@ -2224,11 +2230,17 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
          float sway = gust / max(aSeed.z, 0.4);
          vec2 toG = worldXZ - uPlayerPos.xz;
          float pDist = length(toG);
-         float trample = smoothstep(2.6, 0.45, pDist) * h;
+         float trample = smoothstep(2.6 + uSlideBoost * 1.65, 0.45, pDist) * h;
          vec2 pushDir = pDist > 0.01 ? normalize(toG) : vec2(1.0, 0.0);
-         transformed.x += sway * h * h + pushDir.x * trample * 0.92;
-         transformed.z += sway * 0.55 * h * h + pushDir.y * trample * 0.92;
-         transformed.y = transformed.y * hide - (1.0 - hide) * 5.0 - trample * 0.28 + (groundY - instanceMatrix[3].y);
+         vec2 toSing = worldXZ - uSingWave.xy;
+         float sDist = length(toSing);
+         float singActive = step(0.0, uSingWave.z);
+         float sDiff = (sDist - uSingWave.z) / 2.2;
+         float singBand = exp(-(sDiff * sDiff)) * singActive * (1.0 - smoothstep(0.5 * uSingWave.w, uSingWave.w, uSingWave.z)) * h;
+         vec2 singDir = sDist > 0.01 ? normalize(toSing) : vec2(1.0, 0.0);
+         transformed.x += sway * h * h + pushDir.x * trample * (0.92 + uSlideBoost * 0.48) + singDir.x * singBand * 1.25;
+         transformed.z += sway * 0.55 * h * h + pushDir.y * trample * (0.92 + uSlideBoost * 0.48) + singDir.y * singBand * 1.25;
+         transformed.y = transformed.y * hide - (1.0 - hide) * 5.0 - trample * 0.28 - singBand * 0.16 + (groundY - instanceMatrix[3].y);
          transformed.x += (worldXZ.x - baseXZ.x);
          transformed.z += (worldXZ.y - baseXZ.y);`
       )
@@ -3132,8 +3144,17 @@ const _uDummy = new THREE.Object3D();
 
 export function updateWorld(t, appRef = _app) {
   const { P, World } = appRef;
+  if (World && !World.windUniforms) World.windUniforms = windUniforms;
   windUniforms.uTime.value = t;
   windUniforms.uPlayerPos.value.set(P.x, P.y, P.z);
+  const sw = windUniforms.uSingWave.value;
+  if ((P.singT || 0) > 0) {
+    if (sw.z < 0) sw.set(P.x, P.z, 0.25, 16);
+    else sw.z = clamp((1 - P.singT / 0.6) * sw.w, 0.25, sw.w);
+  } else {
+    sw.z = -1;
+  }
+  windUniforms.uSlideBoost.value = P.slideT > 0 ? 1.0 : Math.max(0, windUniforms.uSlideBoost.value - 0.08);
   if (appRef.camera?.position) {
     windUniforms.uCamPos.value.copy(appRef.camera.position);
   } else {
