@@ -25,6 +25,10 @@ const st = {
   showcaseYaw: 0.24,
   showcasePitch: 0.14,
   showcaseDist: 4.9,
+  showcaseZoomOff: 0,
+  lastFaceZoom: false,
+  camRoll: 0,
+  prevYaw: 0,
   baseFov: NaN,
   wasShowcase: false,
   curPos: new THREE.Vector3(),
@@ -144,10 +148,14 @@ function syncViewOffset(appRef) {
 }
 
 function syncCameraFov(dt, appRef) {
-  const { camera, CameraOverride } = appRef;
+  const { camera, CameraOverride, P, state, Dialog } = appRef;
   if (!camera) return;
   if (!Number.isFinite(st.baseFov)) st.baseFov = camera.fov;
-  const targetFov = st.baseFov + (Number(CameraOverride?.fovOffset) || 0);
+  const inPlay = state === 'play' && !CameraOverride && !Dialog;
+  const speedFov = inPlay
+    ? ((P?.slideT > 0 || (P?.speedBoostT || 0) > 0) ? 4.8 : clamp(((P?.spd || 0) - 14) * 0.42, 0, 2.6))
+    : 0;
+  const targetFov = st.baseFov + (Number(CameraOverride?.fovOffset) || 0) + speedFov;
   if (Math.abs(camera.fov - targetFov) > 0.02) {
     camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 10));
     if (Math.abs(camera.fov - targetFov) <= 0.02) camera.fov = targetFov;
@@ -184,18 +192,24 @@ function updateTitleCamera(dt, snap, appRef) {
 function updateShowcaseCamera(dt, snap, appRef) {
   const { P, G, cam, camera, state } = appRef;
   const isGlam = state === 'glam';
+  const zoomed = Boolean(cam.faceZoom);
   if (state !== st.prevState) {
     const frontYaw = isGlam ? 0 : (Math.PI / 2 - (P.ang || 0));
     st.showcaseYaw = frontYaw + 0.24;
     st.showcasePitch = 0.14;
-    st.showcaseDist = cam.faceZoom ? 2.65 : 4.9;
+    st.showcaseDist = zoomed ? 2.65 : 4.9;
+    st.showcaseZoomOff = 0;
+  }
+  if (zoomed !== st.lastFaceZoom) {
+    st.lastFaceZoom = zoomed;
+    st.showcaseZoomOff = 0;
   }
 
   st.showcaseYaw -= (Input.camX * 2.2 * dt) + (Input.pointer.dragX * 0.007);
   st.showcasePitch = clamp(st.showcasePitch + (Input.camY * 1.1 * dt) + (Input.pointer.dragY * 0.005), 0.02, 0.56);
+  if (Input.wheelDelta) st.showcaseZoomOff = clamp(st.showcaseZoomOff + Input.wheelDelta * 0.45, -1.8, 1.8);
 
-  const zoomed = Boolean(cam.faceZoom);
-  const targetDist = zoomed ? 2.65 : 4.9;
+  const targetDist = clamp((zoomed ? 2.65 : 4.9) + st.showcaseZoomOff, 2.15, 6.2);
   st.showcaseDist = snap ? targetDist : lerp(st.showcaseDist, targetDist, 1 - Math.exp(-dt * 12));
 
   const isCapy = !G?.activeChar || G.activeChar === 'capy';
@@ -275,6 +289,9 @@ function updateDialogCamera(dt, snap, appRef) {
 
 function updatePlayCamera(dt, snap, appRef) {
   const { P, cam, camera } = appRef;
+  if (Input.wheelDelta && !appRef.Quests?.boardModal && !appRef.Arcade?.overlay) {
+    cam.dist = clamp((cam.dist || 11) + Input.wheelDelta * 0.95, 6.5, 16.5);
+  }
   const fwdLock = Boolean(cam.forwardLock);
   const spd = Math.hypot(P.vx || 0, P.vz || 0);
   const aheadMag = spd > 0.25 ? clamp(spd / 18, 0, 1) * 1.8 : 0;
@@ -284,7 +301,7 @@ function updatePlayCamera(dt, snap, appRef) {
   st.lookAheadX = lerp(st.lookAheadX, targetAX, aheadAlpha);
   st.lookAheadZ = lerp(st.lookAheadZ, targetAZ, aheadAlpha);
 
-  const tx = P.x + st.lookAheadX, ty = P.y + (fwdLock ? 1.55 : 1.35), tz = P.z + st.lookAheadZ;
+  const tx = P.x + st.lookAheadX, ty = P.y + (P.stepSmoothY || 0) + (fwdLock ? 1.55 : 1.35), tz = P.z + st.lookAheadZ;
   st.tmpLook.set(tx, ty, tz);
 
   let beatEnv = 0;
@@ -293,7 +310,7 @@ function updatePlayCamera(dt, snap, appRef) {
     const p = 1 - st.beatT / st.beatDur;
     beatEnv = Math.sin(Math.PI * p) * (1 - 0.15 * p);
   }
-  const baseDist = fwdLock ? cam.dist * 0.80 : cam.dist;
+  const baseDist = fwdLock ? (cam.dist || 11) * 0.80 : (cam.dist || 11);
   const effDist = Math.max(4.6, baseDist - 2.8 * beatEnv);
   const effYaw = cam.yaw + (fwdLock ? 0 : 0.16 * beatEnv);
 
@@ -310,6 +327,11 @@ function updatePlayCamera(dt, snap, appRef) {
   st.curPos.y = Math.max(st.curPos.y, appRef.surfaceY(st.curPos.x, st.curPos.z) + 1.2);
   camera.position.copy(st.curPos);
   camera.lookAt(st.curLook);
+  const yawDelta = snap ? 0 : shortestAngleDiff(effYaw, st.prevYaw) / Math.max(dt, 0.008);
+  st.prevYaw = effYaw;
+  const targetRoll = clamp(-yawDelta * (spd / 18) * 0.022, -0.042, 0.042);
+  st.camRoll = snap ? 0 : lerp(st.camRoll, targetRoll, 1 - Math.exp(-dt * 8));
+  if (Math.abs(st.camRoll) > 0.0005) camera.rotateZ(st.camRoll);
 }
 
 export function toggleCameraLock(appRef = App) {

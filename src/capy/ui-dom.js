@@ -1652,6 +1652,7 @@ export function initUI(app = App) {
   app.UI = {
     sync: syncUI,
     toast: (item) => pushToast(ui, item),
+    openPauseTab: (idx = 0) => { ui.pauseTab = idx; Input.end(); SFX.ui(true); app.state = 'pause'; },
     glamTab: 'friends',
     previewEq: null
   };

@@ -252,6 +252,7 @@ export function createCollision(app) {
     }
 
     const candidates = queryNear(x, z, r + 2.5);
+    const mantleAllowance = (isObj && vy > 0.5 && !a.grounded) ? 0.85 : 0.55;
     let collided = false;
     let hitTag = null;
 
@@ -260,7 +261,7 @@ export function createCollision(app) {
       let moved = false;
       for (let i = 0; i < candidates.length; i++) {
         const col = candidates[i];
-        const canPlatform = col.jumpable && prevY >= col.topY - 0.55 && (prevY <= col.topY + 3.2 || y <= col.topY);
+        const canPlatform = col.jumpable && prevY >= col.topY - mantleAllowance && (prevY <= col.topY + 3.2 || y <= col.topY);
         if (canPlatform) continue;
         if (!(y < col.topY - 0.15 && y + h > col.baseY)) continue;
 
@@ -289,7 +290,7 @@ export function createCollision(app) {
     for (let i = 0; i < candidates.length; i++) {
       const col = candidates[i];
       if (!col.jumpable) continue;
-      if (prevY < col.topY - 0.55) continue;
+      if (prevY < col.topY - mantleAllowance || (mantleAllowance > 0.55 && y < col.topY - 0.55)) continue;
       if (prevY > col.topY + 3.2 && y > col.topY) continue;
 
       const hit = testOverlap(col, x, z, r);

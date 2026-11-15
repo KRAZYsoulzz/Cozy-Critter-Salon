@@ -896,7 +896,7 @@ export function updateCapybara3D(t, App) {
   const showcaseY = isGlam ? 180.34 : Math.max(floorY, P.inSpa ? 0.42 : (P.inWater ? WATER_Y : -99));
   const visualY = showcase
     ? showcaseY
-    : (inSpaFloat ? 0.42 - 0.84 + Math.sin(t * 2.1) * 0.035 : (inWaterFloat ? WATER_Y - 0.80 + Math.sin(t * 3.0) * 0.04 : P.y));
+    : (inSpaFloat ? 0.42 - 0.84 + Math.sin(t * 2.1) * 0.035 : (inWaterFloat ? WATER_Y - 0.80 + Math.sin(t * 3.0) * 0.04 : P.y + (P.stepSmoothY || 0)));
 
   rig.group.position.set(isGlam ? 0 : P.x, visualY, isGlam ? 0 : P.z);
   updateTurningAndGlance(rig, P, camera, dt, snapPose, showcase, reactSquash);

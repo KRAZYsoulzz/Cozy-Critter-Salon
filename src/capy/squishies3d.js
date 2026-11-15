@@ -900,7 +900,7 @@ export function updatePlayableSquishy3D(t, app) {
   const inSpaFloat = !showcase && Boolean(P.inSpa && P.vy <= 0.2 && P.y <= 0.46);
   const inWaterFloat = !showcase && Boolean(!inSpaFloat && P.inWater && P.vy <= 0.2 && P.y <= WATER_Y + 0.16);
   const baseFloor = isGlam ? 180.34 : (P.supportY ?? app.surfaceY(P.x, P.z));
-  const visualY = showcase ? baseFloor : (inSpaFloat ? 0.42 + (spec.submergeY ?? -0.28) : (inWaterFloat ? WATER_Y + (spec.submergeY ?? -0.28) : P.y));
+  const visualY = showcase ? baseFloor : (inSpaFloat ? 0.42 + (spec.submergeY ?? -0.28) : (inWaterFloat ? WATER_Y + (spec.submergeY ?? -0.28) : P.y + (P.stepSmoothY || 0)));
 
   rig.group.position.set(isGlam ? 0 : P.x, visualY, isGlam ? 0 : P.z);
   const targetYaw = isGlam ? 0 : (Math.PI / 2 - (P.ang || 0));

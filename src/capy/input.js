@@ -41,6 +41,7 @@ export const Input = {
     try { localStorage.setItem('capy_invert_cam_y', this.invertCamY ? '1' : '0'); } catch {}
   },
   mx: 0, my: 0, camX: 0, camY: 0, mdx: 0, mdy: 0, rx: 0, ry: 0,
+  wheelDelta: 0,
   pointer: { x: 0, y: 0, clicked: false, down: false, dragX: 0, dragY: 0 },
   typed: [],
   pad() {
@@ -158,6 +159,7 @@ export const Input = {
     this.pointer.clicked = false;
     this.pointer.dragX = 0;
     this.pointer.dragY = 0;
+    this.wheelDelta = 0;
     this.typed.length = 0;
   },
   kj(c)     { return !!this._kEdge[c] || (!!this.keys[c] && !this.pKeys[c]); },
@@ -290,4 +292,13 @@ addEventListener('gamepadconnected', () => {
   SFX.init();
   SFX.glam();
   Input.rumble(0.25, 0.4, 180);
+});
+
+addEventListener('wheel', e => {
+  if (isUiTarget(e.target) || !e.deltaY) return;
+  Input.wheelDelta = clamp((Input.wheelDelta || 0) + Math.sign(e.deltaY), -4, 4);
+}, { passive: true });
+
+addEventListener('contextmenu', e => {
+  if (!isUiTarget(e.target)) e.preventDefault();
 });

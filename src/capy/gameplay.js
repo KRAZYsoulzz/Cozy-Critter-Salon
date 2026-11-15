@@ -302,6 +302,14 @@ function performCometDash(appRef) {
   burst3D(P.x, P.y + 0.6, P.z, '#ff9ebb', 16);
 }
 
+function performJump(appRef) {
+  const { P } = appRef;
+  P.vy = activeSpec(appRef).jumpVel || 14.5;
+  P.grounded = false; P.coyoteT = 0; P.jumpBufT = 0; P._varJump = true;
+  P.stepSmoothY = 0; P.sx = 0.82; P.sy = 1.24;
+  SFX.jump(); appRef.Juice?.hopPuff?.(P.x, P.y, P.z); Input.rumble(0.1, 0.15, 60);
+}
+
 export function interactOrJump(appRef = App) {
   const { G, P, World } = appRef;
   if (appRef.Challenges?.interactNearby?.(appRef)) return;
@@ -324,13 +332,12 @@ export function interactOrJump(appRef = App) {
       return;
     }
   }
-  if (!P.grounded) {
+  if (!P.grounded && (P.coyoteT || 0) <= 0) {
     if (G.activeChar === 'sq_9' && !P._airDashUsed) performCometDash(appRef);
+    else P.jumpBufT = 0.14;
     return;
   }
-  P.vy = activeSpec(appRef).jumpVel || 14.5;
-  P.grounded = false; P.sx = 0.82; P.sy = 1.24;
-  SFX.jump(); appRef.Juice?.hopPuff?.(P.x, P.y, P.z); Input.rumble(0.1, 0.15, 60);
+  performJump(appRef);
 }
 
 function advanceDialog(dt, appRef) {
@@ -390,8 +397,21 @@ function updatePlayerVelocity(dt, appRef) {
     const dashAng = fwdLock ? (-cam.yaw - Math.PI / 2) : P.ang;
     tx = Math.cos(dashAng) * maxSpd; tz = Math.sin(dashAng) * maxSpd;
   }
-  P.vx = lerp(P.vx, tx, clamp(dt * 12, 0, 1));
-  P.vz = lerp(P.vz, tz, clamp(dt * 12, 0, 1));
+  const tMag = Math.hypot(tx, tz);
+  if (P.grounded && !P.inWater && tMag > 0.5) {
+    const dh = appRef.terrainY(P.x + (tx / tMag) * 1.2, P.z + (tz / tMag) * 1.2) - appRef.terrainY(P.x, P.z);
+    const slopeMul = clamp(1 - dh * 0.16, 0.82, P.slideT > 0 ? 1.22 : 1.15);
+    tx *= slopeMul; tz *= slopeMul;
+  }
+  if (P.grounded && !P.inWater && P.slideT <= 0 && P.spd > 10.5 && tMag > 4.0 && (P.skidCd || 0) <= 0) {
+    if ((P.vx * tx + P.vz * tz) < -0.55 * P.spd * tMag) {
+      P.skidCd = 0.35; P.sx = 1.18; P.sy = 0.84;
+      appRef.Juice?.slidePuff?.(P.x, P.y, P.z); Input.rumble(0.08, 0.14, 45);
+    }
+  }
+  const accel = P.grounded ? (tMag > 0.4 ? 16.5 : 19.0) : 7.8;
+  P.vx = lerp(P.vx, tx, clamp(dt * accel, 0, 1));
+  P.vz = lerp(P.vz, tz, clamp(dt * accel, 0, 1));
   P.spd = Math.hypot(P.vx, P.vz);
   if (fwdLock) {
     P.ang = -cam.yaw - Math.PI / 2;
@@ -425,6 +445,7 @@ function updatePlayerPhysics(dt, appRef) {
   const { G, P, World } = appRef;
   if (waterRescueCd > 0) waterRescueCd = Math.max(0, waterRescueCd - dt);
   const prevY = P.y;
+  const wasGrounded = P.grounded;
   updatePlayerVelocity(dt, appRef);
   P.x = clamp(P.x + P.vx * dt, -PLAY_LIMIT_X, PLAY_LIMIT_X);
   P.z = clamp(P.z + P.vz * dt, -PLAY_LIMIT_Z, PLAY_LIMIT_Z);
@@ -439,20 +460,36 @@ function updatePlayerPhysics(dt, appRef) {
   const res = appRef.Collision?.resolvePlayer?.(P, prevY, floorY, 0.68);
   const supY = (res && res.supportY !== null && res.supportY !== undefined) ? res.supportY : floorY;
   P.supportY = supY;
-  if (res?.bounceVy > 0) {
-    P.vy = res.bounceVy; P.grounded = false; P.sx = 0.76; P.sy = 1.30; SFX.boing(1.1);
+  const bounced = (res?.bounceVy || 0) > 0;
+  if (bounced) {
+    P.y = Math.max(P.y, supY);
+    P.vy = res.bounceVy; P.grounded = false; P._varJump = false; P.coyoteT = 0;
+    P.sx = 0.76; P.sy = 1.30; SFX.boing(1.1);
     appRef.Quests?.notifyBoardProgress?.('bounce', 1);
   }
-  const jumpHeld = Boolean(Input.keys.Space || Input.gp[0] || Input.vBtns.A);
+  const jumpHeld = Boolean(Input.keys.Space || Input.keys.Enter || Input.gp[0] || Input.vBtns.A);
+  if (P._varJump && !P.grounded && P.vy > 3.0 && !jumpHeld) {
+    P.vy *= 0.56; P._varJump = false;
+  }
   const gliding = G.activeChar === 'sq_6' && !P.grounded && P.vy < 0 && jumpHeld;
   P.vy -= (gliding ? 11 : 36) * dt;
   if (gliding) { P.vy = Math.max(P.vy, -3.4); if (Math.random() < dt * 10) spawnParticle3D(P.x, P.y + 0.5, P.z, 0, 1.2, 0, '#e0aaff', 0.5); }
   P.y += P.vy * dt;
   const landY = Math.max(floorY, supY);
-  if (P.y <= landY) {
+  if (!bounced && P.y <= landY) {
+    if (wasGrounded && landY - prevY > 0.06 && landY - prevY <= 0.65 && P.vy <= 0.05) {
+      P.stepSmoothY = clamp((P.stepSmoothY || 0) - (landY - prevY), -0.55, 0);
+    }
     if (P.vy < -8) { P.sx = 1.2; P.sy = 0.82; appRef.Juice?.landPuff?.(P.x, landY, P.z); Input.rumble(0.08, 0.14, 55); }
-    P.y = landY; P.vy = 0; P.grounded = true; P._airDashUsed = false;
-  } else P.grounded = false;
+    P.y = landY; P.vy = 0; P.grounded = true; P._airDashUsed = false; P._varJump = false; P.coyoteT = 0.13;
+    if ((P.jumpBufT || 0) > 0) performJump(appRef);
+  } else {
+    P.grounded = false;
+    P.coyoteT = Math.max(0, (P.coyoteT || 0) - dt);
+    P.stepSmoothY = 0;
+  }
+  P.stepSmoothY = lerp(P.stepSmoothY || 0, 0, clamp(dt * 20, 0, 1));
+  if (Math.abs(P.stepSmoothY) < 0.002) P.stepSmoothY = 0;
   updateWaterAndBodySpring(dt, appRef);
   if (P.grounded && !P.inWater && !P.inSpa && rawSurface > WATER_Y + 0.08) {
     P.lastSafePos = { x: P.x, y: P.y, z: P.z };
@@ -491,7 +528,7 @@ function updateSlimesAndPickups(dt, appRef) {
     if (s.w > 0) s.w = Math.max(0, s.w - dt * 3);
     s.mesh.scale.set(1 + Math.sin(s.w * 18) * s.w * 0.25, 1 - Math.sin(s.w * 18) * s.w * 0.25, 1 + Math.sin(s.w * 18) * s.w * 0.25);
     if (dist2(P.x, P.z, s.x, s.z) < s.r + 0.8 && P.y <= appRef.terrainY(s.x, s.z) + 1.8 && P.vy <= 1) {
-      P.vy = 23; P.grounded = false; s.w = 1; P.sx = 0.75; P.sy = 1.32;
+      P.vy = 23; P.grounded = false; P._varJump = false; P.coyoteT = 0; s.w = 1; P.sx = 0.75; P.sy = 1.32;
       SFX.boing(1); Input.rumble(0.35, 0.6, 150);
       appRef.Quests?.notifyBoardProgress?.('bounce', 1);
       if (appRef.Juice?.boingPuff) appRef.Juice.boingPuff(s.x, appRef.terrainY(s.x, s.z) + 0.5, s.z, s.col);
@@ -570,7 +607,10 @@ function updateLagoonQuests(dt, appRef) {
     r.mesh.rotation.z += dt * 1.5;
     if (r.cd > 0) r.cd = Math.max(0, r.cd - dt);
     if (dist2(P.x, P.z, r.x, r.z) < 3.4) {
-      P.vx = 34; P.vz = 14;
+      const spd = 36 * levelBoost(G);
+      const hasV = P.spd > 2.2;
+      const hx = hasV ? P.vx / P.spd : Math.cos(P.ang), hz = hasV ? P.vz / P.spd : Math.sin(P.ang);
+      P.vx = hx * spd; P.vz = hz * spd; P.speedBoostT = 0.65;
       if (!r.cd) { r.cd = 1.4; SFX.slide(); burst3D(r.x, WATER_Y + 1, r.z, '#9bf6ff', 10); appRef.Quests?.notifyBoardProgress?.('rings', 1, 'lagoon'); }
     }
   });
@@ -667,6 +707,9 @@ export function updatePlay(dt, appRef = App) {
   if (P.slideT > 0) P.slideT = Math.max(0, P.slideT - dt);
   if (P.singT > 0) P.singT = Math.max(0, P.singT - dt);
   if (P.iFrames > 0) P.iFrames = Math.max(0, P.iFrames - dt);
+  if (P.jumpBufT > 0) P.jumpBufT = Math.max(0, P.jumpBufT - dt);
+  if (P.skidCd > 0) P.skidCd = Math.max(0, P.skidCd - dt);
+  if (P.speedBoostT > 0) P.speedBoostT = Math.max(0, P.speedBoostT - dt);
 
   updatePlayerPhysics(dt, appRef);
   updateSlimesAndPickups(dt, appRef);

@@ -788,7 +788,7 @@ export function initQuests(scene, app = DefaultApp) {
     if (!G.goldenKey && dk < 5.5) return makeQuestPrompt('Golden Key Altar', KEY_ALTAR_POS.x, 2.4, KEY_ALTAR_POS.z, dk, appRef);
     for (let i = 0; i < BIOME_DEFS.length; i++) {
       const [wx, wz] = BIOME_DEFS[i].waystone, dw = dist2(P.x, P.z, wx, wz);
-      if (dw < 5.5) return makeQuestPrompt(`${BIOME_DEFS[i].name} Waystone`, wx, 2.8, wz, dw, appRef);
+      if (dw < 5.5) return makeQuestPrompt(`Fast-Travel · ${BIOME_DEFS[i].name} Waystone`, wx, 2.8, wz, dw, appRef);
     }
     for (let i = 0; i < 12; i++) {
       if (!G.squishies[i] || G.activeChar === `sq_${i}` || G.storyDone[i]) continue;
@@ -855,7 +855,12 @@ export function initQuests(scene, app = DefaultApp) {
     }
     for (let i = 0; i < BIOME_DEFS.length; i++) {
       const [wx, wz] = BIOME_DEFS[i].waystone;
-      if (dist2(P.x, P.z, wx, wz) < 5.5) { pushToast(appRef, `${BIOME_DEFS[i].name} Waystone`, 'Press [M] anytime to Fast-Travel via World Map!', '#72efdd', 3.0); return true; }
+      if (dist2(P.x, P.z, wx, wz) < 5.5) {
+        G.waystones[i] = true;
+        if (appRef.UI?.openPauseTab) appRef.UI.openPauseTab(0);
+        else appRef.state = 'pause';
+        return true;
+      }
     }
     return false;
   }
@@ -917,7 +922,7 @@ export function initQuests(scene, app = DefaultApp) {
       c.y = appRef.surfaceY(c.x, c.z);
       const d = dist2(P.x, P.z, c.x, c.z);
       if (d < 1.95 && P.y > c.y + 0.35 && P.y < c.y + 2.35 && P.vy <= 2.0) {
-        P.vy = 13.8; P.grounded = false; P.sx = 0.78; P.sy = 1.26;
+        P.vy = 13.8; P.grounded = false; P._varJump = false; P.coyoteT = 0; P.sx = 0.78; P.sy = 1.26;
         cureCritter(c, appRef);
         continue;
       }
