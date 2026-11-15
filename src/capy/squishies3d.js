@@ -755,15 +755,15 @@ function makeContactShadow() {
   cv.width = 64; cv.height = 64;
   const cx = cv.getContext('2d');
   const gr = cx.createRadialGradient(32, 32, 4, 32, 32, 30);
-  gr.addColorStop(0, 'rgba(24,10,42,0.48)');
-  gr.addColorStop(0.65, 'rgba(24,10,42,0.18)');
+  gr.addColorStop(0, 'rgba(24,10,42,0.62)');
+  gr.addColorStop(0.65, 'rgba(24,10,42,0.24)');
   gr.addColorStop(1, 'rgba(24,10,42,0)');
   cx.fillStyle = gr; cx.fillRect(0, 0, 64, 64);
   const m = new THREE.Mesh(
     new THREE.PlaneGeometry(2.0, 2.0).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false })
   );
-  m.renderOrder = 1;
+  m.renderOrder = 2;
   return m;
 }
 
@@ -867,7 +867,7 @@ function updatePlayableFaceAndShadow(rig, spec, P, app, t, showcase, inFloat, vi
   rig.hatAnchor.rotation.z = clamp((P.hatTilt || 0) * 0.6, -0.22, 0.22);
 
   const isGlam = app.state === 'glam';
-  const shY = isGlam ? 180.365 : (Math.max(baseFloor, P.inSpa ? 0.42 : WATER_Y) + 0.025);
+  const shY = isGlam ? 180.365 : (Math.max(baseFloor, P.inSpa ? 0.42 : WATER_Y) + 0.036);
   rig.shadow.position.set(isGlam ? 0 : P.x, shY, isGlam ? 0 : P.z);
   const hAbove = Math.max(0, visualY - shY);
   rig.shadow.scale.setScalar(clamp((1 - hAbove * 0.08) * chonky, 0.4, 1.8));
@@ -906,7 +906,7 @@ export function updatePlayableSquishy3D(t, app) {
   const targetYaw = isGlam ? 0 : (Math.PI / 2 - (P.ang || 0));
   const diff = Math.atan2(Math.sin(targetYaw - rig._yaw), Math.cos(targetYaw - rig._yaw));
   rig._yaw = snap ? targetYaw : rig._yaw + diff * clamp(dt * 12, 0, 1);
-  rig.group.rotation.y = rig._yaw;
+  rig.group.rotation.y = rig._yaw + (showcase ? 0 : (P.slamSpin || 0));
 
   const chonkyOn = P.chonkyT > 0 || G?.chonkyT > 0 || app.Arcade?.buffs?.chonkyT > 0;
   const chonky = chonkyOn ? 1.55 : (app.Player3D?.group?.scale?.x || 1);

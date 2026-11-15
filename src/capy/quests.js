@@ -697,6 +697,12 @@ export function initQuests(scene, app = DefaultApp) {
       }
     },
 
+    onPlayerSlam(px, py, pz, slamR = 5.2, appRef = app) {
+      for (const c of [...critters]) {
+        if (!c.cured && dist2(px, pz, c.x, c.z) < slamR) cureCritter(c, appRef);
+      }
+    },
+
     advanceRescueStage(sqIdx, appRef = app, targetStage = null) {
       const { G } = appRef;
       if (G.squishies[sqIdx]) return;

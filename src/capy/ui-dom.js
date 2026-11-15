@@ -438,17 +438,46 @@ function advanceDialogClick(app) {
   if (cb) cb();
 }
 
+function toastToneFromItem(item) {
+  if (item.tone) return item.tone;
+  const col = String(item.col || '').toLowerCase();
+  if (col.includes('72ef') || col.includes('80ff') || col.includes('95f2') || col.includes('9bf6')) return 'mint';
+  if (col.includes('ff5c') || col.includes('ff9e') || col.includes('ff4d')) return 'berry';
+  return 'gold';
+}
+
+function toastDedupeKey(title, sub) {
+  const up = `${title} ${sub}`.toUpperCase();
+  if (title.includes('Waystone')) return 'waystone';
+  if (up.includes('LEVEL UP')) return 'levelup';
+  if (up.includes('GOLDEN KEY')) return 'goldenkey';
+  if (up.includes('CAVE CLEARED') || up.includes('WAVE ')) return 'cavewave';
+  if (title.includes('Prism Cracked')) return 'prismcrack';
+  if (title.includes('Glimmer Chest')) return 'glimmerchest';
+  if (title.includes('Tummy') || title.includes('Yuzu Snack') || title.includes('Spa Berry')) return 'need_food';
+  if (title.includes('Hydration') || title.includes('Yuzu Fizz') || title.includes('Spring Water')) return 'need_drink';
+  return title.toLowerCase();
+}
+
 function pushToast(ui, item) {
   if (!item) return;
-  ui.toasts.push({
-    id: ++ui.toastSeq,
-    title: stripEmoji(item.title || item.text || 'Sparkle Update'),
-    sub: stripEmoji(item.sub || item.subtitle || ''),
-    icon: item.icon || 'sparkles',
-    tone: item.tone || 'gold',
-    ttl: Number(item.duration) || 3.6
-  });
-  if (ui.toasts.length > 3) ui.toasts.shift();
+  const title = stripEmoji(item.title || item.text || 'Sparkle Update');
+  const sub = stripEmoji(item.sub || item.subtitle || '');
+  const tone = toastToneFromItem(item);
+  const ttl = clamp(Number(item.duration ?? item.ttl) || 2.7, 1.5, 3.6);
+  const dKey = toastDedupeKey(title, sub);
+  const existing = ui.toasts.find(t => t.dKey === dKey);
+  if (existing) {
+    existing.id = ++ui.toastSeq;
+    existing.title = title;
+    existing.sub = sub;
+    existing.icon = item.icon || existing.icon || 'sparkles';
+    existing.tone = tone;
+    existing.ttl = ttl;
+    return;
+  }
+  ui.toasts.push({ id: ++ui.toastSeq, dKey, title, sub, icon: item.icon || 'sparkles', tone, ttl });
+  while (ui.toasts.length > 2) ui.toasts.shift();
 }
 
 function syncTitle(ui, app) {
@@ -709,7 +738,7 @@ function syncHudControlsAndMg(ui, app) {
       `<span class="ctrl-chip${on ? '' : ' is-dim'}">${gp ? iconSvg(keySvg, { size: 16 }) : `<span class="keycap">${kLabel}</span>`}<span>${txt}</span></span>`;
     ui.els.controls.innerHTML = [
       chip('gamepadA', 'Space', 'Jump / Talk', true),
-      chip('gamepadB', 'Shift', 'Slide / Dodge', app.hasSwim()),
+      chip('gamepadB', 'Shift', 'Slide / Slam', app.hasSwim()),
       chip('gamepadX', 'E', 'Sing / Cure', app.hasSing()),
       canCloset ? chip('gamepadY', 'Q', 'Closet', true) : '',
       `<span class="ctrl-chip"><span class="keycap">V</span><span>${app.cam.forwardLock ? 'Fwd Cam: ON' : 'Fwd Cam'}</span></span>`,

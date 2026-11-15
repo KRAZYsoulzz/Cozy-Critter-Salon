@@ -241,10 +241,22 @@ export function triggerSing(appRef = App) {
   SFX.sing();
   Input.rumble(0.25, 0.35, 200);
   if (World.singRingMesh) {
-    World.singRingMesh.position.set(P.x, P.y + 0.5, P.z);
-    World.singRingMesh.scale.setScalar(singR / 16);
-    World.singRingMesh.material.opacity = 0.9;
+    World.singRingMesh.position.set(P.x, P.y + 0.45, P.z);
+    World.singRingMesh.scale.setScalar(1.6);
+    World.singRingMesh.material.opacity = 0.92;
   }
+  if (World.singEchoMesh) {
+    World.singEchoMesh.position.set(P.x, P.y + 0.55, P.z);
+    World.singEchoMesh.scale.setScalar(0.95);
+    World.singEchoMesh.material.opacity = 0.88;
+  }
+  if (appRef.Juice?.emitTrail) {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU;
+      appRef.Juice.emitTrail('notes', P.x + Math.cos(a) * 0.9, P.y + 0.4, P.z + Math.sin(a) * 0.9, Math.cos(a) * -6, Math.sin(a) * -6, 0.16, false);
+    }
+  }
+  appRef.engine?.pulseBloom?.(0.14, 0.28);
   singOnBarriersAndClams(appRef, singR);
   singOnChimesAndBuds(appRef, singR);
   appRef.Quests?.onPlayerSing?.(P.x, P.y, P.z, singR, appRef);
@@ -445,6 +457,45 @@ function applyPreSwimWaterRescue(appRef, rawSurface) {
   return true;
 }
 
+function performBellySlam(appRef) {
+  const { P } = appRef;
+  if (P.slamming) return false;
+  P.slamming = true;
+  P.slamHangT = 0.11;
+  P.slamSpin = TAU;
+  P.slideT = 0;
+  P._varJump = false;
+  P.vx *= 0.35;
+  P.vz *= 0.35;
+  P.vy = 2.0;
+  P.sx = 1.16;
+  P.sy = 0.84;
+  P.iFrames = Math.max(P.iFrames || 0, 0.55);
+  SFX.tone(540, 0.09, 'triangle', 0.22, 320);
+  burst3D(P.x, P.y + 0.5, P.z, '#ffd166', 8);
+  return true;
+}
+
+function finishBellySlamImpact(appRef, landY) {
+  const { P, World } = appRef;
+  P.slamming = false;
+  P.slamHangT = 0;
+  P.slamSpin = 0;
+  P.sx = 1.42;
+  P.sy = 0.60;
+  Input.rumble(0.32, 0.55, 140);
+  SFX.boing(0.72);
+  if (World.slamRingMesh) {
+    World.slamRingMesh.position.set(P.x, Math.max(landY, WATER_Y) + 0.08, P.z);
+    World.slamRingMesh.scale.setScalar(0.7);
+    World.slamRingMesh.material.opacity = 0.95;
+  }
+  if (appRef.Juice?.boingPuff) appRef.Juice.boingPuff(P.x, landY + 0.2, P.z, '#ffd166');
+  else burst3D(P.x, landY + 0.3, P.z, '#ffd166', 14);
+  appRef.engine?.pulseBloom?.(0.16, 0.30);
+  appRef.Quests?.onPlayerSlam?.(P.x, landY, P.z, 5.2, appRef);
+}
+
 function updatePlayerPhysics(dt, appRef) {
   const { G, P, World } = appRef;
   if (waterRescueCd > 0) waterRescueCd = Math.max(0, waterRescueCd - dt);
@@ -466,25 +517,39 @@ function updatePlayerPhysics(dt, appRef) {
   P.supportY = supY;
   const bounced = (res?.bounceVy || 0) > 0;
   if (bounced) {
+    const superBounce = Boolean(P.slamming);
     P.y = Math.max(P.y, supY);
-    P.vy = res.bounceVy; P.grounded = false; P._varJump = false; P.coyoteT = 0;
-    P.sx = 0.76; P.sy = 1.30; SFX.boing(1.1);
+    P.vy = res.bounceVy * (superBounce ? 1.30 : 1.0);
+    P.grounded = false; P._varJump = false; P.coyoteT = 0;
+    P.slamming = false; P.slamHangT = 0; P.slamSpin = 0;
+    P.sx = 0.72; P.sy = superBounce ? 1.42 : 1.30; SFX.boing(superBounce ? 1.32 : 1.1);
+    if (superBounce) appRef.engine?.pulseBloom?.(0.16, 0.30);
     appRef.Quests?.notifyBoardProgress?.('bounce', 1);
   }
   const jumpHeld = Boolean(Input.keys.Space || Input.keys.Enter || Input.gp[0] || Input.vBtns.A);
   if (P._varJump && !P.grounded && P.vy > 3.0 && !jumpHeld) {
     P.vy *= 0.56; P._varJump = false;
   }
-  const gliding = G.activeChar === 'sq_6' && !P.grounded && P.vy < 0 && jumpHeld;
-  P.vy -= (gliding ? 11 : 36) * dt;
-  if (gliding) { P.vy = Math.max(P.vy, -3.4); if (Math.random() < dt * 10) spawnParticle3D(P.x, P.y + 0.5, P.z, 0, 1.2, 0, '#e0aaff', 0.5); }
+  if (P.slamming) {
+    P.slamSpin = Math.max(0, (P.slamSpin || 0) - dt * 28);
+    if (P.slamHangT > 0) { P.slamHangT -= dt; P.vy = 1.6; }
+    else {
+      P.vy = -34;
+      if (Math.random() < dt * 28) spawnParticle3D(P.x, P.y + 0.5, P.z, 0, 2, 0, '#ffd166', 0.45);
+    }
+  } else {
+    const gliding = G.activeChar === 'sq_6' && !P.grounded && P.vy < 0 && jumpHeld;
+    P.vy -= (gliding ? 11 : 36) * dt;
+    if (gliding) { P.vy = Math.max(P.vy, -3.4); if (Math.random() < dt * 10) spawnParticle3D(P.x, P.y + 0.5, P.z, 0, 1.2, 0, '#e0aaff', 0.5); }
+  }
   P.y += P.vy * dt;
   const landY = Math.max(floorY, supY);
   if (!bounced && P.y <= landY) {
     if (wasGrounded && landY - prevY > 0.06 && landY - prevY <= 0.65 && P.vy <= 0.05) {
       P.stepSmoothY = clamp((P.stepSmoothY || 0) - (landY - prevY), -0.55, 0);
     }
-    if (P.vy < -8) { P.sx = 1.2; P.sy = 0.82; appRef.Juice?.landPuff?.(P.x, landY, P.z); Input.rumble(0.08, 0.14, 55); }
+    if (P.slamming) finishBellySlamImpact(appRef, landY);
+    else if (P.vy < -8) { P.sx = 1.2; P.sy = 0.82; appRef.Juice?.landPuff?.(P.x, landY, P.z); Input.rumble(0.08, 0.14, 55); }
     P.y = landY; P.vy = 0; P.grounded = true; P._airDashUsed = false; P._varJump = false; P.coyoteT = 0.13;
     if ((P.jumpBufT || 0) > 0) performJump(appRef);
   } else {
@@ -532,8 +597,13 @@ function updateSlimesAndPickups(dt, appRef) {
     if (s.w > 0) s.w = Math.max(0, s.w - dt * 3);
     s.mesh.scale.set(1 + Math.sin(s.w * 18) * s.w * 0.25, 1 - Math.sin(s.w * 18) * s.w * 0.25, 1 + Math.sin(s.w * 18) * s.w * 0.25);
     if (dist2(P.x, P.z, s.x, s.z) < s.r + 0.8 && P.y <= appRef.terrainY(s.x, s.z) + 1.8 && P.vy <= 1) {
-      P.vy = 23; P.grounded = false; P._varJump = false; P.coyoteT = 0; s.w = 1; P.sx = 0.75; P.sy = 1.32;
-      SFX.boing(1); Input.rumble(0.35, 0.6, 150);
+      const superB = Boolean(P.slamming);
+      P.vy = superB ? 29.5 : 23;
+      P.grounded = false; P._varJump = false; P.coyoteT = 0;
+      P.slamming = false; P.slamHangT = 0; P.slamSpin = 0;
+      s.w = 1; P.sx = 0.72; P.sy = superB ? 1.44 : 1.32;
+      SFX.boing(superB ? 1.28 : 1); Input.rumble(0.35, 0.6, 150);
+      if (superB) appRef.engine?.pulseBloom?.(0.16, 0.30);
       appRef.Quests?.notifyBoardProgress?.('bounce', 1);
       if (appRef.Juice?.boingPuff) appRef.Juice.boingPuff(s.x, appRef.terrainY(s.x, s.z) + 0.5, s.z, s.col);
       else burst3D(s.x, appRef.terrainY(s.x, s.z) + 0.8, s.z, s.col, 14);
@@ -665,10 +735,30 @@ function updateBossEncounter(dt, appRef) {
 }
 
 function updateSingRingAndParticles(dt, appRef) {
-  const { World } = appRef;
+  const { P, World } = appRef;
   if (World.singRingMesh && World.singRingMesh.material.opacity > 0) {
-    World.singRingMesh.scale.addScalar(26 * dt);
-    World.singRingMesh.material.opacity = Math.max(0, World.singRingMesh.material.opacity - dt * 1.6);
+    World.singRingMesh.scale.addScalar(24 * dt);
+    World.singRingMesh.material.opacity = Math.max(0, World.singRingMesh.material.opacity - dt * 1.45);
+  }
+  if (World.singEchoMesh && World.singEchoMesh.material.opacity > 0) {
+    World.singEchoMesh.scale.addScalar(18 * dt);
+    World.singEchoMesh.material.opacity = Math.max(0, World.singEchoMesh.material.opacity - dt * 1.6);
+  }
+  if (World.slamRingMesh && World.slamRingMesh.material.opacity > 0) {
+    World.slamRingMesh.scale.addScalar(22 * dt);
+    World.slamRingMesh.material.opacity = Math.max(0, World.slamRingMesh.material.opacity - dt * 2.4);
+  }
+  if (World.airTargetMesh) {
+    const targetFloor = Math.max(P.supportY ?? appRef.surfaceY(P.x, P.z), P.inSpa ? 0.42 : (appRef.hasSwim() ? WATER_Y : -99));
+    const airH = P.y - targetFloor;
+    const showReticle = appRef.state === 'play' && !P.grounded && airH > 0.22;
+    World.airTargetMesh.visible = showReticle;
+    if (showReticle) {
+      World.airTargetMesh.position.set(P.x, targetFloor + 0.045, P.z);
+      World.airTargetMat?.color?.set(P.slamming ? '#ffd166' : '#72efdd');
+      const sc = clamp(1.15 - airH * 0.06, 0.55, 1.15) * (1 + Math.sin(appRef.gTime * 10) * 0.05);
+      World.airTargetMesh.scale.setScalar(sc);
+    }
   }
   for (let i = World.particles.length - 1; i >= 0; i--) {
     const pt = World.particles[i];
@@ -682,6 +772,10 @@ function updateSingRingAndParticles(dt, appRef) {
 function handleDodgeSlideOrDash(appRef) {
   const { G, P } = appRef;
   if (!P.grounded && G.activeChar === 'sq_9' && !P._airDashUsed) { performCometDash(appRef); return; }
+  if (!P.grounded && (P.coyoteT || 0) <= 0 && !P.slamming) {
+    const floorEst = Math.max(appRef.surfaceY(P.x, P.z), appRef.hasSwim() ? WATER_Y - 0.1 : -99);
+    if (P.y - floorEst > 0.65) { performBellySlam(appRef); return; }
+  }
   if (P.slideT > 0) return;
   P.slideT = appRef.hasSwim() ? 0.36 : 0.28;
   P.iFrames = Math.max(P.iFrames || 0, 0.45);
@@ -709,6 +803,10 @@ export function updatePlay(dt, appRef = App) {
   if (Input.Y()) { Input.end(); SFX.glam(); appRef.state = 'glam'; return; }
   if (Input.CamToggle()) { SFX.ui(true); toggleCameraLock(appRef); }
   if (Input.A()) interactOrJump(appRef);
+  if (Input.Slam() && !P.grounded && (P.coyoteT || 0) <= 0 && !P.slamming) {
+    const floorEst = Math.max(appRef.surfaceY(P.x, P.z), appRef.hasSwim() ? WATER_Y - 0.1 : -99);
+    if (P.y - floorEst > 0.65) performBellySlam(appRef);
+  }
   if (Input.B()) handleDodgeSlideOrDash(appRef);
   if (Input.X() && !appRef.Arcade?.isNearXInteract?.(appRef)) triggerSing(appRef);
   if (P.slideT > 0) P.slideT = Math.max(0, P.slideT - dt);

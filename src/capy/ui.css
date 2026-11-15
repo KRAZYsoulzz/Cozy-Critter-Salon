@@ -545,19 +545,21 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .toast-card {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  padding: 8px 15px;
-  border-radius: 18px;
+  gap: 8px;
+  max-width: min(460px, 56vw);
+  padding: 6px 13px;
+  border-radius: 14px;
+  font-size: 13px;
   background: #FFFDF8;
   border: 2.5px solid var(--ink);
-  box-shadow: 0 5px 0 var(--gold-lip);
-  animation: toastPop 0.28s var(--spring);
+  box-shadow: 0 4px 0 var(--gold-lip);
+  animation: toastPop 0.24s var(--spring);
 }
 
 .toast-card.tone-berry { box-shadow: 0 5px 0 var(--berry-lip); }

@@ -224,43 +224,115 @@ export const GLAM_STUDIO_POS = { x: 0, y: 180.34, z: 0 };
 let npcSquishyShadowInst = null;
 let glamStudioGroup = null;
 let glamStudioTrim = null;
+let glamFloaters = [];
+
+function makeGlamDomeMaterial() {
+  return new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader: `
+      varying vec3 vP;
+      void main() {
+        float h = clamp(vP.y * 0.5 + 0.5, 0.0, 1.0);
+        vec3 bot = vec3(1.00, 0.93, 0.89);
+        vec3 mid = vec3(1.00, 0.80, 0.90);
+        vec3 top = vec3(0.76, 0.64, 0.88);
+        vec3 col = h < 0.52 ? mix(bot, mid, smoothstep(0.25, 0.52, h)) : mix(mid, top, smoothstep(0.52, 0.92, h));
+        vec2 cell = floor(vec2(atan(vP.z, vP.x) * 8.0, vP.y * 12.0));
+        vec2 f = fract(vec2(atan(vP.z, vP.x) * 8.0, vP.y * 12.0)) - 0.5;
+        float r = fract(sin(dot(cell, vec2(41.3, 289.1))) * 43758.5);
+        if (r > 0.84 && vP.y > 0.0) {
+          col += vec3(0.20, 0.16, 0.24) * smoothstep(0.22, 0.02, length(f));
+        }
+        float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        if (lum > 0.83) col *= 0.83 / lum;
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `
+  });
+}
+
+function addGlamVanityArch(g) {
+  const creamMat = new THREE.MeshStandardMaterial({ color: '#fff8ec', roughness: 0.36, fog: false });
+  const goldMat = new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: '#ffb703', emissiveIntensity: 0.22, roughness: 0.24, metalness: 0.38, fog: false });
+  const velvetMat = new THREE.MeshStandardMaterial({ color: '#ff8fab', roughness: 0.65, fog: false });
+  const bulbMat = new THREE.MeshBasicMaterial({ color: '#fff3b0', toneMapped: false, fog: false });
+  for (const s of [-1, 1]) {
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 2.75, 14), creamMat);
+    col.position.set(s * 2.35, 1.38, -2.85);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.25, 0.22, 12), goldMat);
+    cap.position.set(s * 2.35, 2.76, -2.85);
+    const drapeTop = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.16, 1.32, 10), velvetMat);
+    drapeTop.position.set(s * 2.68, 2.02, -2.92);
+    drapeTop.rotation.z = s * 0.14;
+    const drapeBot = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.36, 1.42, 10), velvetMat);
+    drapeBot.position.set(s * 2.72, 0.72, -2.92);
+    drapeBot.rotation.z = -s * 0.10;
+    const tie = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.045, 8, 16), goldMat);
+    tie.rotation.x = Math.PI / 2;
+    tie.position.set(s * 2.64, 1.42, -2.92);
+    g.add(col, cap, drapeTop, drapeBot, tie);
+  }
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.16, 10, 32, Math.PI), goldMat);
+  arch.position.set(0, 2.72, -2.85);
+  g.add(arch);
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 8) * Math.PI;
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.10, 10, 8), bulbMat);
+    bulb.position.set(Math.cos(a) * 2.35, 2.72 + Math.sin(a) * 2.35, -2.68);
+    g.add(bulb);
+  }
+  const starCols = ['#ffd166', '#9bf6ff', '#ff85a1'];
+  glamFloaters = [];
+  for (let i = 0; i < 6; i++) {
+    const m = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.18 + (i % 2) * 0.06, 0),
+      new THREE.MeshBasicMaterial({ color: starCols[i % 3], toneMapped: false, fog: false })
+    );
+    const side = i < 3 ? -1 : 1;
+    const base = { x: side * (1.85 + (i % 3) * 0.55), y: 1.15 + (i % 3) * 0.88, z: -2.05 - (i % 2) * 0.55 };
+    m.position.set(base.x, base.y, base.z);
+    g.add(m);
+    glamFloaters.push({ mesh: m, baseY: base.y, phase: i * 1.15 });
+  }
+}
 
 function createGlamStudioStage(scene, App) {
   const g = new THREE.Group();
   g.position.set(GLAM_STUDIO_POS.x, 180.0, GLAM_STUDIO_POS.z);
   g.visible = false;
 
-  // Soft pastel boutique cyclorama dome (unlit, fog-free so studio is always crisp & bright)
-  const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(22, 24, 16),
-    new THREE.MeshBasicMaterial({ color: '#ffe8f4', side: THREE.BackSide, fog: false })
-  );
-  // Scalloped cream turntable dais (top surface at y = 180.34)
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(22, 24, 16), makeGlamDomeMaterial());
   const dais = new THREE.Mesh(
-    new THREE.CylinderGeometry(2.15, 2.45, 0.34, 36),
+    new THREE.CylinderGeometry(2.15, 2.48, 0.34, 36),
     new THREE.MeshStandardMaterial({ color: '#fff8ec', roughness: 0.42, metalness: 0.05, fog: false })
   );
   dais.position.y = 0.17;
-  // Golden boutique trim ring
   const trim = new THREE.Mesh(
-    new THREE.TorusGeometry(2.18, 0.06, 10, 40),
-    new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: '#ffb703', emissiveIntensity: 0.25, roughness: 0.25, metalness: 0.35, fog: false })
+    new THREE.TorusGeometry(2.18, 0.065, 10, 40),
+    new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: '#ffb703', emissiveIntensity: 0.28, roughness: 0.25, metalness: 0.35, fog: false })
   );
   trim.rotation.x = Math.PI / 2;
   trim.position.y = 0.34;
-  // Soft inner blush carpet disc
   const carpet = new THREE.Mesh(
     new THREE.CircleGeometry(1.85, 36),
-    new THREE.MeshStandardMaterial({ color: '#ffd6e7', roughness: 0.72, fog: false })
+    new THREE.MeshStandardMaterial({ color: '#ffbfd7', roughness: 0.72, fog: false })
   );
   carpet.rotation.x = -Math.PI / 2;
   carpet.position.y = 0.345;
+  const outerRing = new THREE.Mesh(
+    new THREE.RingGeometry(2.45, 2.75, 40),
+    new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: '#ffb703', emissiveIntensity: 0.22, roughness: 0.3, fog: false, side: THREE.DoubleSide })
+  );
+  outerRing.rotation.x = -Math.PI / 2;
+  outerRing.position.y = 0.02;
 
-  g.add(dome, dais, trim, carpet);
+  g.add(dome, dais, trim, carpet, outerRing);
+  addGlamVanityArch(g);
   scene.add(g);
-  if (Array.isArray(App.World?.reflectionSkipMeshes)) {
-    App.World.reflectionSkipMeshes.push(dome, dais, trim, carpet);
-  }
+  if (Array.isArray(App.World?.reflectionSkipMeshes)) App.World.reflectionSkipMeshes.push(g);
   glamStudioGroup = g;
   glamStudioTrim = trim;
 }
@@ -333,7 +405,13 @@ export function updateCharacters(t, App) {
   const isGlam = App.state === 'glam';
   if (glamStudioGroup) {
     glamStudioGroup.visible = isGlam;
-    if (isGlam && glamStudioTrim) glamStudioTrim.rotation.z = t * 0.25;
+    if (isGlam) {
+      if (glamStudioTrim) glamStudioTrim.rotation.z = t * 0.25;
+      for (const fl of glamFloaters) {
+        fl.mesh.position.y = fl.baseY + Math.sin(t * 2.2 + fl.phase) * 0.14;
+        fl.mesh.rotation.y = t * 1.4 + fl.phase;
+      }
+    }
   }
   const isCapy = !App.G?.activeChar || App.G.activeChar === 'capy';
   if (App.Player3D) {

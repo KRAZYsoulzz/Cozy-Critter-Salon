@@ -176,7 +176,8 @@ export const Input = {
   Select()    { return this.gj(8) || this.kj('KeyV') || this.vj('Select'); },
   Start()     { return this.gj(9) || this.kj('Escape') || this.vj('Start'); },
   MapKey()    { return this.gj(8) || this.kj('KeyM') || this.kj('Tab') || this.vj('Map'); },
-  CamToggle() { return this.kj('KeyV') || this.gj(11) || this.vj('CamLock'); }
+  CamToggle() { return this.kj('KeyV') || this.gj(11) || this.vj('CamLock'); },
+  Slam()      { return this.kj('ControlLeft') || this.kj('ControlRight') || this.vj('Slam'); }
 };
 
 addEventListener('gamepadconnected', () => {

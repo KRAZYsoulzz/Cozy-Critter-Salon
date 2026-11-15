@@ -701,6 +701,10 @@ let dynamicGroup = null;
 let beaconGroup = null;
 let beaconRing = null;
 let singRingMesh = null;
+let singEchoMesh = null;
+let slamRingMesh = null;
+let airTargetMesh = null;
+let airTargetMat = null;
 
 let pbrTex = null;
 let pearlGeoShared = null;
@@ -1466,20 +1470,52 @@ export function setupStaticWorld(scene, appRef, heightTex) {
   scene.add(beaconGroup);
 
   singRingMesh = new THREE.Mesh(
-    new THREE.RingGeometry(0.8, 1.0, 48),
-    new THREE.MeshStandardMaterial({ color: '#ff85d0', emissive: '#ff4da6', emissiveIntensity: 2.0, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
+    new THREE.RingGeometry(0.82, 1.0, 48),
+    new THREE.MeshBasicMaterial({ color: '#ff70a6', transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, toneMapped: false })
   );
   singRingMesh.rotation.x = -Math.PI / 2;
+  singRingMesh.renderOrder = 4;
   scene.add(singRingMesh);
+
+  singEchoMesh = new THREE.Mesh(
+    new THREE.RingGeometry(0.52, 0.64, 48),
+    new THREE.MeshBasicMaterial({ color: '#72efdd', transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, toneMapped: false })
+  );
+  singEchoMesh.rotation.x = -Math.PI / 2;
+  singEchoMesh.renderOrder = 4;
+  scene.add(singEchoMesh);
+
+  slamRingMesh = new THREE.Mesh(
+    new THREE.RingGeometry(0.76, 1.0, 40),
+    new THREE.MeshBasicMaterial({ color: '#ffd166', transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, toneMapped: false })
+  );
+  slamRingMesh.rotation.x = -Math.PI / 2;
+  slamRingMesh.renderOrder = 4;
+  scene.add(slamRingMesh);
+
+  airTargetMat = new THREE.MeshBasicMaterial({ color: '#72efdd', transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false, toneMapped: false });
+  airTargetMesh = new THREE.Group();
+  const airOuter = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.80, 32), airTargetMat);
+  airOuter.rotation.x = -Math.PI / 2;
+  const airInner = new THREE.Mesh(new THREE.CircleGeometry(0.22, 20), airTargetMat);
+  airInner.rotation.x = -Math.PI / 2;
+  airOuter.renderOrder = airInner.renderOrder = 3;
+  airTargetMesh.add(airOuter, airInner);
+  airTargetMesh.visible = false;
+  scene.add(airTargetMesh);
 
   dynamicGroup = new THREE.Group();
   scene.add(dynamicGroup);
 
-  staticReflectionSkips.push(beaconBeam, beaconRing, singRingMesh);
+  staticReflectionSkips.push(beaconBeam, beaconRing, singRingMesh, singEchoMesh, slamRingMesh, airTargetMesh);
 
   appRef.World.beaconGroup = beaconGroup;
   appRef.World.beaconRing = beaconRing;
   appRef.World.singRingMesh = singRingMesh;
+  appRef.World.singEchoMesh = singEchoMesh;
+  appRef.World.slamRingMesh = slamRingMesh;
+  appRef.World.airTargetMesh = airTargetMesh;
+  appRef.World.airTargetMat = airTargetMat;
   appRef.World.dynamicGroup = dynamicGroup;
   appRef.World.cameraObstacles = worldObstacles;
   appRef.initWorld = initWorld;

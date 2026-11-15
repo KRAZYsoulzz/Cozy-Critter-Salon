@@ -240,6 +240,7 @@ export const App = {
     sx: 1, sy: 1,
     hatBob: 0, hatV: 0, hatTilt: 0,
     slideT: 0, singT: 0, idleT: 0,
+    slamming: false, slamHangT: 0, slamSpin: 0, spaBuffT: 0,
     inWater: false, inSpa: false, zen: false, grounded: true,
     supportY: null, lastSafePos: null, iFrames: 0,
     eq: DEFAULT_EQ()
@@ -250,7 +251,8 @@ export const App = {
     rings: [], hoops: [], chimes: [], buds: [], yuzus: [], pearls: [],
     statues: [], squishes3D: [], particles: [],
     grassMesh: null, grassMaxCount: 0, dynamicGroup: null,
-    beaconGroup: null, beaconRing: null, singRingMesh: null
+    beaconGroup: null, beaconRing: null, singRingMesh: null,
+    singEchoMesh: null, slamRingMesh: null, airTargetMesh: null, airTargetMat: null
   },
   quality: { mode: 'auto', tier: 'High', overBudgetSec: 0 },
   debug: {
@@ -370,6 +372,10 @@ export const App = {
     P.slideT = 0;
     P.singT = 0;
     P.idleT = 0;
+    P.slamming = false;
+    P.slamHangT = 0;
+    P.slamSpin = 0;
+    P.spaBuffT = 0;
     P.supportY = null;
     P.lastSafePos = null;
     P.iFrames = 0;

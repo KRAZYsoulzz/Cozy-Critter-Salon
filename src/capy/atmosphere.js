@@ -335,11 +335,11 @@ export function createAtmosphere(scene, engine, App, heightTex) {
         vec3 dir = normalize(vPos);
         float up = clamp(dir.y, 0.0, 1.0);
         // Frame rich zenith blue within visible third-person sky
-        float skyT = smoothstep(0.01, 0.36, up);
-        vec3 midSky = mix(uHorizon, uZenith, 0.52);
-        vec3 sky = mix(uHorizon, mix(midSky, uZenith, pow(skyT, 0.78)), pow(skyT, 0.68));
-        float horBand = exp(-max(dir.y, 0.0) * 18.0);
-        sky = mix(sky, uFogColor, horBand * 0.75);
+        float skyT = smoothstep(0.005, 0.24, up);
+        vec3 midSky = mix(uHorizon, uZenith, 0.68);
+        vec3 sky = mix(uHorizon, mix(midSky, uZenith, pow(skyT, 0.72)), pow(skyT, 0.64));
+        float horBand = exp(-max(dir.y, 0.0) * 26.0);
+        sky = mix(sky, uFogColor, horBand * 0.44);
         if (dir.y < 0.0) {
           sky = mix(uFogColor, uFogColor * 0.82, clamp(-dir.y * 4.0, 0.0, 1.0));
         }
@@ -349,9 +349,11 @@ export function createAtmosphere(scene, engine, App, heightTex) {
         float mieInner = pow(sunAmt, 42.0) * 0.30 * (1.0 - uCavern * 0.7);
         sky += uGlow * (mieWide + mieInner);
 
-        // Keep base sky < 0.84 linear luminance so selective bloom leaves sky crisp
+        // Keep base sky crisp & saturated while capping excess luminance below selective bloom
         float baseLum = dot(sky, vec3(0.2126, 0.7152, 0.0722));
-        if (baseLum > 0.82) sky *= 0.82 / baseLum;
+        float maxC = max(sky.r, max(sky.g, sky.b));
+        if (baseLum > 0.83) sky *= 0.83 / baseLum;
+        else if (maxC > 0.96) sky *= 0.96 / maxC;
 
         // Painterly cumulus cloud deck & distant layered mountain ridges (daytime)
         float dayMask = 1.0 - smoothstep(0.15, 0.75, uCavern);
@@ -363,7 +365,8 @@ export function createAtmosphere(scene, engine, App, heightTex) {
           float cloudFade = smoothstep(0.02, 0.16, dir.y) * (1.0 - smoothstep(0.62, 0.96, dir.y));
           float cloudAlpha = cloudShape * cloudFade * dayMask * 0.92;
           float cloudLitBand = smoothstep(0.32, 0.78, n2 + sunAmt * 0.22);
-          vec3 clCol = mix(mix(uZenith, uFogColor, 0.68), vec3(0.98, 0.99, 1.0), cloudLitBand);
+          vec3 clShade = mix(uZenith * 0.88, uFogColor, 0.42);
+          vec3 clCol = mix(clShade, vec3(1.0, 0.99, 0.96), cloudLitBand);
           sky = mix(sky, clCol, cloudAlpha);
 
           // Two-tier atmospheric mountain silhouettes framing the horizon
@@ -497,7 +500,7 @@ export function createAtmosphere(scene, engine, App, heightTex) {
     const gx = (cloudRng() * 2 - 1) * 190;
     const gz = (cloudRng() * 2 - 1) * 180;
     const distHor = Math.hypot(gx, gz);
-    const gy = (distHor > 85 ? 20 : 34) + cloudRng() * 14;
+    const gy = (distHor > 75 ? 15 : 26) + cloudRng() * 11;
     const spd = 0.9 + cloudRng() * 1.4;
     for (let p = 0; p < puffsPerGroup; p++) {
       const idx = g * puffsPerGroup + p;

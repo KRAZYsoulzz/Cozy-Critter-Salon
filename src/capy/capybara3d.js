@@ -596,15 +596,15 @@ function makeContactShadow() {
   cv.width = 64; cv.height = 64;
   const cx = cv.getContext('2d');
   const g = cx.createRadialGradient(32, 32, 4, 32, 32, 30);
-  g.addColorStop(0, 'rgba(24,10,42,0.52)');
-  g.addColorStop(0.65, 'rgba(24,10,42,0.20)');
+  g.addColorStop(0, 'rgba(24,10,42,0.64)');
+  g.addColorStop(0.65, 'rgba(24,10,42,0.26)');
   g.addColorStop(1, 'rgba(24,10,42,0)');
   cx.fillStyle = g; cx.fillRect(0, 0, 64, 64);
   const shadow = new THREE.Mesh(
     new THREE.PlaneGeometry(2.5, 2.5).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false })
   );
-  shadow.renderOrder = 1;
+  shadow.renderOrder = 2;
   return shadow;
 }
 
@@ -793,7 +793,7 @@ function updateTurningAndGlance(rig, P, camera, dt, snapPose, showcase, reactSqu
     st.yaw += yawDiff * clamp(dt * 12, 0, 1);
     st.yawVel = lerp(st.yawVel, Math.atan2(Math.sin(st.yaw - prevYaw), Math.cos(st.yaw - prevYaw)) / dt, clamp(dt * 10, 0, 1));
   }
-  rig.group.rotation.y = st.yaw;
+  rig.group.rotation.y = st.yaw + (showcase ? 0 : (P.slamSpin || 0));
   rig.bodyPivot.rotation.z = showcase ? 0 : clamp(-st.yawVel * 0.06, -0.16, 0.16);
   const rx = 1 + reactSquash, ry = 1 - reactSquash * 0.85;
   rig.squashGroup.scale.set((P.sx || 1) * rx, (P.sy || 1) * ry, (P.sx || 1) * rx);
@@ -850,7 +850,7 @@ function updateEyesHatAndShadow(rig, App, visualY, t, singing, showcase, reactHo
   st.axolotlGills[1].rotation.y = -gw;
 
   const floorY = st.isGlam ? 180.34 : (P.supportY ?? App.surfaceY(P.x, P.z));
-  const shY = st.isGlam ? 180.365 : (Math.max(floorY, P.inSpa ? 0.42 : WATER_Y) + 0.025);
+  const shY = st.isGlam ? 180.365 : (Math.max(floorY, P.inSpa ? 0.42 : WATER_Y) + 0.036);
   rig.shadow.position.set(st.isGlam ? 0 : P.x, shY, st.isGlam ? 0 : P.z);
   const heightAbove = Math.max(0, visualY - shY);
   rig.shadow.scale.setScalar(clamp(1 - heightAbove * 0.08, 0.4, 1));
