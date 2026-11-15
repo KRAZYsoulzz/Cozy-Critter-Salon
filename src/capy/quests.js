@@ -120,19 +120,35 @@ function buildQuestWorldGeos() {
     { geo: new THREE.SphereGeometry(0.13, 8, 8), pos: [0, -0.05, 0], color: '#ffd166', disposeGeo: true }
   ]);
   const chestBaseGeo = mergeVertexParts([
-    { geo: new THREE.BoxGeometry(1.70, 0.14, 1.22), pos: [0, 0.07, 0], color: '#9c6644', disposeGeo: true },
-    { geo: new THREE.BoxGeometry(1.60, 0.68, 1.10), pos: [0, 0.42, 0], color: '#d4891c', disposeGeo: true },
-    { geo: new THREE.BoxGeometry(1.68, 0.14, 1.18), pos: [0, 0.72, 0], color: '#ffd166', disposeGeo: true },
-    // Gold vertical corner & center straps
-    { geo: new THREE.BoxGeometry(0.14, 0.70, 1.16), pos: [-0.68, 0.42, 0], color: '#ffd166', disposeGeo: true },
-    { geo: new THREE.BoxGeometry(0.14, 0.70, 1.16), pos: [0.68, 0.42, 0], color: '#ffd166', disposeGeo: true }
+    // Stepped walnut & brass plinth + 4 turned bun feet
+    { geo: new THREE.BoxGeometry(1.78, 0.14, 1.28), pos: [0, 0.12, 0], color: '#7f5539', disposeGeo: true },
+    { geo: new THREE.SphereGeometry(0.12, 10, 8), pos: [-0.76, 0.06, -0.52], scale: [1.1, 0.7, 1.1], color: '#ffd166', disposeGeo: true },
+    { geo: new THREE.SphereGeometry(0.12, 10, 8), pos: [0.76, 0.06, -0.52], scale: [1.1, 0.7, 1.1], color: '#ffd166', disposeGeo: true },
+    { geo: new THREE.SphereGeometry(0.12, 10, 8), pos: [-0.76, 0.06, 0.52], scale: [1.1, 0.7, 1.1], color: '#ffd166', disposeGeo: true },
+    { geo: new THREE.SphereGeometry(0.12, 10, 8), pos: [0.76, 0.06, 0.52], scale: [1.1, 0.7, 1.1], color: '#ffd166', disposeGeo: true },
+    // Carved mahogany/amber vault body + flared gold rim
+    { geo: new THREE.BoxGeometry(1.60, 0.66, 1.10), pos: [0, 0.48, 0], color: '#d4891c', disposeGeo: true },
+    { geo: new THREE.BoxGeometry(1.70, 0.13, 1.20), pos: [0, 0.78, 0], color: '#ffd166', disposeGeo: true },
+    // Ornate corner & center gold straps + rivets
+    { geo: new THREE.BoxGeometry(0.14, 0.68, 1.16), pos: [-0.68, 0.48, 0], color: '#ffd166', disposeGeo: true },
+    { geo: new THREE.BoxGeometry(0.14, 0.68, 1.16), pos: [0.68, 0.48, 0], color: '#ffd166', disposeGeo: true },
+    { geo: new THREE.BoxGeometry(0.12, 0.68, 1.16), pos: [0, 0.48, 0], color: '#ffbe0b', disposeGeo: true },
+    // Side brass ring handles
+    { geo: new THREE.TorusGeometry(0.14, 0.035, 8, 14), pos: [-0.84, 0.48, 0], rot: [0, Math.PI / 2, 0], color: '#ffd166', disposeGeo: true },
+    { geo: new THREE.TorusGeometry(0.14, 0.035, 8, 14), pos: [0.84, 0.48, 0], rot: [0, Math.PI / 2, 0], color: '#ffd166', disposeGeo: true },
+    // Front lock escutcheon plate
+    { geo: new THREE.CylinderGeometry(0.16, 0.16, 0.08, 12), pos: [0, 0.62, 0.56], rot: [Math.PI / 2, 0, 0], color: '#ffd166', disposeGeo: true }
   ]);
   const chestLidGeo = mergeVertexParts([
-    { geo: new THREE.CylinderGeometry(0.55, 0.55, 1.58, 14, 1, false, 0, Math.PI), pos: [0, 0, 0.55], rot: [0, 0, Math.PI / 2], color: '#f4a261', disposeGeo: true },
-    { geo: new THREE.CylinderGeometry(0.58, 0.58, 0.14, 14, 1, false, 0, Math.PI), pos: [-0.68, 0, 0.55], rot: [0, 0, Math.PI / 2], color: '#ffd166', disposeGeo: true },
-    { geo: new THREE.CylinderGeometry(0.58, 0.58, 0.14, 14, 1, false, 0, Math.PI), pos: [0.68, 0, 0.55], rot: [0, 0, Math.PI / 2], color: '#ffd166', disposeGeo: true },
-    { geo: new THREE.BoxGeometry(1.66, 0.14, 1.16), pos: [0, 0.04, 0.55], color: '#ffd166', disposeGeo: true },
-    { geo: new THREE.BoxGeometry(0.28, 0.26, 0.14), pos: [0, 0.02, 1.12], color: '#ff4d88', disposeGeo: true }
+    { geo: new THREE.CylinderGeometry(0.56, 0.56, 1.58, 16, 1, false, 0, Math.PI), pos: [0, 0, 0.55], rot: [0, 0, Math.PI / 2], color: '#f4a261', disposeGeo: true },
+    // Three vaulted gold ribs
+    { geo: new THREE.CylinderGeometry(0.59, 0.59, 0.14, 16, 1, false, 0, Math.PI), pos: [-0.68, 0, 0.55], rot: [0, 0, Math.PI / 2], color: '#ffd166', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.59, 0.59, 0.12, 16, 1, false, 0, Math.PI), pos: [0, 0, 0.55], rot: [0, 0, Math.PI / 2], color: '#ffbe0b', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.59, 0.59, 0.14, 16, 1, false, 0, Math.PI), pos: [0.68, 0, 0.55], rot: [0, 0, Math.PI / 2], color: '#ffd166', disposeGeo: true },
+    // Molded lid rim + front ruby gem clasp + crown finial
+    { geo: new THREE.BoxGeometry(1.68, 0.14, 1.18), pos: [0, 0.04, 0.55], color: '#ffd166', disposeGeo: true },
+    { geo: new THREE.OctahedronGeometry(0.16, 0), pos: [0, 0.02, 1.14], color: '#ff4d88', disposeGeo: true },
+    { geo: new THREE.OctahedronGeometry(0.15, 0), pos: [0, 0.64, 0.55], color: '#ffd166', disposeGeo: true }
   ]);
   const portalGeo = mergeVertexParts([
     // Stepped stone pillar bases + fluted stone columns + carved capitals

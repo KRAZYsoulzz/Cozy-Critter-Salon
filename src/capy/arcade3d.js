@@ -7,6 +7,14 @@ import {
   TAU, clamp, lerp, dist2, rand,
   ARCADE_SPOTS, GACHA_ITEMS, SPA_TOY_DEFS
 } from './config.js';
+import { squircle, makeLoftedGeo, applyCelRimShader } from './capybara3d-v2.js';
+
+function loftSquircleY(rings, radSegs = 22) {
+  return makeLoftedGeo(rings, radSegs, (ring, t, a, u) => {
+    const [sx, sz] = squircle(Math.cos(a), Math.sin(a), ring.p ?? 4.2);
+    return [sx * ring.rx, ring.y, sz * ring.rz, u, t];
+  });
+}
 
 export const SPA_WATER_Y = 0.42;
 export const SPA_RADIUS = 10.3;
@@ -96,30 +104,77 @@ function buildGachaponMachine(spot, app) {
   const group = new THREE.Group();
   const y = app.surfaceY(spot.x, spot.z);
   const yaw = spot.biome === 'hub' ? Math.atan2(-spot.x, -spot.z) : -Math.PI * 0.65;
+
+  // Sculpted curved squircle cabinet body
+  const cabinetGeo = loftSquircleY([
+    { y: 0.14, rx: 0.001, rz: 0.001, p: 2.0 },
+    { y: 0.14, rx: 0.90, rz: 0.80, p: 4.5 },
+    { y: 0.28, rx: 0.82, rz: 0.74, p: 4.5 },
+    { y: 1.08, rx: 0.80, rz: 0.72, p: 4.2 },
+    { y: 1.84, rx: 0.78, rz: 0.70, p: 4.2 },
+    { y: 1.98, rx: 0.88, rz: 0.78, p: 4.5 },
+    { y: 1.98, rx: 0.001, rz: 0.001, p: 2.0 }
+  ], 24);
+
   const parts = [
-    { geo: new THREE.BoxGeometry(1.9, 0.36, 1.7), pos: [0, 0.08, 0], color: '#f3d8c7' },
-    { geo: new THREE.BoxGeometry(1.55, 1.65, 1.4), pos: [0, 1.05, 0], color: '#ff9ebb' },
-    { geo: new THREE.BoxGeometry(1.62, 0.22, 1.48), pos: [0, 1.88, 0], color: '#fff3e6' },
-    { geo: new THREE.BoxGeometry(0.9, 0.52, 0.14), pos: [0, 0.68, 0.72], color: '#4a2c40' },
-    { geo: new THREE.CylinderGeometry(0.94, 1.02, 0.26, 18), pos: [0, 2.02, 0], color: '#ffd166' },
-    { geo: new THREE.ConeGeometry(0.96, 0.42, 18), pos: [0, 3.72, 0], color: '#ff70a6' },
-    { geo: new THREE.OctahedronGeometry(0.26, 0), pos: [0, 4.08, 0], color: '#ffd166' }
+    // 4 turned brass bun feet
+    { geo: new THREE.SphereGeometry(0.16, 10, 8), pos: [-0.66, 0.09, -0.56], scale: [1.1, 0.68, 1.1], color: '#ffd166' },
+    { geo: new THREE.SphereGeometry(0.16, 10, 8), pos: [0.66, 0.09, -0.56], scale: [1.1, 0.68, 1.1], color: '#ffd166' },
+    { geo: new THREE.SphereGeometry(0.16, 10, 8), pos: [-0.66, 0.09, 0.56], scale: [1.1, 0.68, 1.1], color: '#ffd166' },
+    { geo: new THREE.SphereGeometry(0.16, 10, 8), pos: [0.66, 0.09, 0.56], scale: [1.1, 0.68, 1.1], color: '#ffd166' },
+    // Curved pastel pink cabinet + cream front bezel
+    { geo: cabinetGeo, pos: [0, 0, 0], color: '#ff9ebb' },
+    { geo: new THREE.BoxGeometry(1.18, 1.48, 0.14), pos: [0, 1.06, 0.67], color: '#fff8ee' },
+    // Recessed prize chute + brass arch frame + flap
+    { geo: new THREE.BoxGeometry(0.74, 0.44, 0.16), pos: [0, 0.58, 0.72], color: '#3b2034' },
+    { geo: new THREE.BoxGeometry(0.84, 0.08, 0.18), pos: [0, 0.82, 0.73], color: '#ffd166' },
+    { geo: new THREE.BoxGeometry(0.66, 0.18, 0.05), pos: [0, 0.68, 0.78], rot: [0.22, 0, 0], color: '#ff70a6' },
+    // Coin slot + fluted brass crank escutcheon
+    { geo: new THREE.CylinderGeometry(0.24, 0.26, 0.08, 16), pos: [0, 1.38, 0.73], rot: [Math.PI / 2, 0, 0], color: '#ffd166' },
+    { geo: new THREE.BoxGeometry(0.18, 0.24, 0.08), pos: [0.42, 1.38, 0.73], color: '#ffd166' },
+    { geo: new THREE.BoxGeometry(0.05, 0.13, 0.09), pos: [0.42, 1.38, 0.75], color: '#2b192e' },
+    // Upper dome collar + scalloped gold rim + crown cap + star finial
+    { geo: new THREE.CylinderGeometry(0.96, 1.04, 0.22, 24), pos: [0, 2.06, 0], color: '#ffd166' },
+    { geo: new THREE.TorusGeometry(0.96, 0.06, 8, 24), pos: [0, 2.16, 0], rot: [Math.PI / 2, 0, 0], color: '#fff3b0' },
+    { geo: new THREE.SphereGeometry(0.94, 22, 12, 0, TAU, 0, Math.PI * 0.36), pos: [0, 3.02, 0], color: '#ff70a6' },
+    { geo: new THREE.TorusGeometry(0.85, 0.06, 8, 24), pos: [0, 3.42, 0], rot: [Math.PI / 2, 0, 0], color: '#ffd166' },
+    { geo: new THREE.OctahedronGeometry(0.26, 0), pos: [0, 4.18, 0], color: '#ffd166' }
   ];
-  const bodyMesh = new THREE.Mesh(
-    mergeParts(parts),
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.12 })
+  const bodyMat = applyCelRimShader(
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.12 }),
+    { rimStrength: 0.26 }
   );
+  const bodyMesh = new THREE.Mesh(mergeParts(parts), bodyMat);
   bodyMesh.castShadow = bodyMesh.receiveShadow = true;
   disposeParts(parts);
 
+  // Visible colorful two-tone capsules packed inside the glass globe
+  const capGeo = new THREE.SphereGeometry(0.19, 10, 8);
+  const capCols = ['#ff70a6', '#ffd166', '#80ffdb', '#9bf6ff', '#c77dff', '#ff9ebb', '#ffe066'];
+  const capInst = new THREE.InstancedMesh(capGeo, makeTwoToneCapsuleMat(), 14);
+  capInst.castShadow = false;
+  for (let i = 0; i < 14; i++) {
+    const ring = i < 8 ? 0 : (i < 13 ? 1 : 2);
+    const a = ring === 0 ? (i / 8) * TAU : ring === 1 ? ((i - 8) / 5) * TAU + 0.4 : 0;
+    const rad = ring === 0 ? 0.52 : ring === 1 ? 0.34 : 0.04;
+    const cy = 2.46 + ring * 0.32 + (i % 2) * 0.06;
+    _dummy.position.set(Math.cos(a) * rad, cy, Math.sin(a) * rad);
+    _dummy.rotation.set(i * 0.9, i * 1.3, i * 0.5);
+    _dummy.scale.setScalar(1);
+    _dummy.updateMatrix();
+    capInst.setMatrixAt(i, _dummy.matrix);
+    capInst.setColorAt(i, _tmpCol.set(capCols[i % capCols.length]));
+  }
+  if (capInst.instanceColor) capInst.instanceColor.needsUpdate = true;
+
   const domeMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(0.95, 18, 12),
+    new THREE.SphereGeometry(0.96, 22, 14),
     new THREE.MeshPhysicalMaterial({
       color: '#f8fdff',
-      roughness: 0.08,
+      roughness: 0.06,
       metalness: 0.0,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.30,
       clearcoat: 1.0,
       depthWrite: false
     })
@@ -127,15 +182,15 @@ function buildGachaponMachine(spot, app) {
   domeMesh.position.y = 2.86;
 
   const crankParts = [
-    { geo: new THREE.CylinderGeometry(0.18, 0.20, 0.14, 12), rot: [Math.PI / 2, 0, 0], color: '#ffd166' },
-    { geo: new THREE.BoxGeometry(0.56, 0.11, 0.09), pos: [0.22, 0, 0.09], color: '#ffaa22' },
-    { geo: new THREE.SphereGeometry(0.12, 8, 6), pos: [0.48, 0, 0.12], color: '#ff4d88' }
+    { geo: new THREE.CylinderGeometry(0.14, 0.16, 0.12, 12), rot: [Math.PI / 2, 0, 0], color: '#ffd166' },
+    { geo: new THREE.BoxGeometry(0.56, 0.11, 0.09), pos: [0.22, 0, 0.08], color: '#ffbe0b' },
+    { geo: new THREE.SphereGeometry(0.13, 10, 8), pos: [0.48, 0, 0.12], color: '#ff4d88' }
   ];
   const crankPivot = new THREE.Mesh(
     mergeParts(crankParts),
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.5 })
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.52 })
   );
-  crankPivot.position.set(0, 1.38, 0.74);
+  crankPivot.position.set(0, 1.38, 0.77);
   disposeParts(crankParts);
 
   const prizeMat = new THREE.MeshStandardMaterial({
@@ -145,15 +200,15 @@ function buildGachaponMachine(spot, app) {
     roughness: 0.22
   });
   const prizeMesh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), prizeMat);
-  prizeMesh.position.set(0, 0.7, 0.85);
+  prizeMesh.position.set(0, 0.62, 0.86);
   prizeMesh.visible = false;
 
-  group.add(bodyMesh, domeMesh, crankPivot, prizeMesh);
+  group.add(bodyMesh, capInst, domeMesh, crankPivot, prizeMesh);
   group.position.set(spot.x, y, spot.z);
   group.rotation.y = yaw;
   return {
     id: spot.id, biome: spot.biome, x: spot.x, z: spot.z, y, yaw,
-    group, bodyMesh, domeMesh, crankPivot, prizeMesh, prizeMat,
+    group, bodyMesh, capInst, domeMesh, crankPivot, prizeMesh, prizeMat,
     crankT: 0, popT: 0
   };
 }
@@ -164,19 +219,42 @@ function buildCollectorShelf(app) {
   const yaw = -Math.PI * 0.65;
   const group = new THREE.Group();
   const parts = [
-    { geo: new THREE.BoxGeometry(4.4, 0.28, 1.2), pos: [0, 0.14, 0], color: '#c99363' },
-    { geo: new THREE.BoxGeometry(4.2, 2.75, 0.22), pos: [0, 1.6, -0.45], color: '#e5b789' },
-    { geo: new THREE.BoxGeometry(0.22, 2.75, 1.0), pos: [-2.0, 1.6, 0], color: '#c99363' },
-    { geo: new THREE.BoxGeometry(0.22, 2.75, 1.0), pos: [2.0, 1.6, 0], color: '#c99363' },
-    { geo: new THREE.BoxGeometry(4.6, 0.32, 1.3), pos: [0, 3.05, 0.05], color: '#ff9ebb' },
-    { geo: new THREE.BoxGeometry(4.0, 0.12, 0.92), pos: [0, 0.95, 0], color: '#fff3e6' },
-    { geo: new THREE.BoxGeometry(4.0, 0.12, 0.92), pos: [0, 1.75, 0], color: '#fff3e6' },
-    { geo: new THREE.BoxGeometry(4.0, 0.12, 0.92), pos: [0, 2.52, 0], color: '#fff3e6' }
+    // Stepped oak plinth + 4 turned bun feet
+    { geo: new THREE.SphereGeometry(0.16, 10, 8), pos: [-1.95, 0.08, -0.45], scale: [1.1, 0.65, 1.1], color: '#9c6644' },
+    { geo: new THREE.SphereGeometry(0.16, 10, 8), pos: [1.95, 0.08, -0.45], scale: [1.1, 0.65, 1.1], color: '#9c6644' },
+    { geo: new THREE.SphereGeometry(0.16, 10, 8), pos: [-1.95, 0.08, 0.45], scale: [1.1, 0.65, 1.1], color: '#9c6644' },
+    { geo: new THREE.SphereGeometry(0.16, 10, 8), pos: [1.95, 0.08, 0.45], scale: [1.1, 0.65, 1.1], color: '#9c6644' },
+    { geo: new THREE.BoxGeometry(4.52, 0.22, 1.24), pos: [0, 0.22, 0], color: '#b07d4f' },
+    // Warm cream tongue-and-groove back panel
+    { geo: new THREE.BoxGeometry(4.15, 2.75, 0.16), pos: [0, 1.65, -0.46], color: '#f7e6cf' },
+    // Fluted side pilasters + carved capitals
+    { geo: new THREE.CylinderGeometry(0.15, 0.17, 2.78, 12), pos: [-2.02, 1.65, 0.36], color: '#c99363' },
+    { geo: new THREE.CylinderGeometry(0.15, 0.17, 2.78, 12), pos: [2.02, 1.65, 0.36], color: '#c99363' },
+    { geo: new THREE.BoxGeometry(0.20, 2.78, 0.88), pos: [-2.02, 1.65, -0.04], color: '#b07d4f' },
+    { geo: new THREE.BoxGeometry(0.20, 2.78, 0.88), pos: [2.02, 1.65, -0.04], color: '#b07d4f' },
+    // 3 shelves with bullnose cream-oak front trim
+    { geo: new THREE.BoxGeometry(4.0, 0.11, 0.92), pos: [0, 0.95, 0], color: '#fff3e6' },
+    { geo: new THREE.BoxGeometry(4.0, 0.11, 0.92), pos: [0, 1.75, 0], color: '#fff3e6' },
+    { geo: new THREE.BoxGeometry(4.0, 0.11, 0.92), pos: [0, 2.52, 0], color: '#fff3e6' },
+    // Ornate pastel-pink crown cornice + arched crest + gold plaque
+    { geo: new THREE.BoxGeometry(4.68, 0.24, 1.32), pos: [0, 3.06, 0.04], color: '#ff9ebb' },
+    { geo: new THREE.CylinderGeometry(0.62, 0.72, 0.24, 16, 1, false, 0, Math.PI), pos: [0, 3.18, 0.42], rot: [0, 0, Math.PI / 2], color: '#ff70a6' },
+    { geo: new THREE.OctahedronGeometry(0.18, 0), pos: [0, 3.68, 0.42], color: '#ffd166' },
+    // Decorative angled hardcovers & cozy knick-knacks tucked on the side bays
+    { geo: new THREE.BoxGeometry(0.14, 0.50, 0.38), pos: [-1.76, 1.25, -0.18], rot: [0, 0, 0.08], color: '#ff70a6' },
+    { geo: new THREE.BoxGeometry(0.12, 0.44, 0.36), pos: [-1.62, 1.22, -0.18], color: '#9bf6ff' },
+    { geo: new THREE.BoxGeometry(0.14, 0.48, 0.38), pos: [-1.48, 1.24, -0.18], rot: [0, 0, -0.05], color: '#ffd166' },
+    { geo: new THREE.BoxGeometry(0.14, 0.48, 0.38), pos: [1.74, 2.04, -0.18], rot: [0, 0, -0.10], color: '#c77dff' },
+    { geo: new THREE.BoxGeometry(0.13, 0.44, 0.36), pos: [1.60, 2.02, -0.18], color: '#80ffdb' },
+    // Tiny potted succulent on top cornice
+    { geo: new THREE.CylinderGeometry(0.16, 0.12, 0.22, 10), pos: [-1.55, 3.28, 0.1], color: '#e07a5f' },
+    { geo: new THREE.DodecahedronGeometry(0.16, 0), pos: [-1.55, 3.44, 0.1], color: '#6bcb77' }
   ];
-  const cabinet = new THREE.Mesh(
-    mergeParts(parts),
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65 })
+  const cabinetMat = applyCelRimShader(
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58 }),
+    { rimStrength: 0.20 }
   );
+  const cabinet = new THREE.Mesh(mergeParts(parts), cabinetMat);
   cabinet.castShadow = false;
   cabinet.receiveShadow = true;
   disposeParts(parts);
@@ -184,16 +262,20 @@ function buildCollectorShelf(app) {
   group.position.set(x, y, z);
   group.rotation.y = yaw;
 
+  // Sculpted chibi critter trophy figurine on a tiered pedestal
   const figParts = [
-    { geo: new THREE.CylinderGeometry(0.11, 0.13, 0.06, 8), pos: [0, 0.03, 0], color: '#fff8ee' },
-    { geo: new THREE.SphereGeometry(0.105, 9, 7), pos: [0, 0.15, 0], color: '#ffffff' },
-    { geo: new THREE.OctahedronGeometry(0.055, 0), pos: [0, 0.28, 0], color: '#fff3b0' }
+    { geo: new THREE.CylinderGeometry(0.12, 0.14, 0.06, 10), pos: [0, 0.03, 0], color: '#ffd166' },
+    { geo: new THREE.CylinderGeometry(0.09, 0.11, 0.10, 10), pos: [0, 0.10, 0], color: '#ffffff' },
+    { geo: new THREE.SphereGeometry(0.085, 10, 8), pos: [0, 0.21, 0], scale: [1.05, 0.92, 1.15], color: '#ffffff' },
+    { geo: new THREE.SphereGeometry(0.03, 6, 6), pos: [-0.055, 0.28, -0.02], color: '#ffffff' },
+    { geo: new THREE.SphereGeometry(0.03, 6, 6), pos: [0.055, 0.28, -0.02], color: '#ffffff' },
+    { geo: new THREE.OctahedronGeometry(0.045, 0), pos: [0, 0.34, 0], color: '#fff3b0' }
   ];
   const figGeo = mergeParts(figParts);
   disposeParts(figParts);
   const shelfInst = new THREE.InstancedMesh(
     figGeo,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.1 }),
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.12 }),
     GACHA_ITEMS.length
   );
   shelfInst.castShadow = false;
@@ -254,7 +336,10 @@ function buildClamshellStage(spot, app) {
   ];
   const table = new THREE.Mesh(
     mergeParts(tableParts),
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68 })
+    applyCelRimShader(
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.60 }),
+      { rimStrength: 0.20 }
+    )
   );
   table.castShadow = false;
   table.receiveShadow = true;
@@ -338,15 +423,23 @@ function buildPrizeWheel(spot, app) {
   const yaw = spot.biome === 'hub' ? Math.atan2(-spot.x, -spot.z) : -Math.PI * 0.72;
   const group = new THREE.Group();
   const standParts = [
-    { geo: new THREE.BoxGeometry(2.6, 0.28, 1.6), pos: [0, 0.14, 0], color: '#d89b68' },
-    { geo: new THREE.BoxGeometry(0.28, 3.6, 0.34), pos: [-1.05, 1.85, -0.25], rot: [0, 0, -0.22], color: '#9c6644' },
-    { geo: new THREE.BoxGeometry(0.28, 3.6, 0.34), pos: [1.05, 1.85, -0.25], rot: [0, 0, 0.22], color: '#9c6644' },
-    { geo: new THREE.BoxGeometry(0.28, 2.75, 0.28), pos: [0, 1.45, -0.35], color: '#7f5539' },
-    { geo: new THREE.OctahedronGeometry(0.26, 0), pos: [0, 4.75, 0], color: '#ffd166' }
+    { geo: new THREE.BoxGeometry(2.7, 0.24, 1.68), pos: [0, 0.16, 0], color: '#d89b68' },
+    { geo: new THREE.SphereGeometry(0.14, 10, 8), pos: [-1.15, 0.08, -0.68], color: '#ffd166' },
+    { geo: new THREE.SphereGeometry(0.14, 10, 8), pos: [1.15, 0.08, -0.68], color: '#ffd166' },
+    { geo: new THREE.SphereGeometry(0.14, 10, 8), pos: [-1.15, 0.08, 0.68], color: '#ffd166' },
+    { geo: new THREE.SphereGeometry(0.14, 10, 8), pos: [1.15, 0.08, 0.68], color: '#ffd166' },
+    { geo: new THREE.CylinderGeometry(0.14, 0.17, 3.6, 10), pos: [-1.05, 1.85, -0.25], rot: [0, 0, -0.22], color: '#9c6644' },
+    { geo: new THREE.CylinderGeometry(0.14, 0.17, 3.6, 10), pos: [1.05, 1.85, -0.25], rot: [0, 0, 0.22], color: '#9c6644' },
+    { geo: new THREE.CylinderGeometry(0.14, 0.16, 2.75, 10), pos: [0, 1.45, -0.35], color: '#7f5539' },
+    { geo: new THREE.TorusGeometry(1.66, 0.07, 8, 28), pos: [0, 2.72, 0.04], color: '#ffd166' },
+    { geo: new THREE.OctahedronGeometry(0.28, 0), pos: [0, 4.78, 0], color: '#ffd166' }
   ];
   const standMesh = new THREE.Mesh(
     mergeParts(standParts),
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65 })
+    applyCelRimShader(
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.56 }),
+      { rimStrength: 0.20 }
+    )
   );
   standMesh.castShadow = standMesh.receiveShadow = true;
   disposeParts(standParts);
@@ -615,39 +708,78 @@ function buildToyBoxProp(scene, app) {
   const spot = ARCADE_SPOTS.toyBox;
   const y = app.surfaceY(spot.x, spot.z);
   const group = new THREE.Group();
+
+  const bodyLoft = loftSquircleY([
+    { y: 0.14, rx: 0.001, rz: 0.001, p: 2.0 },
+    { y: 0.14, rx: 0.86, rz: 0.58, p: 4.4 },
+    { y: 0.52, rx: 0.92, rz: 0.62, p: 4.4 },
+    { y: 0.90, rx: 0.94, rz: 0.64, p: 4.4 },
+    { y: 0.90, rx: 0.001, rz: 0.001, p: 2.0 }
+  ], 22);
   const baseParts = [
-    { geo: new THREE.BoxGeometry(1.75, 0.92, 1.2), pos: [0, 0.46, 0], color: '#70d6ff' },
-    { geo: new THREE.BoxGeometry(1.82, 0.16, 1.26), pos: [0, 0.88, 0], color: '#ffd166' },
-    { geo: new THREE.BoxGeometry(0.28, 0.24, 0.12), pos: [0, 0.68, 0.62], color: '#ffd166' }
+    // 4 turned bun feet
+    { geo: new THREE.SphereGeometry(0.13, 10, 8), pos: [-0.74, 0.08, -0.46], scale: [1.1, 0.65, 1.1], color: '#c99363' },
+    { geo: new THREE.SphereGeometry(0.13, 10, 8), pos: [0.74, 0.08, -0.46], scale: [1.1, 0.65, 1.1], color: '#c99363' },
+    { geo: new THREE.SphereGeometry(0.13, 10, 8), pos: [-0.74, 0.08, 0.46], scale: [1.1, 0.65, 1.1], color: '#c99363' },
+    { geo: new THREE.SphereGeometry(0.13, 10, 8), pos: [0.74, 0.08, 0.46], scale: [1.1, 0.65, 1.1], color: '#c99363' },
+    // Sculpted pastel-sky toy chest + cream wood trim collar
+    { geo: bodyLoft, pos: [0, 0, 0], color: '#70d6ff' },
+    { geo: new THREE.BoxGeometry(1.94, 0.13, 1.32), pos: [0, 0.90, 0], color: '#fff3e6' },
+    // Brass corner straps + side ring handles + front star lock clasp
+    { geo: new THREE.BoxGeometry(0.14, 0.72, 1.28), pos: [-0.78, 0.52, 0], color: '#ffd166' },
+    { geo: new THREE.BoxGeometry(0.14, 0.72, 1.28), pos: [0.78, 0.52, 0], color: '#ffd166' },
+    { geo: new THREE.TorusGeometry(0.13, 0.032, 8, 12), pos: [-0.94, 0.54, 0], rot: [0, Math.PI / 2, 0], color: '#ffd166' },
+    { geo: new THREE.TorusGeometry(0.13, 0.032, 8, 12), pos: [0.94, 0.54, 0], rot: [0, Math.PI / 2, 0], color: '#ffd166' },
+    { geo: new THREE.CylinderGeometry(0.17, 0.17, 0.08, 12), pos: [0, 0.70, 0.64], rot: [Math.PI / 2, 0, 0], color: '#ffd166' }
   ];
+  const lidLoft = loftSquircleY([
+    { y: 0.00, rx: 0.001, rz: 0.001, p: 2.0 },
+    { y: 0.00, rx: 0.96, rz: 0.65, p: 4.4 },
+    { y: 0.16, rx: 0.90, rz: 0.60, p: 4.0 },
+    { y: 0.28, rx: 0.74, rz: 0.46, p: 3.4 },
+    { y: 0.30, rx: 0.001, rz: 0.001, p: 2.0 }
+  ], 20);
   const lidParts = [
-    { geo: new THREE.BoxGeometry(1.82, 0.24, 1.26), pos: [0, 0.12, 0.6], color: '#ff9ebb' },
-    { geo: new THREE.OctahedronGeometry(0.2, 0), pos: [0, 0.36, 0.6], color: '#ffd166' }
+    { geo: lidLoft, pos: [0, 0.02, 0.60], color: '#ff9ebb' },
+    { geo: new THREE.BoxGeometry(1.94, 0.08, 1.32), pos: [0, 0.03, 0.60], color: '#fff3e6' },
+    { geo: new THREE.OctahedronGeometry(0.20, 0), pos: [0, 0.36, 0.60], color: '#ffd166' }
   ];
   const closedParts = [
     ...baseParts,
-    { geo: new THREE.BoxGeometry(1.82, 0.24, 1.26), pos: [0, 1.06, 0], color: '#ff9ebb' },
-    { geo: new THREE.OctahedronGeometry(0.2, 0), pos: [0, 1.30, 0], color: '#ffd166' }
+    { geo: lidLoft, pos: [0, 0.96, 0], color: '#ff9ebb' },
+    { geo: new THREE.BoxGeometry(1.94, 0.08, 1.32), pos: [0, 0.97, 0], color: '#fff3e6' },
+    { geo: new THREE.OctahedronGeometry(0.20, 0), pos: [0, 1.30, 0], color: '#ffd166' }
   ];
-  const toyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48 });
+  // Colorful plushies & beach ball peeking inside when opened
+  const openInnerParts = [
+    ...baseParts,
+    { geo: new THREE.SphereGeometry(0.28, 10, 8), pos: [-0.42, 0.98, 0.05], color: '#ffd166' },
+    { geo: new THREE.SphereGeometry(0.25, 10, 8), pos: [0.38, 0.96, -0.05], color: '#ff70a6' },
+    { geo: new THREE.SphereGeometry(0.22, 10, 8), pos: [0.02, 0.95, 0.15], color: '#80ffdb' }
+  ];
+  const toyMat = applyCelRimShader(
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42 }),
+    { rimStrength: 0.24 }
+  );
   const closedMesh = new THREE.Mesh(mergeParts(closedParts), toyMat);
   closedMesh.castShadow = false;
   closedMesh.receiveShadow = true;
 
   const openGroup = new THREE.Group();
   openGroup.visible = false;
-  const base = new THREE.Mesh(mergeParts(baseParts), toyMat);
+  const base = new THREE.Mesh(mergeParts(openInnerParts), toyMat);
   base.castShadow = false;
   base.receiveShadow = true;
 
   const lidPivot = new THREE.Group();
-  lidPivot.position.set(0, 0.94, -0.6);
+  lidPivot.position.set(0, 0.94, -0.60);
   const lid = new THREE.Mesh(mergeParts(lidParts), toyMat);
   lid.castShadow = false;
   lidPivot.add(lid);
   openGroup.add(base, lidPivot);
   disposeParts(closedParts);
   disposeParts(lidParts);
+  disposeParts(openInnerParts);
 
   group.add(closedMesh, openGroup);
   group.position.set(spot.x, y, spot.z);
