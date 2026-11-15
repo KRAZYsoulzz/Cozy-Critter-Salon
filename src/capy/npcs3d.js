@@ -1,5 +1,5 @@
 // ============================================================================
-// ARTICULATED 3D AXOLOTL NPCS (LOTTIE, MIMI, PIP, SUNNY) + SHARED MESH HELPERS
+// NPC CHARACTERS (AXOLOTL · BABY WOLF · WALRUS) + SHARED MESH HELPERS
 // ============================================================================
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
@@ -11,6 +11,11 @@ import {
   buildEyesClosedGeometry, applyCelRimShader, squircle, makeColoredLoftGeo, makeAnimeEyeParts
 } from './capybara3d-v2.js';
 import { buildRigHats } from './capybara3d-hats.js';
+import {
+  makeBlob, blobGeo, tubeGeo, mergeParts, bakeShade, prim, starShapeGeo, heartShapeGeo,
+  tone, mixHex, mixC, dir, yawPitch, patch, smooth, layers, edge, spotW, markTile, blushTile,
+  critterMats, addOutline, onSurf, offset, eulerFacing, fibDirs, pointyEar, buildFaceGeos, bowGeo, featheryGills
+} from './critter-kit.js';
 
 export const NPC_DEFS = [
   { id: 'lottie',  name: 'Lottie',  role: 'Spa Guardian Axolotl',      species: 'axolotl', x: 0,    z: 10,   col: '#ffafcc', gill: '#ff5d8f', wand: true,   pitch: 540 },
@@ -116,353 +121,321 @@ export function makeTubeArc(pts, r, color, glow = 0) {
   ];
 }
 
-function addWandParts(parts, colMain) {
-  parts.push({ geo: new THREE.CapsuleGeometry(0.115, 0.28, 6, 10), pos: [0.43, 0.85, 0.18], rot: [-0.65, 0, -0.58], color: colMain, disposeGeo: true });
-  parts.push({ geo: new THREE.CylinderGeometry(0.018, 0.025, 0.72, 8), pos: [0.55, 1.12, 0.25], rot: [0.22, 0, -0.22], color: '#ffd166', disposeGeo: true });
-  parts.push({ geo: new THREE.TorusGeometry(0.06, 0.018, 6, 14), pos: [0.62, 1.44, 0.32], rot: [Math.PI / 2, 0, 0], color: '#ff9ebb', disposeGeo: true });
-  parts.push({ geo: makeStarShapeGeo(0.155, 0.072, 5, 0.04), pos: [0.62, 1.49, 0.30], rot: [0, 0, -0.22], color: '#fff3b0', glow: 1.65, disposeGeo: true });
+// ============================================================================
+// NPC CHARACTER MODELS (rebuilt from scratch on critter-kit.js)
+//   Axolotl (Lottie, Mimi) · Baby Wolf (Pip, Kiki, Luna) · Walrus (Sunny, Barnaby)
+//   Body mesh (torso/limbs/tail/outfit) + head group (head/ears/gills/hats + face decals)
+// ============================================================================
+const NPC_HEAD_Y = 1.16;
+const _npcCache = new Map();
+
+function npcPalette(n) {
+  const main = tone(n.col, { s: 1.25, l: 0.86 });
+  return {
+    main,
+    acc: tone(n.gill, { s: 1.05 }),
+    light: mixHex(main, '#fff8f0', 0.66),
+    cream: '#fff3e2',
+    dark: tone(main, { l: 0.72, s: 1.08 })
+  };
 }
 
-function makeNpcLimbGeo(rTop, rBot, h, bodyCol, sockCol, pawFwd = 0.06) {
-  const rings = [];
-  const N = 12;
-  for (let i = 0; i <= N; i++) {
-    const t = i / N;
-    const cap = (t < 0.14 ? Math.sin((t / 0.14) * Math.PI * 0.5) : 1) * (t > 0.88 ? Math.cos(((t - 0.88) / 0.12) * Math.PI * 0.5) : 1);
-    const paw = smoothStep((t - 0.68) / 0.28);
-    rings.push({
-      y: lerp(h, 0.01, t),
-      z: paw * pawFwd,
-      rx: Math.max(0.002, lerp(rTop, rBot, t) * (1 + 0.16 * paw) * cap),
-      rz: Math.max(0.002, lerp(rTop, rBot, t) * (1 + 0.42 * paw) * cap),
-      col: t > 0.72 ? sockCol : bodyCol
-    });
-  }
-  return makeColoredLoftGeo(rings, 14, (ring, _t, a) => {
-    const [sx, sz] = squircle(Math.cos(a), Math.sin(a), 2.5);
-    return [sx * ring.rx, ring.y, ring.z + sz * ring.rz, ring.col];
+function npcTorso(pal, o = {}) {
+  const r = o.r || [0.37, 0.42, 0.32];
+  const bl = makeBlob({
+    c: o.c || [0, 0.8, 0], r,
+    bumps: [{ d: [0, -0.25, 1], a: 0.05, w: 40 }],
+    warp: (p) => { const k = 1 + (o.pear ?? 0.14) * smooth(0.3, -1, p.y / r[1]); p.x *= k; p.z *= k; }
   });
+  const paint = o.paint || ((d) => layers(pal.main, [o.belly || pal.light, edge(patch(d, 0, -8, o.bw || 44, o.bh || 50))]));
+  return { bl, part: { geo: blobGeo(bl, paint, [56, 40]) } };
 }
 
-function makeLoftedTorso(rings, mainCol, bellyCol, backCol, bellyAngle = 1.05, backAngle = 0.95) {
-  return makeColoredLoftGeo(rings, 24, (ring, t, a) => {
-    const ca = Math.cos(a), sa = Math.sin(a);
-    const [sx, sz] = squircle(ca, sa, ring.p || 2.65);
-    // Crisp Z-A color-blocking: front belly bib (+z: sa > 0) & optional dorsal saddle (-z: sa < 0)
-    let hex = mainCol;
-    if (bellyCol && sa > Math.cos(bellyAngle) && t > 0.14 && t < 0.88) hex = bellyCol;
-    else if (backCol && sa < -Math.cos(backAngle) && t > 0.16 && t < 0.84) hex = backCol;
-    return [sx * ring.rx, ring.y, ring.z + sz * ring.rz, hex];
-  });
-}
-
-function buildAxolotlBodyGeo(n) {
-  const belly = lerpColor(n.col, '#ffffff', 0.72);
-  const footCol = lerpColor(n.col, n.gill, 0.28);
-  const tailCol = lerpColor(n.gill, '#ffffff', 0.25);
-  const torsoRings = [];
-  for (let i = 0; i <= 18; i++) {
-    const t = i / 18;
-    const cap = Math.sin(Math.pow(t, 0.72) * Math.PI);
-    const pear = 1 + 0.18 * Math.exp(-(((t - 0.34) / 0.22) ** 2));
-    torsoRings.push({ y: lerp(0.14, 1.08, t), z: 0, rx: Math.max(0.002, 0.40 * cap * pear), rz: Math.max(0.002, 0.36 * cap * pear), p: 2.65 });
-  }
-  const parts = [
-    { geo: makeLoftedTorso(torsoRings, n.col, belly, lerpColor(n.col, n.gill, 0.14), 0.88, 0.85), disposeGeo: true }
-  ];
-  for (const s of [-1, 1]) {
-    parts.push({ geo: makeNpcLimbGeo(0.115, 0.105, 0.32, n.col, footCol, 0.08), pos: [s * 0.20, 0.0, 0.03], disposeGeo: true });
-    if (!(n.wand && s > 0)) {
-      parts.push({ geo: makeNpcLimbGeo(0.105, 0.082, 0.36, n.col, footCol, 0.02), pos: [s * 0.38, 0.76, 0.08], rot: [0.32, 0, s * -0.58], disposeGeo: true });
-    }
-  }
-  if (n.wand) addWandParts(parts, n.col);
-  // Sculpted tapered axolotl tail with dorsal fin ridge
-  const tailCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0.30, -0.24),
-    new THREE.Vector3(0, 0.34, -0.58),
-    new THREE.Vector3(0.08, 0.44, -0.86),
-    new THREE.Vector3(0.14, 0.56, -1.08)
-  ]);
-  const tailRings = [];
-  for (let i = 0; i <= 14; i++) {
-    const t = i / 14;
-    const pt = tailCurve.getPoint(t);
-    const r = lerp(0.17, 0.03, Math.pow(t, 0.85));
-    tailRings.push({ pt, rx: r * 0.78, ry: r * 1.15, fin: Math.sin(t * Math.PI) * 0.14 });
-  }
-  parts.push({
-    geo: makeColoredLoftGeo(tailRings, 14, (ring, _t, a) => {
-      const ca = Math.cos(a), sa = Math.sin(a);
-      const finLift = sa > 0.35 ? ring.fin * Math.pow((sa - 0.35) / 0.65, 1.4) : 0;
-      return [ring.pt.x + ca * ring.rx, ring.pt.y + sa * ring.ry + finLift, ring.pt.z, sa > 0.45 ? tailCol : n.col];
-    }),
-    disposeGeo: true
-  });
-  return mergeVertexParts(parts, { withGlow: true });
-}
-
-function buildWalrusBodyGeo(n) {
-  const belly = lerpColor(n.col, '#fff5eb', 0.68);
-  const darkCol = lerpColor(n.col, '#3d2418', 0.36);
-  const torsoRings = [];
-  for (let i = 0; i <= 20; i++) {
-    const t = i / 20;
-    const cap = Math.sin(Math.pow(t, 0.68) * Math.PI);
-    const chonk = 1 + 0.24 * Math.exp(-(((t - 0.28) / 0.22) ** 2));
-    torsoRings.push({ y: lerp(0.08, 1.10, t), z: lerp(-0.04, 0.03, t), rx: Math.max(0.002, 0.50 * cap * chonk), rz: Math.max(0.002, 0.46 * cap * chonk), p: 2.55 });
-  }
-  const parts = [
-    { geo: makeLoftedTorso(torsoRings, n.col, belly, darkCol, 0.92, 0.72), disposeGeo: true }
-  ];
-  for (const s of [-1, 1]) {
-    parts.push({ geo: makeNpcLimbGeo(0.15, 0.10, 0.48, n.col, darkCol, 0.04), pos: [s * 0.48, 0.80, 0.10], rot: [0.25, s * -0.25, s * -0.68], disposeGeo: true });
-    parts.push({ geo: makeNpcLimbGeo(0.14, 0.15, 0.20, darkCol, darkCol, 0.16), pos: [s * 0.25, 0.0, 0.16], rot: [0, s * 0.26, 0], disposeGeo: true });
-    parts.push({ geo: makeNpcLimbGeo(0.13, 0.14, 0.34, darkCol, darkCol, 0.04), pos: [s * 0.15, 0.14, -0.48], rot: [-1.32, s * -0.38, 0], disposeGeo: true });
-  }
-  if (n.beanie) {
-    parts.push({ geo: new THREE.TorusGeometry(0.34, 0.065, 8, 20), pos: [0, 1.07, 0.05], rot: [Math.PI / 2, 0, 0], color: '#e63946', disposeGeo: true });
-    parts.push({ geo: new THREE.BoxGeometry(0.15, 0.32, 0.06), pos: [0.22, 0.88, 0.24], rot: [-0.25, 0.3, -0.22], color: '#e63946', disposeGeo: true });
-  }
-  return mergeVertexParts(parts, { withGlow: true });
-}
-
-function buildWolfBodyGeo(n) {
-  const belly = lerpColor(n.col, '#ffffff', 0.74);
-  const sockCol = lerpColor(n.col, '#ffffff', 0.62);
-  const darkCol = lerpColor(n.col, '#241b35', 0.30);
-  const torsoRings = [];
-  for (let i = 0; i <= 18; i++) {
-    const t = i / 18;
-    const cap = Math.sin(Math.pow(t, 0.74) * Math.PI);
-    const chest = 1 + 0.14 * Math.exp(-(((t - 0.68) / 0.22) ** 2));
-    torsoRings.push({ y: lerp(0.14, 1.06, t), z: 0, rx: Math.max(0.002, 0.37 * cap * chest), rz: Math.max(0.002, 0.36 * cap * chest), p: 2.75 });
-  }
-  const parts = [
-    { geo: makeLoftedTorso(torsoRings, n.col, belly, darkCol, 0.90, 0.80), disposeGeo: true }
-  ];
-  for (let i = -2; i <= 2; i++) {
-    parts.push({ geo: new THREE.ConeGeometry(0.085, 0.19, 8), pos: [i * 0.11, 0.96 - Math.abs(i) * 0.02, 0.24 - Math.abs(i) * 0.04], rot: [2.45, i * -0.18, i * -0.22], color: belly, disposeGeo: true });
-  }
-  for (const s of [-1, 1]) {
-    parts.push({ geo: makeNpcLimbGeo(0.11, 0.10, 0.32, n.col, sockCol, 0.07), pos: [s * 0.18, 0.0, 0.03], disposeGeo: true });
-    parts.push({ geo: makeNpcLimbGeo(0.095, 0.08, 0.34, n.col, sockCol, 0.02), pos: [s * 0.36, 0.78, 0.08], rot: [0.34, 0, s * -0.48], disposeGeo: true });
-  }
-  // Lush lofted curved baby-wolf tail with cream tip
-  const tailCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0.32, -0.26),
-    new THREE.Vector3(0, 0.44, -0.58),
-    new THREE.Vector3(0.06, 0.68, -0.82),
-    new THREE.Vector3(0.10, 0.92, -0.88)
-  ]);
-  const tailRings = [];
-  for (let i = 0; i <= 14; i++) {
-    const t = i / 14;
-    const pt = tailCurve.getPoint(t);
-    const bulge = Math.sin(Math.pow(t, 0.75) * Math.PI);
-    tailRings.push({ pt, r: Math.max(0.005, 0.21 * bulge), col: t > 0.68 ? belly : (t < 0.25 ? darkCol : n.col) });
-  }
-  parts.push({
-    geo: makeColoredLoftGeo(tailRings, 14, (ring, _t, a) => {
-      const [sx, sy] = squircle(Math.cos(a), Math.sin(a), 2.4);
-      return [ring.pt.x + sx * ring.r, ring.pt.y + sy * ring.r, ring.pt.z, ring.col];
-    }),
-    disposeGeo: true
-  });
-  return mergeVertexParts(parts, { withGlow: true });
-}
-
-function buildNpcBodyGeo(n) {
-  if (n.species === 'walrus') return buildWalrusBodyGeo(n);
-  if (n.species === 'wolf') return buildWolfBodyGeo(n);
-  return buildAxolotlBodyGeo(n);
-}
-
-function addNpcGillsAndHeadAccessory(parts, n) {
-  const tipCol = lerpColor(n.gill, '#ffffff', 0.28);
-  for (const s of [-1, 1]) {
-    for (let i = -1; i <= 1; i++) {
-      const a = i * 0.34;
-      const p0 = [s * 0.50, 0.40 + i * 0.12, 0.02];
-      const p1 = [s * 0.72, 0.46 + i * 0.18, -0.04];
-      const p2 = [s * 0.90, 0.49 + i * 0.24, -0.10];
-      parts.push(...makeTubeArc([p0, p1, p2], 0.036, n.gill));
-      parts.push({ geo: new THREE.SphereGeometry(0.056, 10, 8), pos: p2, color: tipCol, disposeGeo: true });
-      parts.push({ geo: new THREE.CapsuleGeometry(0.018, 0.07, 4, 6), pos: [(p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5 + 0.04, p1[2]], rot: [0, 0, s * (a - 0.5)], color: tipCol, disposeGeo: true });
-    }
-  }
-  if (n.wand) {
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * TAU;
-      parts.push({ geo: new THREE.SphereGeometry(0.068, 10, 8), pos: [0.28 + Math.cos(a) * 0.08, 0.86 + Math.sin(a) * 0.04, 0.16 + Math.sin(a) * 0.06], scale: [1.1, 0.55, 1.1], color: '#ff8fab', disposeGeo: true });
-    }
-    parts.push({ geo: new THREE.SphereGeometry(0.052, 10, 8), pos: [0.28, 0.88, 0.17], color: '#ffd166', disposeGeo: true });
-  } else if (n.bow) {
-    parts.push({ geo: new THREE.TorusGeometry(0.075, 0.036, 8, 16), pos: [0, 0.92, 0.06], rot: [0, Math.PI / 2, 0], color: '#ff8fab', disposeGeo: true });
-    parts.push({ geo: makeHeartShapeGeo(0.055, 0.02), pos: [0, 0.92, 0.14], color: '#ffe5ec', disposeGeo: true });
-    for (const s of [-1, 1]) {
-      parts.push({ geo: new THREE.SphereGeometry(0.18, 14, 12), pos: [s * 0.19, 0.95, 0.05], rot: [0, 0, s * 0.25], scale: [1.18, 0.72, 0.52], color: '#ff4d88', disposeGeo: true });
-      parts.push({ geo: new THREE.BoxGeometry(0.09, 0.18, 0.03), pos: [s * 0.09, 0.86, 0.02], rot: [-0.35, 0, s * 0.35], color: '#ff4d88', disposeGeo: true });
-    }
-  } else if (n.id === 'pip') {
-    const pad = new THREE.CylinderGeometry(0.36, 0.35, 0.055, 22);
-    const pPos = pad.attributes.position;
-    for (let i = 0; i < pPos.count; i++) {
-      const px = pPos.getX(i), pz = pPos.getZ(i);
-      const a = Math.atan2(pz, px);
-      const notch = a > 1.0 && a < 1.55 ? 0.52 : 1 + 0.05 * Math.sin(a * 8);
-      pPos.setX(i, px * notch); pPos.setZ(i, pz * notch);
-    }
-    pad.computeVertexNormals();
-    parts.push({ geo: pad, pos: [0.02, 0.90, 0.04], rot: [0.12, 0.2, -0.16], color: '#52b788', disposeGeo: true });
-    parts.push({ geo: new THREE.SphereGeometry(0.085, 12, 10), pos: [0.12, 0.95, 0.10], scale: [1.1, 0.85, 1.1], color: '#e0fbfc', disposeGeo: true });
-  }
-}
-
-function makeSquircleHeadGeo(rx, ry, rz, mainCol, colorFn, p = 2.65) {
-  const rings = [];
-  const N = 18;
-  for (let i = 0; i <= N; i++) {
-    const t = i / N;
-    const cap = Math.sin(Math.pow(t, 0.78) * Math.PI);
-    rings.push({ y: 0.42 + lerp(-ry, ry, t), rx: Math.max(0.002, rx * cap), rz: Math.max(0.002, rz * cap), t });
-  }
-  return makeColoredLoftGeo(rings, 24, (ring, t, a) => {
-    const ca = Math.cos(a), sa = Math.sin(a);
-    const [sx, sz] = squircle(ca, sa, p);
-    const vx = sx * ring.rx, vy = ring.y, vz = sz * ring.rz;
-    return [vx, vy, vz, colorFn ? colorFn(sx, t, sz) : mainCol];
-  });
-}
-
-function buildWalrusHeadGeo(n) {
-  const padCol = lerpColor(n.col, '#fff3e6', 0.52);
-  const cheekCol = lerpColor(n.gill, '#ff85b3', 0.42);
-  const darkCol = lerpColor(n.col, '#3d2418', 0.28);
-  const noseCol = '#3b1f1a';
-  const parts = [
-    { geo: makeSquircleHeadGeo(0.55, 0.46, 0.48, n.col, (_sx, t, sz) => (t > 0.72 ? darkCol : (sz > 0.45 && t < 0.48 ? padCol : n.col)), 2.6), disposeGeo: true },
-    { geo: new THREE.SphereGeometry(0.095, 14, 10), pos: [0, 0.43, 0.47], scale: [1.35, 0.82, 0.65], color: noseCol, disposeGeo: true }
-  ];
-  for (const s of [-1, 1]) {
-    parts.push({ geo: new THREE.SphereGeometry(0.165, 16, 12), pos: [s * 0.145, 0.30, 0.42], scale: [1.05, 0.88, 0.80], color: padCol, disposeGeo: true });
-    parts.push({ geo: new THREE.SphereGeometry(0.095, 12, 10), pos: [s * 0.35, 0.36, 0.35], scale: [1.1, 0.72, 0.40], color: cheekCol, disposeGeo: true });
-    const tuskPts = [[s * 0.13, 0.21, 0.43], [s * 0.145, 0.05, 0.45], [s * 0.135, -0.10, 0.40]];
-    parts.push(...makeTubeArc(tuskPts, 0.044, '#fffdf5'));
-    parts.push({ geo: new THREE.ConeGeometry(0.044, 0.11, 10), pos: [s * 0.132, -0.15, 0.38], rot: [2.85, 0, s * -0.1], color: '#fffdf5', disposeGeo: true });
-    for (let wi = 0; wi < 4; wi++) {
-      const wy = 0.34 - wi * 0.036, wz = 0.48 - wi * 0.015;
-      parts.push(...makeTubeArc([[s * 0.16, wy, wz], [s * (0.31 + wi * 0.02), wy - 0.02, wz - 0.04]], 0.010, '#f7ede2'));
-    }
-    parts.push({ geo: new THREE.SphereGeometry(0.072, 10, 8), pos: [s * 0.48, 0.52, -0.06], scale: [0.55, 0.85, 0.85], color: darkCol, disposeGeo: true });
-  }
-  if (n.beanie) {
-    parts.push({ geo: new THREE.SphereGeometry(0.42, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), pos: [0, 0.64, -0.02], rot: [-0.14, 0, 0], color: '#e63946', disposeGeo: true });
-    parts.push({ geo: new THREE.TorusGeometry(0.39, 0.075, 8, 22), pos: [0, 0.68, -0.02], rot: [Math.PI / 2 - 0.14, 0, 0], color: '#ffd166', disposeGeo: true });
-    parts.push({ geo: new THREE.SphereGeometry(0.11, 12, 10), pos: [0, 1.05, -0.08], color: '#fff8f0', disposeGeo: true });
-  }
-  return mergeVertexParts(parts);
-}
-
-function buildWolfHeadGeo(n) {
-  const creamCol = lerpColor(n.col, '#ffffff', 0.74);
-  const darkCol = lerpColor(n.col, '#241b35', 0.34);
-  const earInner = '#ffafcc';
-  const cheekCol = lerpColor(n.gill, '#ff9ebb', 0.45);
-  // Lofted canine skull flowing smoothly into a blunt tapered puppy muzzle
-  const rings = [];
-  for (let i = 0; i <= 22; i++) {
-    const t = i / 22; // -z back of skull -> +z snout tip
-    const z = lerp(-0.42, 0.62, t);
-    const backCap = t < 0.18 ? Math.sin((t / 0.18) * Math.PI * 0.5) : 1;
-    const frontCap = t > 0.86 ? Math.cos(((t - 0.86) / 0.14) * Math.PI * 0.5) : 1;
-    const cap = backCap * frontCap;
-    const snout = smoothStep((t - 0.46) / 0.42);
-    rings.push({
-      z,
-      rx: Math.max(0.002, cap * lerp(0.50, 0.21, snout)),
-      ry: Math.max(0.002, cap * lerp(0.45, 0.19, snout)),
-      yCtr: lerp(0.44, 0.31, snout),
-      p: lerp(2.5, 3.0, snout),
-      snout
-    });
-  }
-  const skullGeo = makeColoredLoftGeo(rings, 24, (ring, t, a) => {
-    const ca = Math.cos(a), sa = Math.sin(a);
-    const [sx, sy] = squircle(ca, sa, ring.p);
-    let hex = n.col;
-    if (sy < -0.12 && t > 0.42) hex = creamCol;
-    else if (sy > 0.45 && Math.abs(sx) < 0.45 && t > 0.18 && t < 0.72) hex = darkCol;
-    return [sx * ring.rx, ring.yCtr + sy * ring.ry, ring.z, hex];
-  });
-  const smilePts = [[-0.10, 0.26, 0.56], [-0.04, 0.235, 0.585], [0, 0.24, 0.59], [0.04, 0.235, 0.585], [0.10, 0.26, 0.56]];
-  const parts = [
-    { geo: skullGeo, disposeGeo: true },
-    { geo: new THREE.SphereGeometry(0.065, 12, 10), pos: [0, 0.35, 0.605], scale: [1.2, 0.85, 0.8], color: '#241032', disposeGeo: true },
-    ...makeTubeArc(smilePts, 0.014, '#3d1c4a')
-  ];
-  for (const s of [-1, 1]) {
-    parts.push({ geo: new THREE.ConeGeometry(0.16, 0.38, 12), pos: [s * 0.31, 0.90, -0.04], rot: [0.08, 0, s * -0.34], color: darkCol, disposeGeo: true });
-    parts.push({ geo: new THREE.ConeGeometry(0.10, 0.26, 10), pos: [s * 0.30, 0.88, 0.02], rot: [0.12, 0, s * -0.34], color: earInner, disposeGeo: true });
-    parts.push({ geo: new THREE.ConeGeometry(0.10, 0.20, 8), pos: [s * 0.46, 0.34, 0.10], rot: [0, 0, s * -1.35], color: creamCol, disposeGeo: true });
-    parts.push({ geo: new THREE.SphereGeometry(0.085, 12, 10), pos: [s * 0.31, 0.31, 0.33], rot: [0, s * 0.55, 0], scale: [1.1, 0.7, 0.30], color: cheekCol, disposeGeo: true });
-    parts.push({ geo: new THREE.CapsuleGeometry(0.022, 0.075, 5, 8), pos: [s * 0.21, 0.56, 0.36], rot: [0, s * 0.35, s * 1.25], color: darkCol, disposeGeo: true });
-  }
-  if (n.id === 'pip') {
-    const pad = new THREE.CylinderGeometry(0.32, 0.31, 0.05, 20);
-    parts.push({ geo: pad, pos: [0.02, 0.86, 0.02], rot: [0.12, 0.2, -0.16], color: '#52b788', disposeGeo: true });
-    parts.push({ geo: new THREE.SphereGeometry(0.075, 10, 8), pos: [0.10, 0.91, 0.08], color: '#e0fbfc', disposeGeo: true });
-  }
-  return mergeVertexParts(parts);
-}
-
-function buildNpcHeadGeo(n) {
-  if (n.species === 'walrus') return buildWalrusHeadGeo(n);
-  if (n.species === 'wolf') return buildWolfHeadGeo(n);
-  const cheekCol = lerpColor(n.gill, '#ff85b3', 0.45);
-  const noseCol = lerpColor(n.col, '#59183a', 0.45);
-  const crownCol = lerpColor(n.col, n.gill, 0.22);
-  const chinCol = lerpColor(n.col, '#ffffff', 0.58);
-  const smilePts = [[-0.14, 0.33, 0.43], [-0.07, 0.295, 0.46], [0, 0.285, 0.465], [0.07, 0.295, 0.46], [0.14, 0.33, 0.43]];
-  const parts = [
-    { geo: makeSquircleHeadGeo(0.58, 0.45, 0.46, n.col, (_sx, t, sz) => (t > 0.72 ? crownCol : (t < 0.26 && sz > 0.2 ? chinCol : n.col)), 2.75), disposeGeo: true },
-    ...makeTubeArc(smilePts, 0.017, '#59183a')
-  ];
-  for (const s of [-1, 1]) {
-    parts.push({ geo: new THREE.SphereGeometry(0.11, 12, 10), pos: [s * 0.34, 0.30, 0.37], rot: [0, s * 0.48, 0], scale: [1.15, 0.72, 0.32], color: cheekCol, disposeGeo: true });
-    parts.push({ geo: new THREE.SphereGeometry(0.018, 8, 6), pos: [s * 0.055, 0.385, 0.465], scale: [1, 1, 0.5], color: noseCol, disposeGeo: true });
-  }
-  addNpcGillsAndHeadAccessory(parts, n);
-  return mergeVertexParts(parts);
-}
-
-function buildNpcEyesGeo(n) {
+function npcLegs(pal, o = {}) {
   const parts = [];
-  if (n.shades) {
-    const zOff = n.species === 'walrus' ? 0.03 : 0;
-    const yOff = n.species === 'walrus' ? 0.05 : 0;
-    for (const s of [-1, 1]) {
-      parts.push({ geo: makeStarShapeGeo(0.165, 0.088, 5, 0.036), pos: [s * 0.215, 0.01 + yOff, 0.475 + zOff], rot: [0, s * 0.22, s * -0.10], color: '#ff2a6d', disposeGeo: true });
-      parts.push({ geo: new THREE.BoxGeometry(0.095, 0.022, 0.018), pos: [s * 0.20, 0.05 + yOff, 0.515 + zOff], rot: [0, s * 0.22, 0.52], color: '#fff0f6', disposeGeo: true });
-      parts.push({ geo: new THREE.CylinderGeometry(0.014, 0.014, 0.46, 6), pos: [s * 0.39, 0.03 + yOff, 0.24 + zOff], rot: [Math.PI / 2, 0, s * -0.18], color: '#ffd166', disposeGeo: true });
-    }
-    parts.push({ geo: new THREE.CylinderGeometry(0.016, 0.016, 0.16, 8), pos: [0, 0.025 + yOff, 0.50 + zOff], rot: [0, 0, Math.PI / 2], color: '#ffd166', disposeGeo: true });
-    return mergeVertexParts(parts);
-  }
-  const ez = n.species === 'walrus' ? 0.455 : (n.species === 'wolf' ? 0.355 : 0.435);
-  const ey = n.species === 'walrus' ? 0.055 : (n.species === 'wolf' ? 0.045 : 0.0);
-  const ex = n.species === 'wolf' ? 0.215 : 0.220;
+  const x = o.x ?? 0.17;
   for (const s of [-1, 1]) {
-    parts.push(...makeAnimeEyeParts({
-      side: s,
-      pos: [s * ex, ey, ez],
-      rot: [0, s * (n.species === 'wolf' ? 0.38 : 0.28), 0],
-      size: 0.086,
-      irisCol: n.gill,
-      lashes: n.bow ? 3 : 0
-    }));
+    parts.push({ geo: tubeGeo({ pts: [[s * x, o.top ?? 0.52, 0], [s * (x + 0.01), 0.3, 0.01], [s * (x + 0.015), 0.12, 0.03]], r: o.r ?? 0.105, segs: 8, radial: 16, capEnd: false, col: o.legCol || pal.main }) });
+    const foot = makeBlob({ c: [s * (x + 0.015), 0.07, 0.08], r: o.footR || [0.13, 0.08, 0.17], bumps: [{ d: [0, 0, 1], a: 0.06, w: 40 }], warp: (p) => { if (p.y < 0) p.y *= 0.55; } });
+    parts.push({ geo: blobGeo(foot, (d) => layers(o.footCol || pal.main, [o.toeCol || pal.main, o.toeCol ? smooth(0.5, 0.66, d.z) : 0]), [30, 20]) });
   }
-  return mergeVertexParts(parts);
+  return parts;
+}
+
+// Arm from shoulder through elbow to hand; pose overrides per side
+function npcArm(pal, s, o = {}) {
+  const sh = o.shoulder || [s * 0.31, 1.0, 0.02];
+  const el = o.elbow || [s * 0.42, 0.84, 0.07];
+  const hd = o.hand || [s * 0.45, 0.68, 0.11];
+  return {
+    geo: tubeGeo({
+      pts: [sh, el, hd], r: t => lerp(o.r0 ?? 0.092, o.r1 ?? 0.084, t), segs: 12, radial: 16,
+      sx: o.flat ? 0.4 : 1, up: o.flat ? [0, 0, 1] : [0, 1, 0],
+      paint: (t) => layers(o.col || pal.main, [o.handCol || pal.main, o.handCol ? smooth(0.78, 0.88, t) : 0])
+    })
+  };
+}
+
+function ringTube(y, rx, rz, r, paint, z0 = 0, n = 14) {
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * TAU;
+    pts.push([Math.sin(a) * rx, y + Math.cos(a * 2) * 0.004, z0 + Math.cos(a) * rz]);
+  }
+  return { geo: tubeGeo({ pts, r, segs: n * 3, radial: 12, capStart: false, capEnd: false, paint }) };
+}
+
+// ---------------------------------------------------------------------------
+// AXOLOTL (Lottie, Mimi)
+// ---------------------------------------------------------------------------
+function buildAxolotlNpc(n, pal) {
+  const gill = tone(n.gill, { s: 1.1 });
+  const fin = mixHex(n.gill, '#ffffff', 0.5);
+  const head = makeBlob({ c: [0, 0.42, 0.03], r: [0.6, 0.4, 0.48], e: 0.95, bumps: [{ d: dir(55, -18), a: 0.05, w: 30 }, { d: dir(-55, -18), a: 0.05, w: 30 }] });
+  const headGeo = blobGeo(head, (d) => {
+    const [y, p] = yawPitch(d);
+    return layers(mixC(pal.main, pal.dark, smooth(0.55, 1, d.y) * 0.35), [pal.light, smooth(-16, -26, p) * smooth(100, 80, Math.abs(y))]);
+  }, [84, 56]);
+  const headParts = [{ geo: headGeo }, ...featheryGills(head, pal.main, gill, 1.5, { yaw: 84, fil: 8 })];
+  const torso = npcTorso(pal);
+  const handCol = mixHex(pal.main, gill, 0.3);
+  const body = [
+    torso.part,
+    ...npcLegs(pal, { footCol: handCol }),
+    { geo: tubeGeo({
+      pts: [[0, 1.02, -0.2], [0, 0.78, -0.3], [0, 0.52, -0.36], [0, 0.36, -0.56], [0, 0.34, -0.8], [0, 0.42, -0.98]],
+      r: t => (0.045 + 0.1 * smooth(0, 0.45, t)) * (1 - smooth(0.45, 1, t) * 0.86),
+      sx: t => 1.0 + 0.9 * smooth(0.1, 0.6, t), sy: 0.5, up: [0, 0, -1], segs: 30, radial: 18,
+      paint: (t, nd, ang) => layers(pal.main, [fin, smooth(0.72, 0.9, Math.abs(Math.cos(ang))) * smooth(0.05, 0.2, t)])
+    }) }
+  ];
+  const extraFace = [];
+  if (n.wand) {
+    // Right arm raised forward holding the Spa Guardian star wand
+    body.push(npcArm(pal, -1, { handCol }));
+    body.push(npcArm(pal, 1, { elbow: [0.44, 0.86, 0.16], hand: [0.44, 0.88, 0.34], handCol }));
+    body.push({ geo: tubeGeo({ pts: [[0.44, 0.78, 0.37], [0.46, 1.04, 0.4], [0.48, 1.3, 0.42]], r: 0.02, segs: 6, radial: 10, col: '#ffd45c' }), gloss: 0.9 });
+    body.push(prim.torus(0.07, 0.02, [0.48, 1.32, 0.42], '#ff9ecf', { rot: [Math.PI / 2, 0, 0], gloss: 0.6 }));
+    body.push({ geo: starShapeGeo(0.13, 0.06, 5, 0.045), pos: [0.48, 1.42, 0.43], color: '#fff3b0', glow: 1.4, gloss: 0.6 });
+    // Fluffy spa towel draped around the neck
+    body.push(ringTube(1.14, 0.27, 0.24, 0.06, (t) => (Math.sin(t * TAU * 5) > 0.5 ? '#ff9ecf' : '#ffffff'), 0.0));
+    body.push({ geo: heartShapeGeo(0.05, 0.025), pos: [0, 1.0, 0.33], color: '#ff4d88', gloss: 0.8 });
+    extraFace.push(...[-1, 1].map(s => ({ d: [s * 52, -6], size: [8, 6], tile: blushTile('freckles', '#ffd166', s < 0), lift: 0.0052 })));
+  } else {
+    body.push(npcArm(pal, -1, { handCol }), npcArm(pal, 1, { handCol }));
+  }
+  if (n.bow) {
+    headParts.push({ geo: bowGeo(gill, 2.3), pos: onSurf(head, dir(-34, 52), 0.02).toArray(), rot: [-0.4, -0.5, 0.35] });
+    for (let i = 0; i < 13; i++) {
+      const a = ((i / 12) - 0.5) * Math.PI * 1.15;
+      body.push(prim.sphere(0.03, [Math.sin(a) * 0.29, 1.1 - Math.cos(a) * 0.05, Math.cos(a) * 0.26], '#fff6fb', { gloss: 0.9 }));
+    }
+  }
+  return {
+    head, headParts, body,
+    face: {
+      eyes: { d: [36, 6], size: [12, 15], style: n.bow ? 'lash' : 'round', iris: tone(n.gill, { l: 0.75 }), roll: n.bow ? 6 : 2 },
+      mouth: { d: [0, -12], size: [22, 5], kind: 'wide' },
+      blush: { d: [52, -6], size: [9, 6], kind: 'soft', col: '#ff6f9c' },
+      sing: { d: [0, -14], size: [9, 8] },
+      extra: extraFace
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------
+// BABY WOLF (Pip, Kiki, Luna)
+// ---------------------------------------------------------------------------
+function buildWolfNpc(n, pal) {
+  const cream = '#fff6ec';
+  const head = makeBlob({
+    c: [0, 0.42, 0.02], r: [0.5, 0.42, 0.44], e: 0.97,
+    bumps: [{ d: dir(0, -14), a: 0.26, w: 20 }, { d: dir(0, -20), a: 0.12, w: 14 }, { d: dir(62, -22), a: 0.1, w: 22 }, { d: dir(-62, -22), a: 0.1, w: 22 }]
+  });
+  const brows = [dir(21, 27), dir(-21, 27)];
+  const headGeo = blobGeo(head, (d) => {
+    const [y, p] = yawPitch(d);
+    const lower = Math.max(smooth(-2, -12, p) * smooth(88, 74, Math.abs(y)), edge(patch(d, 0, -15, 20, 15)));
+    return layers(mixC(pal.main, pal.dark, smooth(0.3, 0.75, d.y)), [cream, Math.max(lower, spotW(d, brows, 6, 2))]);
+  }, [84, 56]);
+  const earOpts = { yaw: 34, pitch: 46, len: 0.38, out: 0.11, r: 0.19, col: pal.main, inner: cream, tip: pal.dark, tipFrom: 0.7, innerTo: 0.66 };
+  const headParts = [{ geo: headGeo }, pointyEar(head, -1, earOpts), pointyEar(head, 1, earOpts)];
+  for (const s of [-1, 1]) {
+    for (const [pitch, dy, len] of [[-6, -0.15, 0.11], [-18, -0.45, 0.12], [-30, -0.8, 0.09]]) {
+      const b = onSurf(head, dir(s * 78, pitch), 0.08);
+      const dd = new THREE.Vector3(s, dy, -0.15).normalize();
+      headParts.push({ geo: tubeGeo({ pts: [b, b.clone().addScaledVector(dd, len * 0.6), b.clone().addScaledVector(dd, len)], r: t => 0.05 * (1 - t), segs: 8, radial: 10, capStart: false, capEnd: false, paint: (t) => mixC(pal.main, cream, smooth(0.3, 1, t)) }) });
+    }
+  }
+  const torso = npcTorso(pal, { belly: cream });
+  const ruff = makeBlob({ c: [0, 1.06, 0.18], r: [0.26, 0.17, 0.14], bumps: [-50, -25, 0, 25, 50].map(a => ({ d: dir(a, -55), a: 0.3, w: 12 })) });
+  const body = [
+    torso.part,
+    { geo: blobGeo(ruff, () => cream, [36, 24]) },
+    ...npcLegs(pal, { toeCol: cream }),
+    npcArm(pal, -1, { handCol: cream }), npcArm(pal, 1, { handCol: cream }),
+    { geo: tubeGeo({ pts: [[0, 0.6, -0.26], [0, 0.62, -0.46], [0, 0.82, -0.6], [0.04, 1.02, -0.54], [0.08, 1.1, -0.42]], r: t => 0.08 + 0.13 * Math.sin(Math.PI * Math.pow(t, 0.8)), segs: 28, radial: 18, paint: (t) => layers(pal.main, [cream, smooth(0.7, 0.8, t)]) }) }
+  ];
+  const extra = [];
+  if (n.id === 'pip') {
+    // Neckerchief bandana
+    const band = makeBlob({ c: [0, 1.06, 0.27], r: [0.17, 0.15, 0.04], rot: [0.35, 0, 0], warp: (p) => { if (p.y < 0) { p.x *= 1 + p.y * 3.5; } } });
+    body.push({ geo: blobGeo(band, (d) => layers(pal.acc, ['#ffffff', spotW(d, fibDirs(10, 2), 9, 2)]), [24, 18]) });
+    body.push(ringTube(1.15, 0.25, 0.22, 0.045, () => pal.acc, 0.02));
+  } else if (n.id === 'kiki') {
+    // Explorer scarf with flowing tails + satchel
+    body.push(ringTube(1.15, 0.27, 0.24, 0.07, (t) => (Math.sin(t * TAU * 6) > 0.4 ? '#ffffff' : pal.acc), 0.02));
+    body.push({ geo: tubeGeo({ pts: [[0.12, 1.12, -0.2], [0.18, 1.0, -0.34], [0.22, 0.84, -0.4]], r: 0.055, sx: 0.4, up: [1, 0, 0], segs: 10, radial: 12, col: pal.acc }) });
+    const strapPts = [dir(-38, 62), dir(-20, 36), dir(0, 14), dir(24, -8), dir(52, -26), dir(80, -36)].map(d => onSurf(torso.bl, d, -0.05));
+    body.push({ geo: tubeGeo({ pts: strapPts, r: 0.024, segs: 24, radial: 8, col: '#8a5a44' }) });
+    const bag = makeBlob({ c: offset(onSurf(torso.bl, dir(88, -34), -0.12), 0, 0, 0).toArray(), r: [0.07, 0.12, 0.11], e: 0.85 });
+    body.push({ geo: blobGeo(bag, (d) => layers('#c98a5a', ['#8a5a44', smooth(0.45, 0.65, d.y)]), [20, 14]) });
+  } else if (n.id === 'luna') {
+    extra.push({ d: [0, 30], size: [9, 9], tile: markTile('moon', '#ffd45c', '#ffffff') });
+    headParts.push({ geo: blossomGeoNpc('#c77dff', '#ffd166', 1.6), pos: onSurf(head, dir(-46, 34), 0.0).toArray(), rot: eulerFacing(dir(-46, 34), 0.4) });
+  }
+  return {
+    head, headParts, body,
+    face: {
+      eyes: { d: [26, 7], size: [13, 16], style: 'round', iris: tone(n.gill, { l: 0.85 }), roll: 4 },
+      mouth: { d: [0, -27], size: [7, 4], kind: 'cat' },
+      nose: { d: [0, -11], size: [5.5, 4], col: '#2a1328' },
+      blush: { d: [46, -14], size: [9, 6], kind: 'soft', col: '#ff7fb0' },
+      sing: { d: [0, -28], size: [8, 7] },
+      extra
+    }
+  };
+}
+
+function blossomGeoNpc(petal, center, s = 1) {
+  const parts = [];
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * TAU;
+    const bl = makeBlob({ c: [Math.cos(a) * 0.055 * s, Math.sin(a) * 0.055 * s, 0], r: [0.058 * s, 0.04 * s, 0.016 * s], rot: [0, 0, a] });
+    parts.push({ geo: blobGeo(bl, (d) => mixC(petal, '#ffffff', smooth(0.3, -0.6, d.x) * 0.4), [16, 10]) });
+  }
+  parts.push(prim.sphere(0.028 * s, [0, 0, 0.012 * s], center, { scale: [1, 1, 0.6] }));
+  return mergeParts(parts);
+}
+
+// ---------------------------------------------------------------------------
+// WALRUS (Sunny, Barnaby)
+// ---------------------------------------------------------------------------
+function buildWalrusNpc(n, pal) {
+  const pad = mixHex(pal.main, '#fff4e6', 0.62);
+  const flip = tone(pal.main, { l: 0.74 });
+  const head = makeBlob({ c: [0, 0.38, 0.05], r: [0.54, 0.44, 0.48], e: 0.97, bumps: [{ d: dir(0, -16), a: 0.08, w: 30 }] });
+  const headGeo = blobGeo(head, (d) => mixC(pal.main, pal.dark, smooth(0.5, 1, d.y) * 0.3), [84, 56]);
+  const headParts = [{ geo: headGeo }];
+  const pads = [-1, 1].map(s => {
+    const c = onSurf(head, dir(s * 15, -22), 0.16).add(new THREE.Vector3(0, 0, 0.03));
+    return makeBlob({ c: c.toArray(), r: [0.17, 0.14, 0.13], rot: [0, s * 0.25, 0] });
+  });
+  for (const p of pads) headParts.push({ geo: blobGeo(p, () => pad, [32, 24]) });
+  for (const s of [-1, 1]) {
+    const b = new THREE.Vector3(s * 0.11, 0.12, 0.44);
+    headParts.push({ geo: tubeGeo({ pts: [b, offset(b, s * 0.015, -0.13, 0.03), offset(b, s * 0.01, -0.27, 0.0)], r: t => 0.042 * (1 - t) + 0.004, segs: 12, radial: 12, capStart: false, capEnd: false, col: '#fff6e0' }), gloss: 0.35 });
+  }
+  const torso = npcTorso(pal, { r: [0.48, 0.5, 0.42], c: [0, 0.76, 0], pear: 0.1, belly: mixHex(pal.main, '#fff4e6', 0.45), bw: 50, bh: 56 });
+  const body = [torso.part];
+  for (const s of [-1, 1]) {
+    body.push({ geo: tubeGeo({ pts: [[s * 0.18, 0.4, 0], [s * 0.2, 0.2, 0.04], [s * 0.21, 0.08, 0.08]], r: 0.12, segs: 6, radial: 14, capEnd: false, col: pal.main }) });
+    const foot = makeBlob({ c: [s * 0.22, 0.045, 0.16], r: [0.16, 0.05, 0.2], rot: [0, s * -0.3, 0], bumps: [{ d: [0, 0, 1], a: 0.15, w: 30 }] });
+    body.push({ geo: blobGeo(foot, () => flip, [26, 16]) });
+  }
+  const flipper = (s, o = {}) => ({ geo: tubeGeo({ pts: [[s * 0.42, 1.0, 0.02], o.el || [s * 0.56, 0.84, 0.08], o.hand || [s * 0.62, 0.66, 0.12]], r: t => 0.12 * (1 - t * 0.55) + 0.01, sx: 0.4, up: [0, 0, 1], segs: 12, radial: 16, paint: (t) => mixC(pal.main, flip, smooth(0.5, 0.9, t)) }) });
+  const extra = [];
+  if (n.shades) {
+    body.push(flipper(-1), flipper(1));
+    // Star sunglasses: lenses centered on each eye, facing along the eye normal
+    const lens = [];
+    for (const s of [-1, 1]) {
+      const d = dir(s * 30, 14);
+      const c = onSurf(head, d, -0.07);
+      lens.push(c);
+      headParts.push({ geo: starShapeGeo(0.15, 0.075, 5, 0.035), pos: c.toArray(), rot: eulerFacing(d, 0), color: '#ff3f8e', gloss: 0.9 });
+      headParts.push({ geo: tubeGeo({ pts: [offset(c, s * 0.1, 0.02, -0.03), offset(c, s * 0.2, 0.03, -0.18), offset(c, s * 0.24, 0.02, -0.34)], r: 0.014, segs: 6, radial: 8, col: '#ffd45c' }), gloss: 0.9 });
+    }
+    headParts.push({ geo: tubeGeo({ pts: [offset(lens[0], 0.08, 0.01, 0), offset(lens[0].clone().lerp(lens[1], 0.5), 0, 0.03, 0.04), offset(lens[1], -0.08, 0.01, 0)], r: 0.016, segs: 8, radial: 8, col: '#ffd45c' }), gloss: 0.9 });
+    // Aloha lei
+    const lei = ['#ff6fa8', '#ffd166', '#ff9f43', '#c77dff', '#ffffff'];
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * TAU;
+      const p = [Math.sin(a) * 0.4, 1.17 + Math.cos(a * 2) * 0.01 - Math.max(0, Math.cos(a)) * 0.06, Math.cos(a) * 0.36 + 0.02];
+      body.push({ geo: blossomGeoNpc(lei[i % lei.length], '#fff3b0', 0.85), pos: p, rot: eulerFacing(new THREE.Vector3(Math.sin(a), 0.35, Math.cos(a)), a) });
+    }
+  } else {
+    // Barnaby: hot cocoa mug held forward in right flipper
+    body.push(flipper(-1));
+    body.push(flipper(1, { el: [0.58, 0.9, 0.18], hand: [0.5, 0.86, 0.36] }));
+    body.push(prim.cyl(0.085, 0.075, 0.16, [0.46, 0.94, 0.44], '#ff5d5d', { seg: 20 }));
+    body.push(prim.cyl(0.074, 0.074, 0.02, [0.46, 1.015, 0.44], '#7a4a32', { seg: 20 }));
+    body.push(prim.torus(0.045, 0.014, [0.55, 0.94, 0.44], '#ff5d5d', { rot: [0, 0, 0] }));
+    body.push(prim.sphere(0.03, [0.44, 1.035, 0.43], '#ffffff', { scale: [1, 0.7, 1] }));
+    body.push(prim.sphere(0.026, [0.49, 1.03, 0.46], '#ffd6e8', { scale: [1, 0.7, 1] }));
+    // Knit scarf + tail
+    body.push(ringTube(1.16, 0.4, 0.36, 0.075, (t) => (Math.sin(t * TAU * 7) > 0.2 ? '#e63946' : '#ffffff'), 0.02, 16));
+    body.push({ geo: tubeGeo({ pts: [[0.16, 1.12, 0.34], [0.2, 0.96, 0.42], [0.18, 0.78, 0.43]], r: 0.06, sx: 0.4, up: [0, 0, 1], segs: 10, radial: 12, paint: (t) => (Math.sin(t * 20) > 0 ? '#e63946' : '#ffffff') }) });
+    // Ribbed beanie + cuff + pom-pom
+    const cap = makeBlob({ c: [0, 0.4, 0.04], r: [0.57, 0.47, 0.51], warp: (p) => { const k = lerp(0.8, 1, smooth(0.05, 0.22, p.y)); p.x *= k; p.z *= k; } });
+    headParts.push({ geo: blobGeo(cap, (d) => mixC('#3fbfae', '#2a9d8f', smooth(-0.3, 0.3, Math.sin(yawPitch(d)[0] * 0.21))), [64, 44]) });
+    headParts.push(prim.torus(0.52, 0.065, [0, 0.6, 0.04], '#ffd166', { rot: [Math.PI / 2, 0, 0], ts: 48 }));
+    const pom = makeBlob({ c: [0, 0.9, 0.02], r: [0.12, 0.11, 0.12], bumps: fibDirs(10).map(d => ({ d, a: 0.14, w: 24 })) });
+    headParts.push({ geo: blobGeo(pom, () => '#ffffff', [22, 16]) });
+  }
+  return {
+    head, headParts, body,
+    face: {
+      eyes: { d: [30, 14], size: [9.5, 12.5], style: 'bean', iris: '#3d2b1f' },
+      nose: { d: [0, -7], size: [6, 4.2], col: '#2a1328' },
+      blush: { on: pads[1], d: [0, 10], size: [26, 20], kind: 'dots' },
+      sing: { d: [0, -36], size: [10, 8] },
+      extra: [{ on: pads[0], d: [0, 10], size: [26, 20], tile: blushTile('dots', '#ff6f9c', true) }, ...extra]
+    }
+  };
+}
+
+function getNpcGeos(n) {
+  if (_npcCache.has(n.id)) return _npcCache.get(n.id);
+  const pal = npcPalette(n);
+  const spec = n.species === 'wolf' ? buildWolfNpc(n, pal) : (n.species === 'walrus' ? buildWalrusNpc(n, pal) : buildAxolotlNpc(n, pal));
+  // Face blush defaults mirror both sides; walrus uses explicit per-pad decals instead
+  const faceSpec = { ...spec.face };
+  if (n.species === 'walrus') {
+    const padBlush = faceSpec.blush; delete faceSpec.blush;
+    faceSpec.extra = [...(faceSpec.extra || []), { on: padBlush.on, d: padBlush.d, size: padBlush.size, tile: blushTile('dots', '#ff6f9c', false) }];
+  }
+  const geos = {
+    bodyGeo: bakeShade(mergeParts(spec.body), 0.0, 1.0, 0.8),
+    headGeo: mergeParts(spec.headParts),
+    ...buildFaceGeos(spec.head, faceSpec)
+  };
+  _npcCache.set(n.id, geos);
+  return geos;
+}
+
+function buildNpcRig(def) {
+  const { body, face } = critterMats();
+  const g = getNpcGeos(def);
+  const group = new THREE.Group();
+  const bodyMesh = new THREE.Mesh(g.bodyGeo, body);
+  bodyMesh.receiveShadow = true;
+  addOutline(bodyMesh);
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, NPC_HEAD_Y, 0.03);
+  const headMesh = new THREE.Mesh(g.headGeo, body);
+  headMesh.castShadow = false;
+  headMesh.receiveShadow = true;
+  addOutline(headMesh);
+  const faceMesh = new THREE.Mesh(g.faceGeo, face);
+  const eyesOpen = new THREE.Mesh(g.eyesOpenGeo, face);
+  const eyesClosed = new THREE.Mesh(g.eyesClosedGeo, face);
+  const singMouth = new THREE.Mesh(g.singMouthGeo, face);
+  eyesClosed.visible = singMouth.visible = false;
+  for (const m of [faceMesh, eyesOpen, eyesClosed, singMouth]) { m.castShadow = false; m.receiveShadow = false; }
+  headGroup.add(headMesh, faceMesh, eyesOpen, eyesClosed, singMouth);
+  group.add(bodyMesh, headGroup);
+  return { group, bodyMesh, headGroup, headMesh, faceMesh, eyesOpen, eyesClosed, singMouth };
 }
 
 function createSpaCapyProxy(parentGroup, App) {
@@ -559,44 +532,20 @@ export function getNpcDialogue(n, App) {
 }
 
 export function createNpcs3D(parentGroup, App) {
-  const furBump = makeFurBumpTex();
-  const bodyMat = applyCelRimShader(addEmissiveGlowShader(new THREE.MeshPhysicalMaterial({
-    vertexColors: true, roughness: 0.48, metalness: 0.0, sheen: 0.80, sheenRoughness: 0.42,
-    sheenColor: new THREE.Color('#fff5e6'), clearcoat: 0.18, bumpMap: furBump, bumpScale: 0.028
-  })), { rimStrength: 0.28, celCrisp: 0.30 });
-  const headMat = applyCelRimShader(new THREE.MeshPhysicalMaterial({
-    vertexColors: true, roughness: 0.48, metalness: 0.0, sheen: 0.80, sheenRoughness: 0.42,
-    sheenColor: new THREE.Color('#fff5e6'), clearcoat: 0.18, bumpMap: furBump, bumpScale: 0.028
-  }), { rimStrength: 0.28, celCrisp: 0.30 });
-  const eyeMat = new THREE.MeshPhysicalMaterial({
-    vertexColors: true, roughness: 0.05, metalness: 0.0, clearcoat: 1.0, clearcoatRoughness: 0.04
-  });
-
   if (App.World) App.World.spaCapyProxy = createSpaCapyProxy(parentGroup, App);
   const npcSkipMeshes = [...(App.World?.spaCapyProxy?.skipMeshes || [])];
 
   const list = NPC_DEFS.map((def, idx) => {
-    const group = new THREE.Group();
+    const rig = buildNpcRig(def);
     const gy = App.surfaceY ? App.surfaceY(def.x, def.z) : 0.4;
-    group.position.set(def.x, gy, def.z);
-    const bodyMesh = new THREE.Mesh(buildNpcBodyGeo(def), bodyMat);
-    bodyMesh.castShadow = Math.hypot(def.x, def.z) < 40;
-    bodyMesh.receiveShadow = true;
-    const headGroup = new THREE.Group();
-    headGroup.position.set(0, 1.16, 0.03);
-    const headMesh = new THREE.Mesh(buildNpcHeadGeo(def), headMat);
-    headMesh.castShadow = false;
-    headMesh.receiveShadow = true;
-    const eyesMesh = new THREE.Mesh(buildNpcEyesGeo(def), eyeMat);
-    eyesMesh.castShadow = false;
-    eyesMesh.position.set(0, 0.43, 0);
-    headGroup.add(headMesh, eyesMesh);
-    group.add(bodyMesh, headGroup);
-    parentGroup.add(group);
-    npcSkipMeshes.push(headMesh, eyesMesh);
+    rig.group.position.set(def.x, gy, def.z);
+    rig.bodyMesh.castShadow = Math.hypot(def.x, def.z) < 40;
+    parentGroup.add(rig.group);
+    npcSkipMeshes.push(rig.headMesh, rig.faceMesh, rig.eyesOpen, rig.eyesClosed, rig.singMouth,
+      ...rig.bodyMesh.children, ...rig.headMesh.children);
     const baseYaw = idx === 0 ? 0 : Math.atan2(-def.x, -def.z);
-    group.rotation.y = baseYaw;
-    return { ...def, group, sp: group, bodyMesh, headGroup, headMesh, eyesMesh, _yaw: baseYaw, _baseYaw: baseYaw, _prevT: NaN };
+    rig.group.rotation.y = baseYaw;
+    return { ...def, ...rig, sp: rig.group, eyesMesh: rig.eyesOpen, _yaw: baseYaw, _baseYaw: baseYaw, _prevT: NaN };
   });
   if (App.World) {
     App.World.npcSkipMeshes = npcSkipMeshes;
@@ -644,12 +593,22 @@ export function updateNpcs3D(t, App) {
     n._yaw = snap ? targetYaw : n._yaw + diff * clamp(dt * 8, 0, 1);
     n.group.rotation.y = n._yaw;
 
-    const bob = talking ? Math.abs(Math.sin(t * 7.2)) * 0.11 : Math.sin(t * 2.8 + i * 1.4) * 0.035;
-    n.bodyMesh.position.y = bob * 0.45;
-    n.headGroup.position.y = 1.16 + bob;
-    n.headGroup.rotation.x = talking ? Math.sin(t * 8.5) * 0.09 : Math.sin(t * 2.1 + i) * 0.03;
-    n.headGroup.rotation.z = Math.sin(t * 1.9 + i * 2.1) * (talking ? 0.09 : 0.04);
+    const bob = talking ? Math.abs(Math.sin(t * 7.2)) * 0.08 : Math.sin(t * 2.8 + i * 1.4) * 0.03;
+    const breath = Math.sin(t * 2.2 + i) * 0.012;
+    n.bodyMesh.position.y = bob * 0.4;
+    n.bodyMesh.scale.set(1 + breath, 1 - breath * 0.6, 1 + breath);
+    n.headGroup.position.y = NPC_HEAD_Y + bob;
+    n.headGroup.rotation.x = talking ? Math.sin(t * 8.5) * 0.07 : Math.sin(t * 2.1 + i) * 0.03;
+    n.headGroup.rotation.z = Math.sin(t * 1.9 + i * 2.1) * (talking ? 0.08 : 0.04);
     const blinkMod = (((t + 0.7 + i * 1.13) % 4.1) + 4.1) % 4.1;
-    n.eyesMesh.scale.y = (!n.shades && blinkMod > 3.96) ? 0.08 : 1.0;
+    const blink = blinkMod > 3.96;
+    n.eyesOpen.visible = !blink;
+    n.eyesClosed.visible = blink;
+    n.singMouth.visible = talking && Math.sin(t * 9 + i) > 0.2;
   }
+}
+
+// Debug / preview hook (character lineup harness)
+export function buildNpcPreview(def) {
+  return buildNpcRig(def).group;
 }

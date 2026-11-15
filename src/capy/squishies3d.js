@@ -1,454 +1,762 @@
 // ============================================================================
-// 12 DISTINCT SCULPTED 4-PART ANIMATED 3D SQUISHY RIGS + PLAYABLE CONTROLLER
+// 12 HAND-SCULPTED SQUISHY CHARACTERS (rebuilt from scratch on critter-kit.js)
+//   Each species has its own silhouette, color pattern, ears/tails/fins, anime
+//   face decals & native topper. Rigs expose limbs (2–8), tail wag, blink, sing.
 // ============================================================================
 import * as THREE from 'three';
-import { clamp, lerp, lerpColor, dist2, TAU, WATER_Y, SQUISHIES, CHAR_SPECS, COSMETICS } from './config.js';
-import { mergeVertexParts, makeHeartShapeGeo, makeTubeArc } from './npcs3d.js';
-import { applyCelRimShader, squircle, makeColoredLoftGeo, makeAnimeEyeParts } from './capybara3d-v2.js';
-import { makeFurBumpTex } from './capybara3d-parts.js';
+import { clamp, lerp, dist2, TAU, WATER_Y, SQUISHIES, CHAR_SPECS, COSMETICS } from './config.js';
+import { applyCelRimShader } from './capybara3d-parts.js';
 import { buildRigHats } from './capybara3d-hats.js';
+import {
+  makeBlob, blobGeo, tubeGeo, mergeParts, bakeShade, prim, starShapeGeo, heartShapeGeo,
+  tone, mixHex, mixC, dir, yawPitch, patch, smooth, markTile, blushTile, layers, edge, spotW,
+  critterMats, addOutline, onSurf, offset, eulerFacing, fibDirs, nearAny, patchRot,
+  pointyEar, buildFaceGeos, bowGeo, featheryGills
+} from './critter-kit.js';
 
 const _geoCache = new Map();
-let _sharedBodyMat = null;
-let _sharedEyeMat = null;
-let _sharedHatMat = null;
+let _hatMat = null;
+const EMPTY_GEO = new THREE.BufferGeometry();
+EMPTY_GEO.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+EMPTY_GEO.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3));
 
-function getSharedMaterials() {
-  if (!_sharedBodyMat) {
-    _sharedBodyMat = applyCelRimShader(new THREE.MeshPhysicalMaterial({
-      vertexColors: true, roughness: 0.44, metalness: 0.0,
-      clearcoat: 0.24, clearcoatRoughness: 0.22,
-      sheen: 0.82, sheenRoughness: 0.42, sheenColor: new THREE.Color('#fff5e6'),
-      bumpMap: makeFurBumpTex(), bumpScale: 0.024
-    }), { rimStrength: 0.28, celCrisp: 0.30 });
-  }
-  if (!_sharedEyeMat) {
-    _sharedEyeMat = new THREE.MeshPhysicalMaterial({
-      vertexColors: true, roughness: 0.06, metalness: 0.0, clearcoat: 1.0, clearcoatRoughness: 0.04
-    });
-  }
-  if (!_sharedHatMat) {
-    _sharedHatMat = applyCelRimShader(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.08 }), { rimStrength: 0.24, celCrisp: 0.28 });
-  }
-  return { bodyMat: _sharedBodyMat, eyeMat: _sharedEyeMat, hatMat: _sharedHatMat };
+function getHatMat() {
+  if (!_hatMat) _hatMat = applyCelRimShader(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.08 }), { rimStrength: 0.2, celCrisp: 0.4 });
+  return _hatMat;
 }
 
-function makeTwistedHornGeo(h = 0.44, rBase = 0.095) {
-  const g = new THREE.ConeGeometry(rBase, h, 14, 10);
-  g.translate(0, h * 0.5, 0);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    const k = y / h, a = Math.atan2(z, x) + k * Math.PI * 5;
-    const fl = 1 + 0.14 * Math.sin(a * 3) * (1 - k * 0.7);
-    p.setXYZ(i, x * fl, y, z * fl);
-  }
-  g.computeVertexNormals();
-  return g;
-}
-
-function getFaceMetrics(sq) {
-  if (sq.sp === 'frog') return { eyeY: 1.02, eyeZ: 0.28, eyeX: 0.23, cheekX: 0.34, cheekY: 0.62, cheekZ: 0.44, mouthY: 0.64, mouthZ: 0.52, mouthW: 0.18, skipMouth: false };
-  if (sq.sp === 'duck') return { eyeY: 0.68, eyeZ: 0.49, eyeX: 0.20, cheekX: 0.33, cheekY: 0.57, cheekZ: 0.43, mouthY: 0.53, mouthZ: 0.64, mouthW: 0.075, skipMouth: true };
-  if (sq.sp === 'octo') return { eyeY: 0.64, eyeZ: 0.46, eyeX: 0.20, cheekX: 0.33, cheekY: 0.53, cheekZ: 0.40, mouthY: 0.51, mouthZ: 0.53, mouthW: 0.075, skipMouth: true };
-  if (sq.sp === 'seal' || sq.sp === 'narwhal') return { eyeY: 0.60, eyeZ: 0.54, eyeX: 0.20, cheekX: 0.33, cheekY: 0.49, cheekZ: 0.48, mouthY: 0.52, mouthZ: 0.57, mouthW: 0.075, skipMouth: false };
-  return { eyeY: 0.62, eyeZ: 0.49, eyeX: 0.20, cheekX: 0.33, cheekY: 0.51, cheekZ: 0.43, mouthY: 0.54, mouthZ: 0.515, mouthW: 0.075, skipMouth: false };
-}
-
-function makeSquishyTorsoGeo(sq, { rx = 0.53, rz = 0.49, yMin = 0.14, yMax = 1.04, p = 2.75, bellyCol, backCol, stripeCol } = {}) {
-  const rings = [];
-  const N = 20;
-  for (let i = 0; i <= N; i++) {
-    const t = i / N;
-    const cap = Math.sin(Math.pow(t, 0.72) * Math.PI);
-    const pear = 1 + 0.12 * Math.exp(-(((t - 0.36) / 0.24) ** 2));
-    rings.push({ y: lerp(yMin, yMax, t), rx: Math.max(0.002, rx * cap * pear), rz: Math.max(0.002, rz * cap * pear), t });
-  }
-  return makeColoredLoftGeo(rings, 28, (ring, t, a) => {
-    const ca = Math.cos(a), sa = Math.sin(a);
-    const [sx, sz] = squircle(ca, sa, p);
-    let hex = sq.col;
-    if (sq.sp === 'panda') {
-      if (t > 0.34 && t < 0.54) hex = sq.acc; // crisp panda shoulder belt
-      else if (sa < -0.55 && t > 0.60) hex = sq.acc;
-    } else {
-      if (bellyCol && sa > 0.38 && t > 0.10 && t < 0.72) hex = bellyCol;
-      else if (backCol && sa < -0.45 && t > 0.20 && t < 0.85) hex = backCol;
-      else if (stripeCol && sa < -0.35 && ((t > 0.38 && t < 0.46) || (t > 0.56 && t < 0.64))) hex = stripeCol;
-    }
-    return [sx * ring.rx, ring.y, sz * ring.rz, hex];
-  });
-}
-
-function addCheeksAndMouth(parts, o) {
-  for (const s of [-1, 1]) {
-    parts.push({ geo: new THREE.SphereGeometry(0.078, 12, 10), pos: [s * o.cheekX, o.cheekY, o.cheekZ], rot: [0, s * 0.48, 0], scale: [1.15, 0.70, 0.26], color: '#ff7096', disposeGeo: true });
-  }
-  if (!o.skipMouth) {
-    parts.push(...makeTubeArc([[-o.mouthW, o.mouthY + 0.02, o.mouthZ - 0.01], [0, o.mouthY - 0.015, o.mouthZ + 0.01], [o.mouthW, o.mouthY + 0.02, o.mouthZ - 0.01]], 0.016, '#59183a'));
-  }
-}
-
-function addArms(parts, col, pawCol = col) {
-  const armRings = [];
-  for (let i = 0; i <= 8; i++) {
-    const t = i / 8;
-    const cap = (t < 0.18 ? Math.sin((t / 0.18) * Math.PI * 0.5) : 1) * (t > 0.82 ? Math.cos(((t - 0.82) / 0.18) * Math.PI * 0.5) : 1);
-    armRings.push({ y: lerp(0.14, -0.14, t), r: Math.max(0.002, lerp(0.105, 0.075, t) * cap), col: t > 0.65 ? pawCol : col });
-  }
-  const armGeo = makeColoredLoftGeo(armRings, 12, (ring, _t, a) => [Math.cos(a) * ring.r, ring.y, Math.sin(a) * ring.r * 0.88, ring.col]);
-  for (const s of [-1, 1]) {
-    parts.push({ geo: armGeo.clone(), pos: [s * 0.48, 0.46, 0.06], rot: [0.2, 0, s * -0.4], disposeGeo: true });
-  }
-  armGeo.dispose();
-}
-
-function addCatBunnyFrogBody(parts, sq) {
-  const belly = lerpColor(sq.col, '#ffffff', 0.68);
-  const darkCol = lerpColor(sq.col, sq.acc, 0.35);
-  parts.push({
-    geo: makeSquishyTorsoGeo(sq, {
-      rx: sq.sp === 'frog' ? 0.58 : 0.53,
-      rz: sq.sp === 'frog' ? 0.52 : 0.49,
-      bellyCol: belly,
-      stripeCol: sq.sp === 'cat' ? darkCol : null
-    }),
-    disposeGeo: true
-  });
-  addArms(parts, sq.col, sq.sp === 'cat' ? belly : sq.col);
-  if (sq.sp === 'cat') {
-    for (const s of [-1, 1]) {
-      parts.push({ geo: new THREE.ConeGeometry(0.16, 0.32, 4), pos: [s * 0.30, 1.03, 0.02], rot: [0, 0.78, s * -0.35], color: sq.col, disposeGeo: true });
-      parts.push({ geo: new THREE.ConeGeometry(0.095, 0.20, 4), pos: [s * 0.29, 1.02, 0.06], rot: [0, 0.78, s * -0.35], color: sq.acc, disposeGeo: true });
-    }
-    parts.push(...makeTubeArc([[0, 0.28, -0.44], [0.15, 0.42, -0.72], [0.22, 0.62, -0.68]], 0.072, darkCol));
-  } else if (sq.sp === 'bunny') {
-    for (const s of [-1, 1]) {
-      parts.push({ geo: new THREE.CapsuleGeometry(0.115, 0.38, 6, 10), pos: [s * 0.22, 1.23, 0], rot: [0.1, 0, s * -0.18], scale: [1, 1, 0.58], color: sq.col, disposeGeo: true });
-      parts.push({ geo: new THREE.CapsuleGeometry(0.062, 0.26, 4, 8), pos: [s * 0.22, 1.23, 0.042], rot: [0.1, 0, s * -0.18], scale: [1, 1, 0.38], color: sq.acc, disposeGeo: true });
-    }
-    parts.push({ geo: new THREE.SphereGeometry(0.15, 10, 8), pos: [0, 0.30, -0.52], color: '#ffffff', disposeGeo: true });
-  } else {
-    for (const s of [-1, 1]) {
-      parts.push({ geo: new THREE.SphereGeometry(0.155, 12, 10), pos: [s * 0.23, 0.99, 0.16], color: sq.col, disposeGeo: true });
-    }
-  }
-}
-
-function addBearPandaDuckBody(parts, sq) {
-  const belly = lerpColor(sq.col, '#ffffff', 0.68);
-  parts.push({
-    geo: makeSquishyTorsoGeo(sq, {
-      rx: sq.sp === 'duck' ? 0.51 : 0.54,
-      rz: 0.49,
-      bellyCol: sq.sp === 'panda' ? null : belly,
-      backCol: sq.sp === 'duck' ? lerpColor(sq.col, '#ffd166', 0.3) : null
-    }),
-    disposeGeo: true
-  });
-  if (sq.sp === 'bear' || sq.sp === 'panda') {
-    const earCol = sq.sp === 'panda' ? sq.acc : sq.col;
-    const earIn = sq.sp === 'panda' ? sq.acc : belly;
-    addArms(parts, sq.sp === 'panda' ? sq.acc : sq.col, earCol);
-    for (const s of [-1, 1]) {
-      parts.push({ geo: new THREE.SphereGeometry(0.165, 12, 10), pos: [s * 0.36, 0.98, -0.02], scale: [1, 1, 0.56], color: earCol, disposeGeo: true });
-      parts.push({ geo: new THREE.SphereGeometry(0.095, 10, 8), pos: [s * 0.36, 0.98, 0.032], scale: [1, 1, 0.48], color: earIn, disposeGeo: true });
-      if (sq.sp === 'panda') parts.push({ geo: new THREE.SphereGeometry(0.135, 12, 10), pos: [s * 0.21, 0.62, 0.44], rot: [0, s * 0.22, s * -0.25], scale: [1.05, 1.25, 0.36], color: sq.acc, disposeGeo: true });
-    }
-    parts.push({ geo: new THREE.SphereGeometry(0.135, 12, 10), pos: [0, 0.53, 0.46], scale: [1.2, 0.85, 0.55], color: belly, disposeGeo: true });
-    parts.push({ geo: new THREE.SphereGeometry(0.048, 10, 8), pos: [0, 0.57, 0.535], scale: [1.2, 0.8, 0.7], color: '#24142c', disposeGeo: true });
-    parts.push({ geo: new THREE.SphereGeometry(0.13, 10, 8), pos: [0, 0.28, -0.50], color: earCol, disposeGeo: true });
-  } else {
-    for (const s of [-1, 1]) {
-      parts.push({ geo: new THREE.SphereGeometry(0.175, 12, 10), pos: [s * 0.52, 0.54, -0.02], rot: [0, 0, s * -0.45], scale: [0.42, 1.0, 0.82], color: sq.col, disposeGeo: true });
-    }
-    parts.push({ geo: new THREE.SphereGeometry(0.155, 14, 10), pos: [0, 0.53, 0.52], scale: [1.35, 0.58, 1.05], color: '#ff9f1c', disposeGeo: true });
-  }
-}
-
-function addOctoSealNarwhalBody(parts, sq) {
-  const belly = lerpColor(sq.col, '#ffffff', 0.68);
-  if (sq.sp === 'octo') {
-    parts.push({
-      geo: makeSquishyTorsoGeo(sq, { rx: 0.52, rz: 0.52, yMin: 0.20, yMax: 1.06, p: 2.45, bellyCol: lerpColor(sq.col, '#ffffff', 0.35) }),
-      disposeGeo: true
-    });
-    for (let i = 0; i < 8; i++) {
-      if (i === 1 || i === 3) continue;
-      const a = (i / 8) * TAU + 0.2, ca = Math.cos(a), sa = Math.sin(a);
-      parts.push(...makeTubeArc([[ca * 0.28, 0.26, sa * 0.28], [ca * 0.52, 0.10, sa * 0.52], [ca * 0.70, 0.14, sa * 0.70]], 0.10, sq.col));
-      parts.push({ geo: new THREE.SphereGeometry(0.10, 10, 8), pos: [ca * 0.71, 0.145, sa * 0.71], color: sq.acc, disposeGeo: true });
-    }
-    parts.push({ geo: new THREE.TorusGeometry(0.048, 0.018, 6, 12), pos: [0, 0.51, 0.50], color: sq.acc, disposeGeo: true });
-  } else {
-    // Sleek lofted marine torpedo body with crisp underbelly
-    const rings = [];
-    for (let i = 0; i <= 20; i++) {
-      const t = i / 20;
-      const z = lerp(-0.68, 0.60, t);
-      const cap = Math.sin(Math.pow(t, 0.72) * Math.PI);
-      rings.push({ z, rx: Math.max(0.002, 0.52 * cap), ry: Math.max(0.002, 0.45 * cap), yCtr: lerp(0.36, 0.52, t) });
-    }
-    parts.push({
-      geo: makeColoredLoftGeo(rings, 24, (ring, t, a) => {
-        const ca = Math.cos(a), sa = Math.sin(a);
-        const [sx, sy] = squircle(ca, sa, 2.6);
-        return [sx * ring.rx, ring.yCtr + sy * ring.ry, ring.z, sy < -0.18 && t > 0.15 ? belly : sq.col];
-      }),
-      disposeGeo: true
-    });
-    for (const s of [-1, 1]) {
-      const tailRot = sq.sp === 'seal' ? [0, s * 0.45, 0] : [0.3, s * 0.45, 0];
-      const tailPos = sq.sp === 'seal' ? [s * 0.16, 0.14, -0.68] : [s * 0.15, 0.42, -0.72];
-      const tailScale = sq.sp === 'seal' ? [0.8, 0.35, 1.3] : [1.05, 0.28, 1.2];
-      parts.push({ geo: new THREE.SphereGeometry(sq.sp === 'seal' ? 0.14 : 0.18, 10, 8), pos: tailPos, rot: tailRot, scale: tailScale, color: sq.acc, disposeGeo: true });
-    }
-    if (sq.sp === 'seal') parts.push({ geo: new THREE.SphereGeometry(0.042, 8, 8), pos: [0, 0.52, 0.59], color: '#4a2c1d', disposeGeo: true });
-  }
-}
-
-function addUnicornFoxAxolotlBody(parts, sq) {
-  const belly = lerpColor(sq.col, '#ffffff', 0.68);
-  const darkCol = lerpColor(sq.col, sq.acc, 0.35);
-  parts.push({
-    geo: makeSquishyTorsoGeo(sq, {
-      rx: 0.53,
-      rz: 0.49,
-      bellyCol: belly,
-      backCol: sq.sp === 'fox' ? darkCol : null
-    }),
-    disposeGeo: true
-  });
-  addArms(parts, sq.col, sq.sp === 'fox' ? '#24142c' : belly);
-  if (sq.sp === 'unicorn') {
-    for (const s of [-1, 1]) parts.push({ geo: new THREE.ConeGeometry(0.12, 0.26, 6), pos: [s * 0.28, 1.04, 0.04], rot: [0.1, 0, s * -0.3], color: sq.col, disposeGeo: true });
-    ['#ff85a1', '#ffd166', '#72efdd', '#c77dff'].forEach((c, idx) => {
-      parts.push({ geo: new THREE.SphereGeometry(0.125 - idx * 0.01, 10, 8), pos: [0, 1.04 - idx * 0.16, -0.14 - idx * 0.14], color: c, disposeGeo: true });
-    });
-  } else if (sq.sp === 'fox') {
-    for (const s of [-1, 1]) {
-      parts.push({ geo: new THREE.ConeGeometry(0.19, 0.42, 4), pos: [s * 0.30, 1.08, 0], rot: [0, 0.78, s * -0.32], color: sq.col, disposeGeo: true });
-      parts.push({ geo: new THREE.ConeGeometry(0.11, 0.26, 4), pos: [s * 0.29, 1.06, 0.05], rot: [0, 0.78, s * -0.32], color: '#72efdd', disposeGeo: true });
-    }
-    parts.push({ geo: new THREE.SphereGeometry(0.145, 12, 10), pos: [0, 0.52, 0.46], scale: [1.15, 0.78, 0.9], color: belly, disposeGeo: true });
-    parts.push({ geo: new THREE.SphereGeometry(0.045, 8, 8), pos: [0, 0.56, 0.57], color: '#24142c', disposeGeo: true });
-    parts.push(...makeTubeArc([[0, 0.28, -0.44], [0.22, 0.48, -0.76], [0.30, 0.76, -0.68]], 0.16, sq.col));
-    parts.push({ geo: new THREE.SphereGeometry(0.17, 12, 10), pos: [0.30, 0.78, -0.66], color: '#72efdd', disposeGeo: true });
-  } else {
-    for (const s of [-1, 1]) {
-      for (let g = -1; g <= 1; g++) parts.push(...makeTubeArc([[s * 0.48, 0.62 + g * 0.10, 0], [s * 0.76, 0.67 + g * 0.16, -0.06]], 0.038, '#ff4d88'));
-    }
-    parts.push(...makeTubeArc([[0, 0.26, -0.44], [0.12, 0.40, -0.80]], 0.10, sq.col));
-  }
-}
-
-function buildFootGeo(sq, side) {
-  const parts = [];
-  if (sq.sp === 'duck') {
-    parts.push({ geo: new THREE.SphereGeometry(0.17, 12, 8), pos: [0, -0.06, 0.10], scale: [1.1, 0.34, 1.4], color: '#ff9f1c', disposeGeo: true });
-  } else if (sq.sp === 'octo') {
-    const a = (side < 0 ? 3 / 8 : 1 / 8) * TAU + 0.2, ca = Math.cos(a), sa = Math.sin(a);
-    const ox = -side * 0.22, oz = -0.14;
-    parts.push(...makeTubeArc([[ox + ca * 0.28, 0.14, oz + sa * 0.28], [ox + ca * 0.52, -0.02, oz + sa * 0.52], [ox + ca * 0.70, 0.02, oz + sa * 0.70]], 0.105, sq.col));
-    parts.push({ geo: new THREE.SphereGeometry(0.105, 10, 8), pos: [ox + ca * 0.71, 0.025, oz + sa * 0.71], color: sq.acc, disposeGeo: true });
-  } else if (sq.sp === 'seal' || sq.sp === 'narwhal') {
-    parts.push({ geo: new THREE.SphereGeometry(0.19, 12, 8), pos: [side * 0.14, 0.0, 0.08], rot: [0, side * -0.35, side * -0.16], scale: [1.18, 0.36, 0.75], color: sq.acc, disposeGeo: true });
-  } else {
-    const footCol = sq.sp === 'axolotl' ? '#ff8fab' : (sq.sp === 'bear' || sq.sp === 'panda' ? sq.acc : lerpColor(sq.col, sq.acc, 0.35));
-    const pawRings = [];
-    for (let i = 0; i <= 8; i++) {
-      const t = i / 8;
-      const cap = Math.sin(Math.pow(t, 0.7) * Math.PI);
-      pawRings.push({ y: lerp(-0.10, 0.02, t), rx: Math.max(0.002, 0.145 * cap), rz: Math.max(0.002, 0.18 * cap) });
-    }
-    parts.push({
-      geo: makeColoredLoftGeo(pawRings, 12, (ring, _t, a) => {
-        const [sx, sz] = squircle(Math.cos(a), Math.sin(a), 2.4);
-        return [sx * ring.rx, ring.y, 0.08 + sz * ring.rz, footCol];
-      }),
-      disposeGeo: true
-    });
-  }
-  return mergeVertexParts(parts);
-}
-
-function buildFaceExprGeos(sq) {
-  const o = getFaceMetrics(sq);
-  const openParts = [], closedParts = [];
-  for (const s of [-1, 1]) {
-    const x = s * o.eyeX;
-    openParts.push(...makeAnimeEyeParts({
-      side: s,
-      pos: [x, o.eyeY, o.eyeZ],
-      rot: [0, s * 0.24, 0],
-      size: 0.082,
-      irisCol: sq.acc || '#4a2c6a',
-      lashes: (sq.sp === 'cat' || sq.sp === 'bunny' || sq.sp === 'unicorn') ? 2 : 0
-    }));
-    closedParts.push(...makeTubeArc([[x - 0.065, o.eyeY - 0.01, o.eyeZ + 0.025], [x, o.eyeY + 0.032, o.eyeZ + 0.042], [x + 0.065, o.eyeY - 0.01, o.eyeZ + 0.025]], 0.017, '#24142c'));
-  }
-  const singParts = [
-    { geo: new THREE.SphereGeometry(0.055, 10, 8), pos: [0, o.mouthY - 0.01, o.mouthZ], scale: [0.95, 1.18, 0.55], color: '#6d1d44', disposeGeo: true },
-    { geo: new THREE.SphereGeometry(0.036, 8, 6), pos: [0, o.mouthY - 0.03, o.mouthZ + 0.016], scale: [0.9, 0.65, 0.5], color: '#ff70a6', disposeGeo: true }
-  ];
+// ---------------------------------------------------------------------------
+// PALETTE — re-tuned for AgX tone mapping (pastels get deeper/saturated bases)
+// ---------------------------------------------------------------------------
+function palette(sq) {
+  const main = tone(sq.col, { s: 1.28, l: 0.86 });
   return {
-    eyesOpenGeo: mergeVertexParts(openParts),
-    eyesClosedGeo: mergeVertexParts(closedParts),
-    singMouthGeo: mergeVertexParts(singParts)
+    main,
+    light: mixHex(main, '#fff8f0', 0.68),
+    cream: '#fff3e2',
+    dark: tone(main, { l: 0.76, s: 1.06 }),
+    acc: tone(sq.acc, { s: 1.05 }),
+    accLight: mixHex(sq.acc, '#ffffff', 0.5),
+    accDark: tone(sq.acc, { l: 0.7 })
   };
 }
 
-function addTopperCatBunnyFrogBear(parts, sq) {
-  if (sq.sp === 'cat') {
-    parts.push({ geo: new THREE.SphereGeometry(0.18, 14, 12), pos: [0, 1.13, 0.04], scale: [1.0, 1.18, 1.0], color: '#ff3366', disposeGeo: true });
-    for (let k = 0; k < 5; k++) {
-      const a = (k / 5) * TAU;
-      parts.push({ geo: new THREE.ConeGeometry(0.055, 0.15, 4), pos: [Math.cos(a) * 0.08, 1.31, 0.04 + Math.sin(a) * 0.08], rot: [Math.sin(a) * 1.1, 0, -Math.cos(a) * 1.1], color: '#38b000', disposeGeo: true });
-      parts.push({ geo: new THREE.SphereGeometry(0.018, 6, 6), pos: [Math.cos(a + 0.3) * 0.165, 1.12 + (k % 2) * 0.06, 0.04 + Math.sin(a + 0.3) * 0.165], color: '#fff3b0', disposeGeo: true });
-    }
-  } else if (sq.sp === 'bunny') {
-    for (let k = 0; k < 5; k++) {
-      const a = (k / 5) * TAU;
-      parts.push({ geo: new THREE.SphereGeometry(0.072, 8, 6), pos: [-0.08 + Math.cos(a) * 0.085, 1.06 + Math.sin(a) * 0.03, 0.12 + Math.sin(a) * 0.07], scale: [1, 0.6, 1], color: '#ff8fab', disposeGeo: true });
-    }
-    parts.push({ geo: new THREE.SphereGeometry(0.052, 8, 8), pos: [-0.08, 1.08, 0.14], color: '#ffd166', disposeGeo: true });
-  } else if (sq.sp === 'frog') {
-    parts.push({ geo: new THREE.CylinderGeometry(0.24, 0.23, 0.04, 16), pos: [0, 1.08, -0.02], rot: [0.12, 0, -0.1], color: '#38b000', disposeGeo: true });
-  } else {
-    for (const [ox, oy, oz] of [[-0.07, 1.07, 0.06], [0.07, 1.07, 0.06], [0, 1.14, 0.06]]) {
-      parts.push({ geo: new THREE.SphereGeometry(0.075, 10, 8), pos: [ox, oy, oz], color: '#9d4edd', disposeGeo: true });
-    }
-    parts.push({ geo: new THREE.SphereGeometry(0.055, 8, 6), pos: [0.08, 1.17, 0.08], scale: [1.3, 0.35, 0.7], color: '#52b788', disposeGeo: true });
-  }
+// ---------------------------------------------------------------------------
+// SHARED CHIBI ANATOMY
+// ---------------------------------------------------------------------------
+const HEAD_C = [0, 0.78, 0.03];
+const stdHead = (r, bumps = [], o = {}) => makeBlob({ c: o.c || HEAD_C, r, bumps, e: o.e ?? 0.97, warp: o.warp });
+
+function stdTorso(pal, o = {}) {
+  const r = o.r || [0.28, 0.24, 0.25];
+  const bl = makeBlob({
+    c: o.c || [0, 0.32, 0], r,
+    bumps: [{ d: [0, -0.2, 1], a: 0.06, w: 40 }],
+    warp: (p) => { const k = 1 + 0.12 * smooth(0.3, -1, p.y / r[1]); p.x *= k; p.z *= k; }
+  });
+  const paint = o.paint || ((d) => layers(o.col || pal.main, [o.bellyCol || pal.light, o.belly === false ? 0 : edge(patch(d, 0, -10, o.bw || 46, o.bh || 54))]));
+  return { bl, part: { geo: blobGeo(bl, paint, [44, 32]) } };
 }
 
-function addTopperOther(parts, sq) {
-  if (sq.sp === 'panda') {
-    for (const s of [-1, 1]) parts.push({ geo: new THREE.SphereGeometry(0.085, 10, 8), pos: [s * 0.10, 1.06, 0.06], scale: [1.1, 0.85, 0.65], color: '#ff70a6', disposeGeo: true });
-    parts.push({ geo: new THREE.SphereGeometry(0.055, 8, 8), pos: [0, 1.06, 0.08], color: '#ffd166', disposeGeo: true });
-  } else if (sq.sp === 'duck') {
-    for (let i = -1; i <= 1; i++) parts.push({ geo: new THREE.SphereGeometry(0.075, 10, 8), pos: [i * 0.05, 1.08 + (1 - Math.abs(i)) * 0.05, 0], scale: [0.7, 1.4, 0.7], color: '#fff3b0', disposeGeo: true });
-  } else if (sq.sp === 'octo') {
-    for (let k = 0; k < 5; k++) {
-      const a = (k / 5) * TAU;
-      parts.push({ geo: new THREE.ConeGeometry(0.045, 0.12, 4), pos: [Math.cos(a) * 0.05, 1.12, 0.06 + Math.sin(a) * 0.05], rot: [Math.PI / 2, a, 0], color: '#ff70a6', disposeGeo: true });
-    }
-  } else if (sq.sp === 'seal') {
-    parts.push({ geo: new THREE.SphereGeometry(0.13, 14, 12), pos: [0, 1.03, 0.04], scale: [0.95, 1.25, 0.95], color: '#ffd166', disposeGeo: true });
-    for (let k = 0; k < 5; k++) {
-      const a = (k / 5) * TAU;
-      parts.push({ geo: new THREE.ConeGeometry(0.055, 0.24, 4), pos: [Math.cos(a) * 0.05, 1.24, 0.04 + Math.sin(a) * 0.05], rot: [Math.sin(a) * 0.6, 0, -Math.cos(a) * 0.6], color: '#38b000', disposeGeo: true });
-    }
-  } else if (sq.sp === 'narwhal' || sq.sp === 'unicorn') {
-    parts.push({ geo: makeTwistedHornGeo(sq.sp === 'narwhal' ? 0.42 : 0.38, 0.082), pos: [0, sq.sp === 'narwhal' ? 0.90 : 1.02, sq.sp === 'narwhal' ? 0.24 : 0.16], rot: [sq.sp === 'narwhal' ? 0.42 : 0.22, 0, 0], color: '#ffd166', disposeGeo: true });
-  } else if (sq.sp === 'fox') {
-    parts.push({ geo: new THREE.OctahedronGeometry(0.11, 0), pos: [0, 1.10, 0.10], scale: [1, 1.2, 0.65], color: '#72efdd', disposeGeo: true });
-  } else {
-    parts.push({ geo: new THREE.TorusGeometry(0.22, 0.032, 8, 18), pos: [0, 1.03, 0.02], rot: [Math.PI / 2, 0, 0], color: '#ffd166', disposeGeo: true });
-    for (let p = 0; p < 5; p++) {
-      const pa = ((p - 2) / 5) * Math.PI * 1.1, pkH = p === 2 ? 0.18 : 0.11;
-      parts.push({ geo: new THREE.ConeGeometry(0.045, pkH, 5), pos: [Math.sin(pa) * 0.21, 1.05 + pkH * 0.5, Math.cos(pa) * 0.21 + 0.02], color: '#ffd166', disposeGeo: true });
-    }
-    parts.push({ geo: makeHeartShapeGeo(0.05, 0.02), pos: [0, 1.11, 0.23], color: '#ff3366', disposeGeo: true });
-  }
+function stdLegs(pal, o = {}) {
+  const hipY = o.hipY ?? 0.2, x = o.x ?? 0.14, fz = o.fz ?? 0.05;
+  const fr = o.footR || [0.115, 0.075, 0.15];
+  return [-1, 1].map(s => {
+    const footBl = makeBlob({
+      c: [0, 0.062 - hipY, fz], r: fr,
+      bumps: o.toes ? [-30, 0, 30].map(a => ({ d: dir(a, 4), a: 0.17, w: 13 })) : [{ d: [0, 0, 1], a: 0.06, w: 40 }],
+      warp: (p) => { if (p.y < 0) p.y *= 0.55; }
+    });
+    const footPaint = o.footPaint || ((d) => layers(o.footCol || pal.main, [o.toeCol || pal.main, o.toeCol ? smooth(0.5, 0.66, d.z) * smooth(-0.5, -0.3, d.y) : 0]));
+    const parts = [
+      { geo: blobGeo(footBl, footPaint, [28, 18]) },
+      { geo: tubeGeo({ pts: [[0, 0.04, 0], [0, (0.062 - hipY) * 0.5, 0.01], [0, 0.062 - hipY + 0.03, fz * 0.6]], r: o.legR || 0.07, col: o.legCol || o.footCol || pal.main, segs: 6, radial: 12, capEnd: false }) }
+    ];
+    return { parts, pivot: [s * x, hipY, o.z ?? 0.02], phase: s, kind: 'leg' };
+  });
 }
 
-function buildNativeTopperGeo(sq) {
+function stdArms(pal, o = {}) {
+  const y = o.y ?? 0.44, x = o.x ?? 0.24, len = o.len ?? 0.19;
+  return [-1, 1].map(s => {
+    const tip = [s * (o.tx ?? 0.08), -len, o.tz ?? 0.07];
+    const hand = (t, from) => layers(o.col || pal.main, [o.handCol || pal.main, o.handCol ? smooth(from - 0.05, from + 0.05, t) : 0]);
+    const geo = o.flat
+      ? tubeGeo({ pts: [[0, 0, 0], [s * 0.06, -len * 0.5, 0.0], tip], r: t => lerp(o.r0 ?? 0.085, o.r1 ?? 0.04, t), sx: 0.42, up: [s, 0, 0], segs: 10, radial: 14, paint: (t) => hand(t, 0.7) })
+      : tubeGeo({ pts: [[0, 0, 0], [s * 0.05, -len * 0.5, 0.03], tip], r: t => lerp(o.r0 ?? 0.068, o.r1 ?? 0.064, t), segs: 10, radial: 14, paint: (t) => hand(t, 0.8) });
+    return { parts: [{ geo }], pivot: [s * x, y, o.z ?? 0.03], phase: -s, kind: 'arm', amp: 0.7 };
+  });
+}
+
+function quadLegs(pal, o) {
+  const legs = [];
+  for (const fz of [o.front, o.back]) {
+    for (const s of [-1, 1]) {
+      const len = o.top - 0.065;
+      const parts = [
+        { geo: tubeGeo({ pts: [[0, 0.02, 0], [0, -len * 0.5, 0.005], [0, -len + 0.03, 0.012]], r: t => lerp(o.r0 ?? 0.075, o.r1 ?? 0.066, t), segs: 10, radial: 14, capEnd: false, paint: (t) => layers(pal.main, [o.sockCol || pal.main, o.sockCol ? smooth((o.sockFrom ?? 0.62) - 0.05, (o.sockFrom ?? 0.62) + 0.05, t) : 0]) }) },
+        { geo: blobGeo(makeBlob({ c: [0, -len + 0.005, 0.02], r: o.pawR || [0.08, 0.06, 0.095], warp: (p) => { if (p.y < 0) p.y *= 0.5; } }), () => o.pawCol || o.sockCol || pal.main, [20, 14]), gloss: o.pawGloss || 0 }
+      ];
+      // Diagonal trot pairing: front-left + back-right share a phase
+      const phase = (fz === o.front ? s : -s);
+      legs.push({ parts, pivot: [s * o.x, o.top, fz], phase, kind: 'leg' });
+    }
+  }
+  return legs;
+}
+
+// ---------------------------------------------------------------------------
+// NATIVE TOPPERS
+// ---------------------------------------------------------------------------
+function strawberryGeo(s = 1) {
+  const seeds = fibDirs(34, 0.7);
+  const bl = makeBlob({
+    r: [0.12 * s, 0.14 * s, 0.12 * s], bumps: [{ d: [0, -1, 0], a: 0.12, w: 30 }],
+    warp: (p) => { const k = 0.56 + 0.44 * smooth(-1, 0.7, p.y / (0.14 * s)); p.x *= k; p.z *= k; }
+  });
+  const parts = [{ geo: blobGeo(bl, (d) => (nearAny(d, seeds, 6.5) && d.y < 0.78 ? '#ffe58a' : (d.y > 0.8 ? '#e3204b' : '#ff2e5c')), [36, 24]), gloss: 0.35 }];
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * TAU;
+    parts.push({ geo: tubeGeo({ pts: [[0, 0.125 * s, 0], [Math.cos(a) * 0.07 * s, 0.145 * s, Math.sin(a) * 0.07 * s], [Math.cos(a) * 0.14 * s, 0.11 * s, Math.sin(a) * 0.14 * s]], r: t => 0.036 * s * Math.sin(Math.PI * Math.min(1, 0.06 + t)), sx: 0.3, up: [0, 1, 0], segs: 8, radial: 10, col: '#3fa34d', capStart: false, capEnd: false }) });
+  }
+  parts.push({ geo: tubeGeo({ pts: [[0, 0.12 * s, 0], [0.01 * s, 0.19 * s, 0], [0.035 * s, 0.22 * s, 0]], r: 0.014 * s, col: '#2d7a3a', segs: 6, radial: 8 }) });
+  return mergeParts(parts);
+}
+
+function blossomGeo(petal = '#ff8fb8', center = '#ffd166', s = 1) {
   const parts = [];
-  if (['cat', 'bunny', 'frog', 'bear'].includes(sq.sp)) addTopperCatBunnyFrogBear(parts, sq);
-  else addTopperOther(parts, sq);
-  return mergeVertexParts(parts);
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * TAU;
+    const bl = makeBlob({ c: [Math.cos(a) * 0.055 * s, Math.sin(a) * 0.055 * s, 0], r: [0.058 * s, 0.04 * s, 0.016 * s], rot: [0, 0, a], bumps: [{ d: [1, 0, 0], a: 0.12, w: 30 }] });
+    parts.push({ geo: blobGeo(bl, (d) => (d.x < -0.3 ? tone(petal, { l: 1.12, s: 0.8 }) : petal), [16, 10]) });
+  }
+  parts.push(prim.sphere(0.028 * s, [0, 0, 0.012 * s], center, { scale: [1, 1, 0.6] }));
+  return mergeParts(parts);
+}
+
+function lilyPadGeo() {
+  const parts = [
+    prim.cyl(0.24, 0.235, 0.03, [0, 0, 0], '#3fae5a', { seg: 28, t0: 0.35, tl: TAU - 0.7 }),
+    prim.cyl(0.18, 0.18, 0.032, [0, 0.001, 0], '#52c46e', { seg: 28, t0: 0.35, tl: TAU - 0.7 })
+  ];
+  for (let k = 0; k < 7; k++) {
+    const a = (k / 7) * TAU;
+    const bl = makeBlob({ c: [Math.cos(a) * 0.05, 0.05, Math.sin(a) * 0.05], r: [0.028, 0.07, 0.018], rot: [Math.sin(a) * 0.55, 0, -Math.cos(a) * 0.55] });
+    parts.push({ geo: blobGeo(bl, (d) => (d.y > 0.4 ? '#ffd0e4' : '#ff7fb0'), [14, 10]) });
+  }
+  parts.push(prim.sphere(0.03, [0, 0.04, 0], '#ffd166'));
+  return mergeParts(parts);
+}
+
+function grapesGeo() {
+  const parts = [];
+  const rows = [[3, 0.06, 0], [3, 0.045, -0.065], [2, 0.03, -0.125], [1, 0, -0.175]];
+  let n = 0;
+  for (const [cnt, rad, y] of rows) {
+    for (let k = 0; k < cnt; k++) {
+      const a = (k / cnt) * TAU + y * 6;
+      parts.push(prim.sphere(0.052, [Math.cos(a) * rad, y, Math.sin(a) * rad], n++ % 2 ? '#8e3fc9' : '#a861e0', { gloss: 0.6 }));
+    }
+  }
+  parts.push({ geo: tubeGeo({ pts: [[0, 0.04, 0], [0.02, 0.09, 0], [0.05, 0.11, 0]], r: 0.013, col: '#6b4226', segs: 6, radial: 8 }) });
+  parts.push({ geo: tubeGeo({ pts: [[0.01, 0.06, 0], [0.08, 0.09, 0.02], [0.15, 0.06, 0.03]], r: t => 0.04 * Math.sin(Math.PI * Math.min(1, 0.05 + t)), sx: 0.3, up: [0, 1, 0], segs: 8, radial: 10, col: '#4caf50', capStart: false, capEnd: false }) });
+  return mergeParts(parts);
+}
+
+function lemonGeo() {
+  const bl = makeBlob({ r: [0.1, 0.08, 0.08], bumps: [{ d: [1, 0, 0], a: 0.28, w: 16 }, { d: [-1, 0, 0], a: 0.22, w: 16 }] });
+  return mergeParts([
+    { geo: blobGeo(bl, (d) => (d.y > 0.5 ? '#fff08a' : '#ffe14d'), [26, 18]), gloss: 0.3 },
+    { geo: tubeGeo({ pts: [[0.02, 0.07, 0], [0.07, 0.12, 0.02], [0.14, 0.1, 0.03]], r: t => 0.038 * Math.sin(Math.PI * Math.min(1, 0.06 + t)), sx: 0.3, up: [0, 1, 0], segs: 8, radial: 10, col: '#4caf50', capStart: false, capEnd: false }) }
+  ]);
+}
+
+function cottonCandyGeo(pink, blue) {
+  const parts = [];
+  const pts = [[0, 0, 0, 0.09, pink], [0.07, 0.04, 0.02, 0.07, blue], [-0.06, 0.05, 0.03, 0.07, pink], [0.01, 0.1, -0.02, 0.065, blue], [-0.02, 0.03, -0.07, 0.06, pink]];
+  for (const [x, y, z, r, c] of pts) {
+    const bl = makeBlob({ c: [x, y, z], r: [r, r * 0.9, r], bumps: fibDirs(7, x * 10).map(d => ({ d, a: 0.14, w: 26 })) });
+    parts.push({ geo: blobGeo(bl, () => c, [18, 12]) });
+  }
+  parts.push(prim.cyl(0.012, 0.012, 0.14, [0, -0.1, 0], '#fff3e6'));
+  return mergeParts(parts);
+}
+
+function pineappleGeo() {
+  const bl = makeBlob({ r: [0.095, 0.12, 0.095] });
+  const parts = [{
+    geo: blobGeo(bl, (d) => {
+      const [y, p] = yawPitch(d);
+      const a = Math.sin((y * 0.18 + p * 0.22) * Math.PI / 4.5), b = Math.sin((y * 0.18 - p * 0.22) * Math.PI / 4.5);
+      return (Math.abs(a) < 0.18 || Math.abs(b) < 0.18) ? '#d98e1c' : '#ffc23d';
+    }, [32, 22])
+  }];
+  for (let k = 0; k < 7; k++) {
+    const a = (k / 7) * TAU, h = k % 2 ? 0.13 : 0.18;
+    parts.push({ geo: tubeGeo({ pts: [[0, 0.1, 0], [Math.cos(a) * 0.03, 0.1 + h * 0.6, Math.sin(a) * 0.03], [Math.cos(a) * 0.07, 0.1 + h, Math.sin(a) * 0.07]], r: t => 0.032 * (1 - t), sx: 0.35, up: [Math.cos(a), 0, Math.sin(a)], segs: 8, radial: 10, capStart: false, capEnd: false, col: k % 2 ? '#3a9d4a' : '#2f8a3e' }) });
+  }
+  return mergeParts(parts);
+}
+
+function crystalClusterGeo(col, tip) {
+  const parts = [];
+  for (const [x, z, h, r, tilt] of [[0, 0, 0.22, 0.05, 0], [0.06, 0.02, 0.15, 0.036, 0.4], [-0.055, 0.01, 0.13, 0.034, -0.45]]) {
+    parts.push({ geo: tubeGeo({ pts: [[x, 0, z], [x + tilt * h * 0.5, h * 0.7, z], [x + tilt * h * 0.6, h, z]], r: t => (t < 0.7 ? r : r * (1 - (t - 0.7) / 0.3)), radial: 6, segs: 6, capStart: false, capEnd: false, paint: (t) => mixC(col, tip, t) }), gloss: 0.8, glow: 0.15 });
+  }
+  return mergeParts(parts);
+}
+
+function crownGeo() {
+  const parts = [prim.cyl(0.17, 0.15, 0.07, [0, 0.035, 0], '#ffcf3f', { seg: 28, gloss: 0.9 })];
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * TAU + Math.PI / 2;
+    const x = Math.cos(a) * 0.155, z = Math.sin(a) * 0.155;
+    parts.push({ geo: tubeGeo({ pts: [[x, 0.05, z], [x * 1.04, 0.11, z * 1.04], [x * 1.08, 0.16, z * 1.08]], r: t => 0.035 * (1 - t) + 0.004, radial: 8, segs: 6, capStart: false, capEnd: false, col: '#ffcf3f' }), gloss: 0.9 });
+    parts.push(prim.sphere(0.022, [x * 1.09, 0.17, z * 1.09], k % 2 ? '#7ae7ff' : '#ff6fa8', { gloss: 0.9 }));
+  }
+  parts.push({ geo: heartShapeGeo(0.045, 0.02), pos: [0, 0.04, 0.165], color: '#ff3d7f', gloss: 0.9 });
+  return mergeParts(parts);
+}
+
+// ---------------------------------------------------------------------------
+// 12 SPECIES BUILDERS  → { head, body[], limbs[], tail, topper[], face, hat? }
+// ---------------------------------------------------------------------------
+const BUILD = {};
+
+BUILD.cat = (sq, pal) => {
+  const stripe = tone(pal.main, { l: 0.8, s: 1.12 });
+  const head = stdHead([0.45, 0.35, 0.40], [
+    { d: dir(64, -26), a: 0.11, w: 24 }, { d: dir(-64, -26), a: 0.11, w: 24 }, { d: dir(0, -20), a: 0.05, w: 24 }
+  ]);
+  const headGeo = blobGeo(head, (d) => layers(mixC(pal.main, stripe, smooth(0.62, 0.98, d.y) * 0.6), [pal.light, edge(patch(d, 0, -27, 36, 22))]), [72, 48]);
+  const torso = stdTorso(pal);
+  const earOpts = { yaw: 36, pitch: 44, len: 0.25, out: 0.08, r: 0.14, col: pal.main, inner: mixHex(pal.acc, '#ffffff', 0.55), tip: stripe, tipFrom: 0.7 };
+  return {
+    head,
+    body: [{ geo: headGeo }, torso.part, pointyEar(head, -1, earOpts), pointyEar(head, 1, earOpts)],
+    limbs: [...stdLegs(pal, { toeCol: pal.light }), ...stdArms(pal, { handCol: pal.light })],
+    tail: {
+      parts: [{ geo: tubeGeo({ pts: [[0, 0, 0], [0, 0.02, -0.15], [0.02, 0.17, -0.27], [0.06, 0.36, -0.24], [0.1, 0.44, -0.12]], r: t => 0.05 + 0.014 * t, segs: 28, paint: (t) => layers(pal.main, [stripe, Math.max(smooth(0.7, 0.76, t), smooth(0.33, 0.35, t) * smooth(0.43, 0.41, t), smooth(0.51, 0.53, t) * smooth(0.61, 0.59, t))]) }) }],
+      pivot: [0, 0.2, -0.2], amp: 0.5
+    },
+    topper: [{ geo: strawberryGeo(1), pos: offset(onSurf(head, dir(24, 62)), 0, 0.09, 0).toArray(), rot: [0.15, 0, -0.38] }],
+    face: {
+      eyes: { d: [25, -3], size: [13, 16], style: 'lash', iris: '#16a874', roll: 4 },
+      mouth: { d: [0, -23], size: [7, 4], kind: 'cat' },
+      nose: { d: [0, -13.5], size: [3.4, 2.6], col: '#d6336c' },
+      blush: { d: [47, -15], size: [12, 8], kind: 'whiskers', col: '#ff5c8a' },
+      extra: [{ d: [0, 40], size: [15, 12], tile: markTile('tabby', stripe, stripe) }]
+    }
+  };
+};
+
+BUILD.bunny = (sq, pal) => {
+  const head = stdHead([0.44, 0.36, 0.40], [
+    { d: dir(52, -30), a: 0.09, w: 26 }, { d: dir(-52, -30), a: 0.09, w: 26 }, { d: dir(0, -22), a: 0.05, w: 22 }
+  ]);
+  const inner = mixHex(pal.acc, '#ffffff', 0.35);
+  const headGeo = blobGeo(head, (d) => layers(pal.main, [pal.cream, edge(patch(d, 0, -30, 40, 24))]), [72, 48]);
+  const ear = (pts) => ({ geo: tubeGeo({ pts, r: t => 0.066 + 0.042 * Math.sin(Math.PI * Math.min(1, t * 1.15)), sx: 0.4, sy: 1, up: [0, 0, 1], segs: 22, radial: 16, capStart: false, paint: (t, nd) => layers(pal.main, [pal.acc, smooth(0.86, 0.94, t)], [inner, smooth(0.18, 0.4, nd.z) * smooth(0.04, 0.1, t) * smooth(0.94, 0.86, t)]) }) });
+  const bl = onSurf(head, dir(-17, 62), 0.12), br = onSurf(head, dir(17, 62), 0.12);
+  const torso = stdTorso(pal, { bellyCol: pal.cream });
+  const pom = makeBlob({ c: [0, 0.22, -0.25], r: [0.11, 0.1, 0.1], bumps: fibDirs(9).map(d => ({ d, a: 0.13, w: 24 })) });
+  return {
+    head,
+    body: [
+      { geo: headGeo }, torso.part,
+      ear([bl, offset(bl, -0.03, 0.2, -0.04), offset(bl, -0.06, 0.4, -0.04), offset(bl, -0.06, 0.5, 0.0)]),
+      ear([br, offset(br, 0.03, 0.2, -0.05), offset(br, 0.14, 0.33, -0.04), offset(br, 0.27, 0.3, 0.02), offset(br, 0.35, 0.2, 0.06)]),
+      { geo: blobGeo(pom, () => '#fffaf5', [22, 16]) }
+    ],
+    limbs: [...stdLegs(pal, { footR: [0.115, 0.075, 0.19], toeCol: pal.cream }), ...stdArms(pal, { handCol: pal.cream })],
+    tail: null,
+    topper: [{ geo: blossomGeo('#ff7fae', '#ffd166', 1.15), pos: offset(onSurf(head, dir(-40, 40)), -0.02, 0.01, 0.02).toArray(), rot: eulerFacing(dir(-40, 40), 0.3) }],
+    face: {
+      eyes: { d: [25, -2], size: [13, 16.5], style: 'lash', iris: '#e0457b', roll: 5 },
+      mouth: { d: [0, -25], size: [7, 5], kind: 'bunny' },
+      nose: { d: [0, -15], size: [3.2, 2.4], col: '#e05285' },
+      blush: { d: [46, -16], size: [11, 8], kind: 'lines', col: '#ff6f9c' }
+    }
+  };
+};
+
+BUILD.frog = (sq, pal) => {
+  const spotCol = tone(sq.acc, { l: 1.05 });
+  const belly = '#fff1ad';
+  const head = makeBlob({
+    c: [0, 0.7, 0.04], r: [0.5, 0.3, 0.42], e: 0.95,
+    bumps: [{ d: dir(30, 40), a: 0.32, w: 20 }, { d: dir(-30, 40), a: 0.32, w: 20 }, { d: dir(70, -20), a: 0.06, w: 30 }, { d: dir(-70, -20), a: 0.06, w: 30 }]
+  });
+  const spots = [dir(150, 35), dir(-150, 35), dir(180, 8), dir(122, 4), dir(-122, 4), dir(180, 62), dir(95, 38), dir(-95, 38)];
+  const headGeo = blobGeo(head, (d) => {
+    const [y, p] = yawPitch(d);
+    return layers(pal.main, [spotCol, spotW(d, spots, 11)], [belly, smooth(-12, -19, p) * smooth(84, 74, Math.abs(y))]);
+  }, [76, 50]);
+  const bodySpots = [dir(160, 20), dir(-160, 20), dir(180, 45), dir(130, -10), dir(-130, -10)];
+  const torso = stdTorso(pal, { r: [0.3, 0.22, 0.26], c: [0, 0.29, 0], paint: (d) => layers(pal.main, [spotCol, spotW(d, bodySpots, 13)], [belly, edge(patch(d, 0, -8, 50, 56))]) });
+  const footCol = tone(pal.main, { l: 0.9 });
+  return {
+    head,
+    body: [{ geo: headGeo }, torso.part],
+    limbs: [...stdLegs(pal, { toes: true, footR: [0.15, 0.06, 0.16], footCol, hipY: 0.18, x: 0.15 }), ...stdArms(pal, { y: 0.4, len: 0.16, handCol: footCol })],
+    tail: null,
+    topper: [{ geo: lilyPadGeo(), pos: [0.02, 0.985, -0.06], rot: [0.12, 0, -0.1] }],
+    face: {
+      eyes: { d: [30, 43], size: [13, 14], style: 'round', iris: '#f2a900' },
+      mouth: { d: [0, -14], size: [30, 6], kind: 'wide' },
+      blush: { d: [54, -6], size: [10, 7], kind: 'soft', col: '#ff7a9c' },
+      sing: { d: [0, -18], size: [10, 8] }
+    },
+    hat: [0, 0.92, 0]
+  };
+};
+
+BUILD.bear = (sq, pal) => {
+  const head = stdHead([0.45, 0.35, 0.40], [
+    { d: dir(0, -24), a: 0.17, w: 24 }, { d: dir(60, -24), a: 0.05, w: 30 }, { d: dir(-60, -24), a: 0.05, w: 30 }
+  ]);
+  const muzzle = mixHex(pal.light, '#fff3e6', 0.4);
+  const headGeo = blobGeo(head, (d) => layers(pal.main, [muzzle, edge(patch(d, 0, -25, 28, 21))]), [72, 48]);
+  const innerEar = mixHex(pal.light, pal.acc, 0.3);
+  const ears = [-1, 1].map(s => {
+    const bl = makeBlob({ c: onSurf(head, dir(s * 44, 50), 0.12).toArray(), r: [0.125, 0.12, 0.075], rot: [-0.15, s * 0.4, 0] });
+    return { geo: blobGeo(bl, (d) => layers(pal.main, [innerEar, smooth(0.36, 0.52, d.z) * smooth(0.8, 0.68, d.y)]), [28, 20]) };
+  });
+  const torso = stdTorso(pal, { r: [0.3, 0.25, 0.27] });
+  return {
+    head,
+    body: [{ geo: headGeo }, torso.part, ...ears, prim.sphere(0.07, [0, 0.24, -0.26], pal.main)],
+    limbs: [...stdLegs(pal, { toeCol: muzzle, x: 0.15 }), ...stdArms(pal, { handCol: muzzle, x: 0.26, r0: 0.075, r1: 0.07 })],
+    tail: null,
+    topper: [{ geo: grapesGeo(), pos: offset(onSurf(head, dir(-32, 58)), 0, 0.12, 0).toArray(), rot: [0.1, 0, 0.4] }],
+    face: {
+      eyes: { d: [27, 2], size: [12.5, 15], style: 'round', iris: '#f4a124', roll: 3 },
+      mouth: { d: [0, -31], size: [6, 3.4], kind: 'cat' },
+      nose: { d: [0, -16], size: [5.5, 4], col: '#3b1747' },
+      blush: { d: [48, -14], size: [11, 8], kind: 'soft', col: '#ff6f9c' },
+      sing: { d: [0, -32], size: [7, 6] },
+      extra: [{ on: torso.bl, d: [0, -4], size: [17, 17], tile: markTile('heart', tone(pal.acc, { l: 1.15 }), '#ffffff') }]
+    }
+  };
+};
+
+BUILD.panda = (sq, pal) => {
+  const dark = tone(sq.acc, { l: 0.92 });
+  const white = mixHex(pal.main, '#ffffff', 0.55);
+  const head = stdHead([0.46, 0.36, 0.40], [
+    { d: dir(58, -28), a: 0.08, w: 26 }, { d: dir(-58, -28), a: 0.08, w: 26 }, { d: dir(0, -22), a: 0.06, w: 22 }
+  ]);
+  const headGeo = blobGeo(head, (d) => layers(white,
+    ['#ffffff', edge(patch(d, 0, -26, 30, 20))],
+    [dark, Math.max(edge(patchRot(d, 24, -6, 12, 17, 30), 0.12), edge(patchRot(d, -24, -6, 12, 17, -30), 0.12))]
+  ), [76, 50]);
+  const ears = [-1, 1].map(s => {
+    const bl = makeBlob({ c: onSurf(head, dir(s * 46, 48), 0.12).toArray(), r: [0.12, 0.115, 0.075], rot: [-0.15, s * 0.4, 0] });
+    return { geo: blobGeo(bl, () => dark, [22, 14]) };
+  });
+  const torso = stdTorso(pal, { paint: (d) => { const p = yawPitch(d)[1]; return layers(white, ['#ffffff', edge(patch(d, 0, -12, 44, 40))], [dark, smooth(9, 17, p)]); } });
+  return {
+    head,
+    body: [{ geo: headGeo }, torso.part, ...ears, prim.sphere(0.06, [0, 0.24, -0.25], white)],
+    limbs: [...stdLegs(pal, { footCol: dark }), ...stdArms(pal, { col: dark })],
+    tail: null,
+    topper: [{ geo: bowGeo('#ff6fae', 1.25), pos: offset(onSurf(head, dir(-30, 58)), 0, 0.02, 0).toArray(), rot: [-0.35, -0.45, 0.35] }],
+    face: {
+      eyes: { d: [24, -4], size: [11.5, 14.5], style: 'sparkle', iris: '#ff5fa2', roll: -6 },
+      mouth: { d: [0, -27], size: [6, 3.6], kind: 'cat' },
+      nose: { d: [0, -17], size: [4.2, 3], col: '#2a1030' },
+      blush: { d: [50, -18], size: [10, 7], kind: 'soft', col: '#ff7fb0' }
+    }
+  };
+};
+
+BUILD.duck = (sq, pal) => {
+  const orange = '#ff9a1f';
+  const head = stdHead([0.43, 0.36, 0.40]);
+  const headGeo = blobGeo(head, () => pal.main, [52, 36]);
+  const billC = onSurf(head, dir(0, -14), 0.06).add(new THREE.Vector3(0, -0.01, 0.07));
+  const bill = makeBlob({ c: billC.toArray(), r: [0.18, 0.06, 0.15], e: 0.9, rot: [0.12, 0, 0] });
+  const billGeo = blobGeo(bill, (d) => (d.y > -0.05 ? orange : '#ea7a10'), [36, 22]);
+  const tuftBase = onSurf(head, dir(0, 86), 0.1);
+  const tufts = [-1, 0, 1].map(k => ({ geo: tubeGeo({ pts: [tuftBase, offset(tuftBase, k * 0.04, 0.1, -0.01), offset(tuftBase, k * 0.07, 0.17, -0.07)], r: t => 0.034 * (1 - t) + 0.004, segs: 8, radial: 10, capStart: false, capEnd: false, col: tone(pal.main, { l: 0.95 }) }) }));
+  const torso = stdTorso(pal, { bellyCol: mixHex(pal.main, '#fffbe8', 0.55) });
+  const tailF = { geo: tubeGeo({ pts: [[0, 0.3, -0.22], [0, 0.34, -0.32], [0, 0.44, -0.36]], r: t => 0.08 * (1 - t) + 0.01, sx: 0.4, up: [1, 0, 0], segs: 8, radial: 12, capEnd: false, col: pal.main }) };
+  return {
+    head,
+    body: [{ geo: headGeo }, { geo: billGeo, gloss: 0.3 }, ...tufts, torso.part, tailF],
+    limbs: [
+      ...stdLegs(pal, { toes: true, footR: [0.14, 0.05, 0.17], footCol: orange, legCol: orange, legR: 0.05 }),
+      ...stdArms(pal, { flat: true, x: 0.26, y: 0.44, len: 0.2, tx: 0.12, tz: -0.06, handCol: tone(pal.main, { l: 0.92 }) })
+    ],
+    tail: null,
+    topper: [{ geo: lemonGeo(), pos: offset(onSurf(head, dir(34, 58)), 0, 0.07, 0).toArray(), rot: [0.2, 0.3, -0.5] }],
+    face: {
+      eyes: { d: [27, 8], size: [12, 15], style: 'round', iris: '#1d5fa8', roll: 2 },
+      blush: { d: [50, -10], size: [11, 8], kind: 'soft', col: '#ff8a7a' },
+      sing: { on: bill, d: [0, -40], size: [26, 18] }
+    }
+  };
+};
+
+BUILD.octo = (sq, pal) => {
+  const pink = mixHex(sq.acc, '#ffffff', 0.25);
+  const head = makeBlob({
+    c: [0, 0.68, 0], r: [0.44, 0.47, 0.42],
+    bumps: [{ d: dir(0, -15), a: 0.04, w: 30 }],
+    warp: (p) => { if (p.y < 0) { const k = 1 + 0.14 * smooth(0, -1, p.y / 0.47); p.x *= k; p.z *= k; } }
+  });
+  const spots = [dir(140, 40), dir(-140, 40), dir(180, 62), dir(100, 58), dir(-100, 58), dir(160, 12), dir(-160, 12)];
+  const spotC = tone(sq.acc, { l: 0.95 });
+  const headGeo = blobGeo(head, (d) => layers(mixC(pal.main, pink, smooth(0.15, 0.95, d.y)), [spotC, spotW(d, spots, 9)]), [72, 50]);
+  const sucker = mixHex(sq.acc, '#ffffff', 0.45);
+  const tentacle = (k) => {
+    const a = (k / 8) * TAU + TAU / 16;
+    const ca = Math.sin(a), sa = Math.cos(a);
+    const P = (rad, y) => [ca * rad, y, sa * rad];
+    return { geo: tubeGeo({ pts: [P(0.24, 0.36), P(0.36, 0.16), P(0.52, 0.06), P(0.64, 0.08), P(0.7, 0.17)], r: t => 0.105 * (1 - t) + 0.03, segs: 22, radial: 14, paint: (t, nd) => layers(mixC(pal.main, pink, t * 0.5), [sucker, smooth(-0.1, -0.3, nd.y) * smooth(0.1, 0.2, t)]) }) };
+  };
+  const evens = [0, 2, 4, 6].map(tentacle), odds = [1, 3, 5, 7].map(tentacle);
+  return {
+    head,
+    body: [{ geo: headGeo }],
+    limbs: [
+      { parts: evens, pivot: [0, 0, 0], phase: 1, axis: 'y', amp: 0.28, kind: 'tentacle' },
+      { parts: odds, pivot: [0, 0, 0], phase: -1, axis: 'y', amp: 0.28, kind: 'tentacle' }
+    ],
+    tail: null,
+    topper: [{ geo: cottonCandyGeo('#ffa3cf', '#9fe8ff'), pos: offset(onSurf(head, dir(-22, 66)), 0, 0.1, 0).toArray(), rot: [0, 0, 0.35] }],
+    face: {
+      eyes: { d: [24, -8], size: [13.5, 17], style: 'sparkle', iris: '#7b2cbf', roll: 3 },
+      mouth: { d: [0, -27], size: [4.5, 4.5], kind: 'o' },
+      blush: { d: [46, -20], size: [11, 8], kind: 'lines', col: '#ff6fa8' }
+    },
+    hat: [0, 1.06, 0]
+  };
+};
+
+function marineBody(pal, o) {
+  const body = makeBlob({ c: [0, 0.34, -0.04], r: [0.33, 0.3, 0.34], warp: (p) => { const k = 1 + 0.08 * smooth(0.2, -1, p.y / 0.3); p.x *= k; p.z *= k; } });
+  const head = makeBlob({
+    c: [0, 0.76, 0.05], r: [0.42, 0.35, 0.38],
+    bumps: [{ d: dir(0, -20), a: 0.12, w: 22 }, { d: dir(14, -24), a: 0.06, w: 12 }, { d: dir(-14, -24), a: 0.06, w: 12 }]
+  });
+  const parts = [
+    { geo: blobGeo(head, o.headPaint, [72, 48]) },
+    { geo: blobGeo(body, o.bodyPaint, [48, 34]) },
+    { geo: tubeGeo({ pts: [[0, 0.24, -0.26], [0, 0.16, -0.44], [0, 0.13, -0.6]], r: t => lerp(0.15, 0.055, t), segs: 12, radial: 16, capEnd: false, paint: o.tailPaint }) }
+  ];
+  for (const s of [-1, 1]) {
+    const fl = makeBlob({ c: [s * 0.11, 0.12, -0.67], r: [0.13, 0.035, 0.085], rot: [0, s * 0.6, s * -0.1], bumps: [{ d: [s, 0, 0], a: 0.2, w: 30 }] });
+    parts.push({ geo: blobGeo(fl, (d) => mixC(o.flukeA, o.flukeB, smooth(-0.6, 0.9, d.x * s)), [22, 14]) });
+  }
+  const flippers = [-1, 1].map(s => ({
+    parts: [{ geo: tubeGeo({ pts: [[0, 0, 0], [s * 0.12, -0.08, 0.05], [s * 0.21, -0.17, 0.06]], r: t => 0.085 * (1 - t * 0.55) + 0.012, sx: 0.36, up: [0, 0, 1], segs: 12, radial: 14, paint: (t) => layers(o.flipCol, [o.flipTip, smooth(0.62, 0.78, t)]) }) }],
+    pivot: [s * 0.27, 0.42, 0.05], phase: -s, kind: 'arm', amp: 0.8
+  }));
+  return { head, body, parts, flippers };
+}
+
+BUILD.seal = (sq, pal) => {
+  const top = mixHex(pal.main, sq.acc, 0.35);
+  const m = marineBody(pal, {
+    headPaint: (d) => layers(mixC(pal.main, top, smooth(0.2, 0.95, d.y)), [pal.cream, edge(patch(d, 0, -24, 34, 22))]),
+    bodyPaint: (d) => layers(pal.main, [pal.cream, edge(patch(d, 0, -5, 52, 60))]),
+    tailPaint: () => pal.main,
+    flukeA: pal.main, flukeB: top, flipCol: pal.main, flipTip: top
+  });
+  return {
+    head: m.head,
+    body: m.parts,
+    limbs: m.flippers,
+    tail: null,
+    topper: [{ geo: pineappleGeo(), pos: offset(onSurf(m.head, dir(0, 80)), 0, 0.1, -0.02).toArray(), rot: [0, 0, -0.15] }],
+    face: {
+      eyes: { d: [27, 2], size: [13, 16], style: 'sparkle', iris: '#1f7a8c', roll: 2 },
+      mouth: { d: [0, -31], size: [6, 3.6], kind: 'cat' },
+      nose: { d: [0, -14], size: [5, 3.4], col: '#3a1c24' },
+      blush: { d: [17, -24], size: [8, 6], kind: 'dots' },
+      sing: { d: [0, -32], size: [7, 6] }
+    },
+    hat: [0, 1.02, 0.04]
+  };
+};
+
+BUILD.narwhal = (sq, pal) => {
+  const deep = tone(pal.main, { l: 0.72, s: 1.1 });
+  const speck = fibDirs(40, 1.3).filter(d => d.y > -0.1);
+  const pinkA = tone(sq.acc, { l: 1.0 }), pinkB = mixHex(sq.acc, '#ffffff', 0.4);
+  const belly = mixHex(pal.main, '#ffffff', 0.6), fleck = mixHex(pal.main, '#ffffff', 0.45);
+  const m = marineBody(pal, {
+    headPaint: (d) => layers(mixC(pal.main, deep, smooth(0.0, 0.9, d.y)), [fleck, d.y > 0.2 ? spotW(d, speck, 4.5, 1.5) : 0], [belly, edge(patch(d, 0, -26, 40, 22))]),
+    bodyPaint: (d) => layers(mixC(pal.main, deep, smooth(-0.2, 0.9, d.y)), [fleck, d.y > 0 ? spotW(d, speck, 6, 1.8) : 0], [belly, edge(patch(d, 0, -5, 52, 60))]),
+    tailPaint: (t) => mixC(pal.main, pinkA, smooth(0.3, 1, t)),
+    flukeA: pinkA, flukeB: pinkB, flipCol: pal.main, flipTip: pinkA
+  });
+  const hb = onSurf(m.head, dir(0, 34), 0.04);
+  const horn = { geo: tubeGeo({ pts: [hb, offset(hb, 0, 0.17, 0.07), offset(hb, 0, 0.34, 0.13)], r: t => 0.058 * (1 - t) + 0.002, segs: 22, radial: 12, capStart: false, capEnd: false, paint: (t, nd, ang) => (Math.sin(ang + t * 32) > 0 ? '#ffe39a' : '#ffb3dd') }), gloss: 0.7 };
+  return {
+    head: m.head,
+    body: [...m.parts, horn],
+    limbs: m.flippers,
+    tail: null,
+    topper: [{ geo: starShapeGeo(0.09, 0.04, 5, 0.03), pos: offset(onSurf(m.head, dir(-40, 46)), 0, 0.02, 0).toArray(), rot: eulerFacing(dir(-40, 46), 0.3), color: '#ff7fbf', gloss: 0.5 }],
+    face: {
+      eyes: { d: [27, 2], size: [13, 16], style: 'sparkle', iris: '#e83e8c', roll: 3 },
+      mouth: { d: [0, -31], size: [6, 3.6], kind: 'smile' },
+      nose: { d: [0, -15], size: [3.2, 2.4], col: '#2b2a5a' },
+      blush: { d: [44, -16], size: [11, 8], kind: 'soft', col: '#ff8ad0' },
+      sing: { d: [0, -32], size: [7, 6] }
+    },
+    hat: [0, 1.02, 0.04]
+  };
+};
+
+function quadHead(c, r, bumps) { return makeBlob({ c, r, bumps, e: 0.97 }); }
+
+BUILD.unicorn = (sq, pal) => {
+  const body = makeBlob({ c: [0, 0.48, -0.02], r: [0.26, 0.24, 0.36], warp: (p) => { p.y += 0.04 * (p.z / 0.36) ** 2; } });
+  const head = quadHead([0, 0.9, 0.24], [0.34, 0.32, 0.33], [{ d: dir(0, -25), a: 0.2, w: 28 }]);
+  const snout = mixHex(pal.main, '#ffffff', 0.55);
+  const headGeo = blobGeo(head, (d) => layers(pal.main, [snout, edge(patch(d, 0, -30, 30, 22))]), [72, 48]);
+  const bodyGeo = blobGeo(body, (d) => layers(pal.main, [pal.light, smooth(-0.45, -0.65, d.y)]), [48, 34]);
+  const neck = { geo: tubeGeo({ pts: [[0, 0.56, 0.16], [0, 0.7, 0.2], [0, 0.82, 0.22]], r: 0.13, segs: 6, radial: 16, col: pal.main }) };
+  const mane = ['#ff8fc7', '#c79bff', '#8fd3ff', '#8ff0c8', '#ffe08a', '#ffb38a'];
+  // Flowing rainbow crest: slim ribbon locks along the head-top & neck, alternating sides
+  const crest = [
+    onSurf(head, dir(0, 72), 0.06), onSurf(head, dir(180, 84), 0.06), onSurf(head, dir(180, 60), 0.06),
+    onSurf(head, dir(180, 36), 0.06), new THREE.Vector3(0, 0.72, 0.1), new THREE.Vector3(0, 0.62, 0.06)
+  ];
+  const ribbon = (b, side, len, col, droop = 1) => ({
+    geo: tubeGeo({
+      pts: [b, offset(b, side * 0.03, 0.06, -0.04), offset(b, side * 0.09, 0.02 * droop, -0.12 * len), offset(b, side * 0.11, -0.12 * droop, -0.16 * len), offset(b, side * 0.08, -0.22 * droop, -0.14 * len)],
+      r: t => 0.062 * Math.sin(Math.PI * Math.min(1, 0.18 + t * 0.85)) + 0.006, sx: 0.42, up: [1, 0, 0], segs: 18, radial: 12, capStart: false,
+      paint: (t) => mixC(col, '#ffffff', smooth(0.55, 1, t) * 0.45)
+    })
+  });
+  const locks = crest.map((b, i) => ribbon(b, i % 2 ? 1 : -1, 1 + i * 0.08, mane[i]));
+  locks.push(...crest.slice(1, 5).map((b, i) => ribbon(b, i % 2 ? -1 : 1, 0.85, mane[(i + 3) % mane.length], 0.8)));
+  const fore = onSurf(head, dir(-6, 64), 0.06);
+  locks.push({ geo: tubeGeo({ pts: [fore, offset(fore, -0.04, 0.07, 0.05), offset(fore, -0.1, 0.02, 0.11), offset(fore, -0.14, -0.08, 0.1)], r: t => 0.055 * Math.sin(Math.PI * Math.min(1, 0.2 + t * 0.85)) + 0.006, sx: 0.45, up: [1, 0, 0], segs: 14, radial: 12, capStart: false, paint: (t) => mixC(mane[0], '#ffffff', smooth(0.5, 1, t) * 0.45) }) });
+  const hb = onSurf(head, dir(0, 46), 0.04);
+  const horn = { geo: tubeGeo({ pts: [hb, offset(hb, 0, 0.15, 0.06), offset(hb, 0, 0.29, 0.1)], r: t => 0.052 * (1 - t) + 0.002, segs: 24, radial: 12, capStart: false, capEnd: false, paint: (t, nd, ang) => mixC('#ffd45c', '#fff6d0', smooth(-0.3, 0.3, Math.sin(ang + t * 30))) }), gloss: 0.9 };
+  const earOpts = { yaw: 34, pitch: 52, len: 0.14, out: 0.05, r: 0.075, col: pal.main, inner: mixHex(pal.acc, '#ff9ecf', 0.6), back: -0.04 };
+  const tailLocks = ['#ff8fc7', '#c79bff', '#8fd3ff', '#8ff0c8'].map((c, i) => ({ geo: tubeGeo({ pts: [[0, 0, 0], [(i - 1.5) * 0.03, 0.05, -0.1], [(i - 1.5) * 0.06, 0.0, -0.22], [(i - 1.5) * 0.07, -0.16, -0.27], [(i - 1.5) * 0.05, -0.3, -0.22]], r: t => 0.05 * Math.sin(Math.PI * Math.min(1, 0.15 + t * 0.88)) + 0.006, sx: 0.5, up: [1, 0, 0], segs: 18, radial: 10, paint: (t) => mixC(c, '#ffffff', smooth(0.55, 1, t) * 0.4) }) }));
+  return {
+    head,
+    body: [{ geo: headGeo }, { geo: bodyGeo }, neck, ...locks, horn, pointyEar(head, -1, earOpts), pointyEar(head, 1, earOpts)],
+    limbs: quadLegs(pal, { x: 0.14, top: 0.36, front: 0.2, back: -0.22, sockCol: null, pawCol: '#ffd45c', pawGloss: 0.7, pawR: [0.07, 0.055, 0.075] }),
+    tail: { parts: tailLocks, pivot: [0, 0.6, -0.36], amp: 0.45 },
+    topper: [{ geo: blossomGeo('#ffb3e0', '#ffd166', 1), pos: offset(onSurf(head, dir(-38, 50)), 0, 0.02, 0).toArray(), rot: eulerFacing(dir(-38, 50), 0.4) }],
+    face: {
+      eyes: { d: [33, 6], size: [12, 15.5], style: 'lash', iris: '#9b5de5', roll: 6 },
+      mouth: { d: [0, -38], size: [7, 4], kind: 'smile' },
+      blush: { d: [50, -10], size: [10, 7], kind: 'soft', col: '#ff8ac6' },
+      sing: { d: [0, -38], size: [8, 7] },
+      extra: [-1, 1].map(s => ({ on: body, d: [s * 88, 8], size: [13, 13], tile: markTile('star', '#ffd45c', '#ffffff') }))
+    },
+    hat: [0, 1.12, 0.25]
+  };
+};
+
+BUILD.fox = (sq, pal) => {
+  const cream = '#fff1fb';
+  const sock = tone(pal.main, { l: 0.68 });
+  const body = makeBlob({ c: [0, 0.42, -0.04], r: [0.25, 0.23, 0.34] });
+  const head = quadHead([0, 0.84, 0.2], [0.4, 0.34, 0.36], [
+    { d: dir(0, -18), a: 0.22, w: 22 }, { d: dir(72, -26), a: 0.16, w: 16 }, { d: dir(-72, -26), a: 0.16, w: 16 }
+  ]);
+  const headGeo = blobGeo(head, (d) => {
+    const [y, p] = yawPitch(d);
+    return layers(pal.main, [cream, Math.max(smooth(-6, -14, p) * smooth(100, 88, Math.abs(y)), edge(patch(d, 0, -22, 22, 14)))]);
+  }, [72, 48]);
+  const bodyGeo = blobGeo(body, (d) => layers(pal.main, [cream, smooth(-0.4, -0.6, d.y)]), [48, 34]);
+  const ruff = makeBlob({ c: [0, 0.58, 0.18], r: [0.19, 0.17, 0.13], bumps: [-50, -25, 0, 25, 50].map(a => ({ d: dir(a, -55), a: 0.28, w: 12 })) });
+  const neck = { geo: tubeGeo({ pts: [[0, 0.5, 0.12], [0, 0.64, 0.17], [0, 0.74, 0.19]], r: 0.12, segs: 6, radial: 16, col: pal.main }) };
+  const earOpts = { yaw: 34, pitch: 50, len: 0.3, out: 0.08, r: 0.15, col: pal.main, inner: cream, tip: sock, tipFrom: 0.72, innerTo: 0.7 };
+  const gem = prim.oct(0.05, onSurf(head, dir(0, 26), 0.02).toArray(), sq.acc, { scale: [0.9, 1.25, 0.6], gloss: 1, glow: 0.25 });
+  return {
+    head,
+    body: [{ geo: headGeo }, { geo: bodyGeo }, neck, { geo: blobGeo(ruff, () => cream, [30, 20]) }, pointyEar(head, -1, earOpts), pointyEar(head, 1, earOpts), gem],
+    limbs: quadLegs(pal, { x: 0.13, top: 0.32, front: 0.18, back: -0.22, sockCol: sock, sockFrom: 0.55, pawR: [0.075, 0.055, 0.09] }),
+    tail: {
+      parts: [{ geo: tubeGeo({ pts: [[0, 0, 0], [0, 0.1, -0.16], [0, 0.32, -0.27], [0.04, 0.52, -0.2], [0.09, 0.6, -0.05]], r: t => 0.07 + 0.11 * Math.sin(Math.PI * Math.pow(t, 0.8)), segs: 28, radial: 18, paint: (t) => layers(pal.main, [mixC(sq.acc, '#ffffff', smooth(0.72, 1, t) * 0.5), smooth(0.66, 0.76, t)]) }) }],
+      pivot: [0, 0.5, -0.34], amp: 0.55
+    },
+    topper: [{ geo: crystalClusterGeo('#b46bff', sq.acc), pos: offset(onSurf(head, dir(-30, 56)), 0, 0.02, 0).toArray(), rot: [0.1, 0, 0.4] }],
+    face: {
+      eyes: { d: [28, 2], size: [12.5, 15.5], style: 'lash', iris: '#1fb5a5', roll: 8 },
+      mouth: { d: [0, -30], size: [6, 3.5], kind: 'cat' },
+      nose: { d: [0, -16], size: [4, 3], col: '#2a1030' },
+      blush: { d: [46, -14], size: [9, 6], kind: 'soft', col: '#ff7fd0' },
+      sing: { d: [0, -31], size: [7, 6] }
+    },
+    hat: [0, 1.08, 0.21]
+  };
+};
+
+BUILD.axolotl = (sq, pal) => {
+  const gillCol = '#ff4f8f';
+  const finCol = mixHex(pal.main, '#ffffff', 0.45);
+  const head = makeBlob({ c: [0, 0.74, 0.04], r: [0.5, 0.32, 0.4], e: 0.95, bumps: [{ d: dir(0, -12), a: 0.04, w: 30 }] });
+  const headGeo = blobGeo(head, (d) => {
+    const [y, p] = yawPitch(d);
+    return layers(pal.main, [pal.light, smooth(-17, -25, p) * smooth(100, 78, Math.abs(y))]);
+  }, [76, 50]);
+  const gills = featheryGills(head, pal.main, gillCol, 1);
+  const torso = stdTorso(pal);
+  return {
+    head,
+    body: [{ geo: headGeo }, torso.part, ...gills],
+    limbs: [...stdLegs(pal, { footR: [0.1, 0.07, 0.13], footCol: mixHex(pal.main, gillCol, 0.25) }), ...stdArms(pal, { handCol: mixHex(pal.main, gillCol, 0.25) })],
+    tail: {
+      parts: [{ geo: tubeGeo({ pts: [[0, 0, 0], [0, 0.0, -0.2], [0, 0.06, -0.38], [0, 0.14, -0.5]], r: t => 0.1 * (1 - t) + 0.02, sx: t => 1.0 + 0.7 * smooth(0.1, 0.6, t), sy: 0.55, up: [0, 1, 0], segs: 20, radial: 16, paint: (t, nd, ang) => layers(pal.main, [finCol, smooth(0.72, 0.88, Math.abs(Math.cos(ang))) * smooth(0.1, 0.2, t)]) }) }],
+      pivot: [0, 0.22, -0.22], amp: 0.45
+    },
+    topper: [{ geo: crownGeo(), pos: [0, 1.04, 0.02], rot: [-0.08, 0, 0] }],
+    face: {
+      eyes: { d: [33, 4], size: [9.5, 11.5], style: 'bean', iris: '#7a2550' },
+      mouth: { d: [0, -14], size: [22, 5], kind: 'wide' },
+      blush: { d: [50, -8], size: [10, 7], kind: 'soft', col: '#ff6f9c' },
+      sing: { d: [0, -16], size: [9, 8] },
+      extra: [-1, 1].map(s => ({ d: [s * 50, -8], size: [8, 6], tile: blushTile('freckles', '#ffd166', s < 0), lift: 0.0052 }))
+    },
+    hat: [0, 0.98, 0.04]
+  };
+};
+
+// ---------------------------------------------------------------------------
+// GEOMETRY CACHE
+// ---------------------------------------------------------------------------
+function offsetArr(pos, pivot) {
+  const p = pos || [0, 0, 0];
+  return [p[0] + pivot[0], p[1] + pivot[1], p[2] + pivot[2]];
 }
 
 function getSquishyRigGeos(sqIndex) {
   if (_geoCache.has(sqIndex)) return _geoCache.get(sqIndex);
   const sq = SQUISHIES[sqIndex] || SQUISHIES[0];
-  const bodyParts = [];
-  if (sq.sp === 'cat' || sq.sp === 'bunny' || sq.sp === 'frog') addCatBunnyFrogBody(bodyParts, sq);
-  else if (sq.sp === 'bear' || sq.sp === 'panda' || sq.sp === 'duck') addBearPandaDuckBody(bodyParts, sq);
-  else if (sq.sp === 'octo' || sq.sp === 'seal' || sq.sp === 'narwhal') addOctoSealNarwhalBody(bodyParts, sq);
-  else addUnicornFoxAxolotlBody(bodyParts, sq);
-  addCheeksAndMouth(bodyParts, getFaceMetrics(sq));
-
-  const bodyGeo = mergeVertexParts(bodyParts);
-  const footLGeo = buildFootGeo(sq, -1);
-  const footRGeo = buildFootGeo(sq, 1);
-  const topperGeo = buildNativeTopperGeo(sq);
-  const footX = sq.sp === 'seal' || sq.sp === 'narwhal' ? 0.34 : 0.22;
-  const npcBodyGeo = mergeVertexParts([{ geo: bodyGeo }, { geo: topperGeo }]);
-  const feetPairGeo = mergeVertexParts([{ geo: footLGeo, pos: [-footX, 0, 0.06] }, { geo: footRGeo, pos: [footX, 0, 0.06] }]);
-
-  const geos = {
-    bodyGeo, footLGeo, footRGeo, topperGeo, npcBodyGeo, feetPairGeo,
-    ...buildFaceExprGeos(sq)
-  };
+  const pal = palette(sq);
+  const spec = (BUILD[sq.sp] || BUILD.cat)(sq, pal);
+  const keep = (list) => list.map(p => ({ ...p, keep: true }));
+  const bodyGeo = bakeShade(mergeParts(keep(spec.body)), 0.0, 0.75, 0.8);
+  const limbs = spec.limbs.map(l => ({ ...l, geo: bakeShade(mergeParts(keep(l.parts)), -0.25, 0.1, 0.84) }));
+  const tail = spec.tail ? { ...spec.tail, geo: mergeParts(keep(spec.tail.parts)) } : null;
+  const topperGeo = spec.topper?.length ? mergeParts(keep(spec.topper)) : null;
+  // Static all-in-one body for world Squishies (one draw call + outline)
+  const staticParts = [...spec.body, ...(spec.topper || [])];
+  for (const l of spec.limbs) for (const p of l.parts) staticParts.push({ ...p, pos: offsetArr(p.pos, l.pivot) });
+  if (spec.tail) for (const p of spec.tail.parts) staticParts.push({ ...p, pos: offsetArr(p.pos, spec.tail.pivot) });
+  const npcBodyGeo = bakeShade(mergeParts(staticParts), 0.0, 0.75, 0.8);
+  const face = buildFaceGeos(spec.head, spec.face);
+  const geos = { sq, bodyGeo, limbs, tail, topperGeo, npcBodyGeo, ...face, hat: spec.hat || null };
   _geoCache.set(sqIndex, geos);
   return geos;
 }
 
-function assembleSquishyRig(sqIndex, includeHats = false) {
-  const { bodyMat, eyeMat, hatMat } = getSharedMaterials();
-  const g = getSquishyRigGeos(sqIndex);
-  const sq = SQUISHIES[sqIndex] || SQUISHIES[0];
-  const spec = CHAR_SPECS[`sq_${sqIndex}`] || CHAR_SPECS.sq_0;
+// ---------------------------------------------------------------------------
+// RIG ASSEMBLY
+// ---------------------------------------------------------------------------
+const MAX_LIMBS = 4;
+
+function makeSlot(mat, outline = false, thin = false) {
+  const m = new THREE.Mesh(EMPTY_GEO, mat);
+  m.castShadow = false;
+  m.receiveShadow = true;
+  if (outline) m.userData.outline = addOutline(m, thin);
+  m.visible = false;
+  return m;
+}
+function setSlot(m, geo) {
+  m.geometry = geo || EMPTY_GEO;
+  m.visible = Boolean(geo);
+  if (m.userData.outline) m.userData.outline.geometry = m.geometry;
+}
+
+function hatOffsetFor(sqIndex) {
+  return getSquishyRigGeos(sqIndex).hat || [0, 1.03, 0.03];
+}
+
+function assembleSquishyRig(sqIndex, playable = false) {
+  const { body, face } = critterMats();
   const group = new THREE.Group();
   const squashPivot = new THREE.Group();
-  const footY = sq.sp === 'seal' || sq.sp === 'narwhal' ? 0.16 : 0.12;
-  const footX = sq.sp === 'seal' || sq.sp === 'narwhal' ? 0.34 : 0.22;
+  group.add(squashPivot);
 
-  const bodyMesh = new THREE.Mesh(includeHats ? g.bodyGeo : g.npcBodyGeo, bodyMat);
-  bodyMesh.castShadow = includeHats;
-  bodyMesh.receiveShadow = true;
-
-  const feetL = new THREE.Mesh(includeHats ? g.footLGeo : g.feetPairGeo, bodyMat);
-  feetL.position.set(includeHats ? -footX : 0, footY, includeHats ? 0.06 : 0);
-  feetL.castShadow = false;
-  let feetR = null, nativeTopper = null;
-  if (includeHats) {
-    feetR = new THREE.Mesh(g.footRGeo, bodyMat);
-    feetR.position.set(footX, footY, 0.06);
-    feetR.castShadow = false;
-    nativeTopper = new THREE.Mesh(g.topperGeo, bodyMat);
-    nativeTopper.castShadow = false;
-  }
-
-  const eyesOpen = new THREE.Mesh(g.eyesOpenGeo, eyeMat);
-  const eyesClosed = new THREE.Mesh(g.eyesClosedGeo, eyeMat);
-  const singMouth = new THREE.Mesh(g.singMouthGeo, eyeMat);
-  eyesClosed.visible = singMouth.visible = false;
-  eyesOpen.castShadow = eyesClosed.castShadow = singMouth.castShadow = false;
-
+  const bodyMesh = makeSlot(body, true);
+  const faceMesh = makeSlot(face);
+  const eyesOpen = makeSlot(face);
+  const eyesClosed = makeSlot(face);
+  const singMouth = makeSlot(face);
+  for (const m of [faceMesh, eyesOpen, eyesClosed, singMouth]) m.receiveShadow = false;
   const hatAnchor = new THREE.Group();
-  hatAnchor.position.set(...(spec.hatOffset || [0, 1.05, 0]));
-  let hatMeshes = {}, axolotlGills = [];
-  if (includeHats) {
-    const built = buildRigHats(hatAnchor, hatMat);
+  squashPivot.add(bodyMesh, faceMesh, eyesOpen, eyesClosed, singMouth, hatAnchor);
+
+  const limbSlots = [];
+  let tailSlot = null, nativeTopper = null, hatMeshes = {}, axolotlGills = [];
+  if (playable) {
+    for (let i = 0; i < MAX_LIMBS; i++) { const m = makeSlot(body, true, true); limbSlots.push(m); squashPivot.add(m); }
+    tailSlot = makeSlot(body, true, true);
+    nativeTopper = makeSlot(body, true, true);
+    squashPivot.add(tailSlot, nativeTopper);
+    const built = buildRigHats(hatAnchor, getHatMat());
     hatMeshes = built.hatMeshes; axolotlGills = built.axolotlGills;
     for (const m of Object.values(hatMeshes)) { m.visible = false; m.castShadow = false; }
   }
 
-  squashPivot.add(bodyMesh, feetL, eyesOpen, eyesClosed, singMouth, hatAnchor);
-  if (feetR) squashPivot.add(feetR);
-  if (nativeTopper) squashPivot.add(nativeTopper);
-  group.add(squashPivot);
-  return {
-    sq, group, sp: group, squashPivot,
-    bodyMesh, mesh: bodyMesh, feetL, feetR,
-    eyesOpen, eyesClosed, singMouth, nativeTopper,
-    hatAnchor, hatMeshes, axolotlGills,
-    _skipMeshes: [feetL, feetR, eyesOpen, eyesClosed, singMouth, nativeTopper, ...axolotlGills].filter(Boolean)
+  const rig = {
+    group, sp: group, squashPivot, bodyMesh, mesh: bodyMesh, faceMesh,
+    eyesOpen, eyesClosed, singMouth, nativeTopper, hatAnchor, hatMeshes, axolotlGills,
+    limbSlots, tailSlot, limbs: [], tail: null, sq: null, playable, activeIndex: -1,
+    feetL: null, feetR: null
   };
+  populateRig(rig, sqIndex);
+  const outlines = [bodyMesh, tailSlot, nativeTopper, ...limbSlots].filter(Boolean).map(m => m.userData.outline);
+  rig._skipMeshes = [faceMesh, eyesOpen, eyesClosed, singMouth, nativeTopper, tailSlot, ...limbSlots, ...axolotlGills, ...outlines].filter(Boolean);
+  return rig;
+}
+
+function populateRig(rig, sqIndex) {
+  const g = getSquishyRigGeos(sqIndex);
+  rig.sq = g.sq;
+  rig.activeIndex = sqIndex;
+  setSlot(rig.bodyMesh, rig.playable ? g.bodyGeo : g.npcBodyGeo);
+  rig.bodyMesh.castShadow = rig.playable;
+  setSlot(rig.faceMesh, g.faceGeo);
+  setSlot(rig.eyesOpen, g.eyesOpenGeo);
+  setSlot(rig.eyesClosed, g.eyesClosedGeo);
+  setSlot(rig.singMouth, g.singMouthGeo);
+  rig.eyesClosed.visible = false;
+  rig.singMouth.visible = false;
+  rig.limbs = [];
+  if (rig.playable) {
+    rig.limbSlots.forEach((m, i) => {
+      const l = g.limbs[i];
+      setSlot(m, l ? l.geo : null);
+      m.rotation.set(0, 0, 0);
+      if (l) {
+        m.position.set(...l.pivot);
+        rig.limbs.push({ obj: m, phase: l.phase, axis: l.axis || 'x', amp: l.amp ?? 1, kind: l.kind });
+      }
+    });
+    setSlot(rig.tailSlot, g.tail ? g.tail.geo : null);
+    rig.tail = g.tail ? { obj: rig.tailSlot, amp: g.tail.amp ?? 0.4 } : null;
+    if (g.tail) { rig.tailSlot.position.set(...g.tail.pivot); rig.tailSlot.rotation.set(0, 0, 0); }
+    setSlot(rig.nativeTopper, g.topperGeo);
+    rig.feetL = rig.limbs[0]?.obj || null;
+    rig.feetR = rig.limbs[1]?.obj || null;
+  }
+  rig.hatAnchor.position.set(...hatOffsetFor(sqIndex));
 }
 
 function makeContactShadow() {
   const cv = document.createElement('canvas');
   cv.width = 64; cv.height = 64;
   const cx = cv.getContext('2d');
-  const g = cx.createRadialGradient(32, 32, 4, 32, 32, 30);
-  g.addColorStop(0, 'rgba(24,10,42,0.48)');
-  g.addColorStop(0.65, 'rgba(24,10,42,0.18)');
-  g.addColorStop(1, 'rgba(24,10,42,0)');
-  cx.fillStyle = g; cx.fillRect(0, 0, 64, 64);
+  const gr = cx.createRadialGradient(32, 32, 4, 32, 32, 30);
+  gr.addColorStop(0, 'rgba(24,10,42,0.48)');
+  gr.addColorStop(0.65, 'rgba(24,10,42,0.18)');
+  gr.addColorStop(1, 'rgba(24,10,42,0)');
+  cx.fillStyle = gr; cx.fillRect(0, 0, 64, 64);
   const m = new THREE.Mesh(
     new THREE.PlaneGeometry(2.0, 2.0).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false })
@@ -459,9 +767,9 @@ function makeContactShadow() {
 
 function applyHatToRig(rig, hatId) {
   const showUniversal = Boolean(hatId && COSMETICS.hat.some(h => h.id === hatId));
-  rig.nativeTopper.visible = !showUniversal;
+  if (rig.nativeTopper) rig.nativeTopper.visible = !showUniversal && rig.nativeTopper.geometry !== EMPTY_GEO;
   for (const [id, mesh] of Object.entries(rig.hatMeshes)) mesh.visible = showUniversal && (id === hatId);
-  for (const g of rig.axolotlGills) g.visible = showUniversal && (hatId === 'axolotl');
+  for (const gm of rig.axolotlGills) gm.visible = showUniversal && (hatId === 'axolotl');
 }
 
 function applyGaitPose(rig, spec, P, t, inWater) {
@@ -470,18 +778,14 @@ function applyGaitPose(rig, spec, P, t, inWater) {
   let bobY = 0, rollZ = 0, pitchX = 0, footL = 0, footR = 0;
 
   if (P.slideT > 0) {
-    pitchX = 0.28;
-    footL = 0.55;
-    footR = 0.55;
+    pitchX = 0.28; footL = 0.55; footR = 0.55;
   } else if (inWater) {
     bobY = Math.sin(t * 3.4) * 0.04;
     pitchX = spec.gait === 'slide' ? 0.16 : -0.06;
-    footL = Math.sin(t * 9) * 0.48;
-    footR = -footL;
+    footL = Math.sin(t * 9) * 0.48; footR = -footL;
   } else if (!P.grounded) {
     pitchX = clamp(-(P.vy || 0) * 0.025, -0.30, 0.26);
-    footL = -0.35;
-    footR = 0.35;
+    footL = -0.35; footR = 0.35;
   } else if (spec.gait === 'hop') {
     bobY = Math.abs(Math.sin(ph)) * 0.24 * wAmp;
     footL = footR = Math.sin(ph) * 0.45 * wAmp;
@@ -489,31 +793,31 @@ function applyGaitPose(rig, spec, P, t, inWater) {
   } else if (spec.gait === 'waddle') {
     bobY = Math.abs(Math.sin(ph)) * 0.08 * wAmp;
     rollZ = Math.sin(ph) * 0.17 * wAmp;
-    footL = Math.sin(ph) * 0.55 * wAmp;
-    footR = -footL;
+    footL = Math.sin(ph) * 0.55 * wAmp; footR = -footL;
   } else if (spec.gait === 'float') {
     bobY = 0.12 + Math.sin(t * 3.6) * 0.07;
     pitchX = wAmp * 0.18;
-    footL = Math.sin(t * 5.2) * 0.28;
-    footR = -footL;
-  } else if (spec.gait === 'gallop' || spec.gait === 'pounce') {
-    bobY = Math.abs(Math.sin(ph * 1.15)) * 0.16 * wAmp;
-    pitchX = Math.sin(ph) * 0.14 * wAmp + 0.08 * wAmp;
-    footL = Math.sin(ph) * 0.65 * wAmp;
-    footR = Math.sin(ph + 0.6) * 0.65 * wAmp;
+    footL = Math.sin(t * 5.2) * 0.4; footR = -footL;
+  } else if (spec.gait === 'gallop' || spec.gait === 'pounce' || spec.gait === 'trot') {
+    bobY = Math.abs(Math.sin(ph * 1.15)) * 0.14 * wAmp;
+    pitchX = Math.sin(ph) * 0.1 * wAmp + 0.04 * wAmp;
+    footL = Math.sin(ph) * 0.7 * wAmp; footR = -footL;
   } else {
     bobY = Math.abs(Math.sin(ph)) * 0.10 * wAmp;
     rollZ = Math.sin(ph) * 0.07 * wAmp;
-    footL = Math.sin(ph) * 0.55 * wAmp;
-    footR = -footL;
+    footL = Math.sin(ph) * 0.55 * wAmp; footR = -footL;
   }
-
+  const idle = (1 - wAmp) * Math.sin(t * 2.2) * 0.08;
   const idleBreath = Math.sin(t * 2.8) * 0.02;
   rig.squashPivot.position.y = bobY;
   rig.squashPivot.rotation.set(pitchX, 0, rollZ);
   rig.squashPivot.scale.set((P.sx || 1) + idleBreath * 0.5, (P.sy || 1) - idleBreath * 0.4, (P.sx || 1) + idleBreath * 0.5);
-  rig.feetL.rotation.x = footL;
-  rig.feetR.rotation.x = footR;
+  for (const l of rig.limbs) {
+    const v = ((l.phase < 0 ? footL : footR) + (l.kind === 'arm' ? idle : 0)) * l.amp;
+    if (l.axis === 'y') l.obj.rotation.y = v + Math.sin(t * 3 + l.phase) * 0.1;
+    else l.obj.rotation.x = v;
+  }
+  if (rig.tail) rig.tail.obj.rotation.y = Math.sin(t * (4 + wAmp * 6)) * rig.tail.amp * (0.5 + wAmp * 0.5);
 }
 
 export function createPlayableSquishy3D(scene, app) {
@@ -523,43 +827,21 @@ export function createPlayableSquishy3D(scene, app) {
   shadow.visible = false;
   scene.add(rig.group, shadow);
 
-  const playable = {
-    ...rig, shadow, activeIndex: 0, _yaw: 0, _prevT: NaN, _lastHat: null, _popT: 0,
+  const playable = Object.assign(rig, {
+    shadow, _yaw: 0, _prevT: NaN, _lastHat: null, _popT: 0,
     setSpecies(idx) {
       const i = clamp(Math.floor(idx), 0, SQUISHIES.length - 1);
       if (i === playable.activeIndex) return;
-      playable.activeIndex = i;
-      const g = getSquishyRigGeos(i);
-      const sq = SQUISHIES[i];
-      const spec = CHAR_SPECS[`sq_${i}`] || CHAR_SPECS.sq_0;
-      playable.bodyMesh.geometry = g.bodyGeo;
-      playable.feetL.geometry = g.footLGeo;
-      playable.feetR.geometry = g.footRGeo;
-      playable.eyesOpen.geometry = g.eyesOpenGeo;
-      playable.eyesClosed.geometry = g.eyesClosedGeo;
-      playable.singMouth.geometry = g.singMouthGeo;
-      playable.nativeTopper.geometry = g.topperGeo;
-      const fx = sq.sp === 'seal' || sq.sp === 'narwhal' ? 0.34 : 0.22;
-      const fy = sq.sp === 'seal' || sq.sp === 'narwhal' ? 0.16 : 0.12;
-      playable.feetL.position.set(-fx, fy, 0.06);
-      playable.feetR.position.set(fx, fy, 0.06);
-      playable.hatAnchor.position.set(...(spec.hatOffset || [0, 1.05, 0]));
+      populateRig(playable, i);
     },
     setCosmetics(eq) {
       const hatId = eq?.hat || app.P?.eq?.hat || 'yuzu';
-      if (hatId !== playable._lastHat) {
-        playable._lastHat = hatId;
-        playable._popT = 0.24;
-      }
+      if (hatId !== playable._lastHat) { playable._lastHat = hatId; playable._popT = 0.24; }
       applyHatToRig(playable, hatId);
-    },
-    meshes: [rig.bodyMesh, rig.feetL, rig.feetR, rig.eyesOpen, rig.eyesClosed, rig.singMouth, rig.nativeTopper]
-  };
-
-  const skipMeshes = [
-    shadow, rig.eyesOpen, rig.eyesClosed, rig.singMouth, rig.feetL, rig.feetR,
-    rig.nativeTopper, ...Object.values(rig.hatMeshes || {}), ...rig.axolotlGills
-  ].filter(Boolean);
+    }
+  });
+  playable.meshes = [rig.bodyMesh, rig.faceMesh, rig.eyesOpen, rig.eyesClosed, rig.singMouth, rig.nativeTopper, rig.tailSlot, ...rig.limbSlots];
+  const skipMeshes = [shadow, ...rig._skipMeshes, ...Object.values(rig.hatMeshes || {})].filter(Boolean);
   playable.skipMeshes = skipMeshes;
   if (app.World) {
     if (!Array.isArray(app.World.reflectionSkipMeshes)) app.World.reflectionSkipMeshes = [];
@@ -576,9 +858,9 @@ function updatePlayableFaceAndShadow(rig, spec, P, app, t, showcase, inFloat, vi
   rig.eyesOpen.visible = !closed;
   rig.eyesClosed.visible = closed;
   rig.singMouth.visible = singing;
-  if (singing) rig.singMouth.scale.setScalar(1 + Math.sin(t * 24) * 0.16);
+  if (singing) rig.singMouth.scale.setScalar(1 + Math.sin(t * 24) * 0.04);
 
-  const hatOff = spec.hatOffset || [0, 1.05, 0];
+  const hatOff = hatOffsetFor(rig.activeIndex);
   rig.hatAnchor.position.y = hatOff[1] + clamp((P.hatBob || 0) * 0.02, -0.02, 0.12);
   rig.hatAnchor.rotation.z = clamp((P.hatTilt || 0) * 0.6, -0.22, 0.22);
 
@@ -654,7 +936,7 @@ export function createSquishies3D(parentGroup, App) {
     rig.group.visible = !isPlayingThis && dist2(P.x, P.z, gx, gz) <= 165;
     parentGroup.add(rig.group);
     skipBucket.push(...rig._skipMeshes);
-    return { ...rig, _yaw: rig.group.rotation.y, _prevT: NaN };
+    return Object.assign(rig, { _yaw: rig.group.rotation.y, _prevT: NaN });
   });
   if (App.World) {
     if (!Array.isArray(App.World.reflectionSkipMeshes)) App.World.reflectionSkipMeshes = [];
@@ -694,17 +976,22 @@ export function updateSquishies3D(t, App) {
     sqObj._yaw = snap ? targetYaw : sqObj._yaw + diff * clamp(dt * 7, 0, 1);
     sqObj.group.rotation.y = sqObj._yaw;
 
-    const hop = G.squishies[i] ? Math.abs(Math.sin(t * 3.8 + i)) * 0.24 : Math.sin(t * 2.4 + i) * 0.08 + 0.12;
-    const sqW = Math.sin(t * 7.6 + i * 2) * (G.squishies[i] ? 0.085 : 0.04);
+    const hop = G.squishies[i] ? Math.abs(Math.sin(t * 3.8 + i)) * 0.2 : Math.sin(t * 2.4 + i) * 0.06 + 0.1;
+    const sqW = Math.sin(t * 7.6 + i * 2) * (G.squishies[i] ? 0.07 : 0.035);
     sqObj.squashPivot.position.y = hop;
     sqObj.squashPivot.scale.set(1 + sqW, 1 - sqW * 0.85, 1 + sqW);
-    const ft = Math.sin(t * 3.8 + i) * 0.25;
-    sqObj.feetL.rotation.x = ft;
-    if (sqObj.feetR) sqObj.feetR.rotation.x = -ft;
+    sqObj.squashPivot.rotation.z = Math.sin(t * 1.9 + i) * 0.05;
 
     const blink = (((t + 0.9 + i * 0.77) % 4.2) + 4.2) % 4.2 > 4.06;
     const sleepy = !G.squishies[i] && Math.sin(t * 1.4 + i) > 0.35;
     sqObj.eyesOpen.visible = !(blink || sleepy);
     sqObj.eyesClosed.visible = blink || sleepy;
   }
+}
+
+// Debug / preview hook (used by the character lineup harness)
+export function buildSquishyPreview(sqIndex, playable = true, hatId = null) {
+  const rig = assembleSquishyRig(sqIndex, playable);
+  if (playable) applyHatToRig(rig, hatId);
+  return rig;
 }
