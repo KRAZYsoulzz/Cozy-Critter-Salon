@@ -1,0 +1,358 @@
+// ============================================================================
+// CINEMATIC SPLINE TITLE FLY-OVER, SMART FOLLOW, SHOWCASE & OVERRIDE CAMERA
+// ============================================================================
+import * as THREE from 'three';
+import { clamp, lerp, dist2 } from './config.js';
+import { App } from './state.js';
+import { Input } from './input.js';
+
+const TITLE_PERIOD = 36.0;
+const SPLINE_KNOTS_U = [0.0, 0.26, 0.52, 0.78, 1.0];
+const SPLINE_KNOTS_S = [0.0, 0.25, 0.50, 0.75, 1.0];
+const RAY_SAMPLES = [0.25, 0.45, 0.65, 0.85, 1.0];
+
+const st = {
+  init: false,
+  prevState: '',
+  prevPx: 0,
+  prevPz: 0,
+  prevGTime: NaN,
+  prevTitleT: NaN,
+  beatT: 0,
+  beatDur: 1.2,
+  lookAheadX: 0,
+  lookAheadZ: 0,
+  showcaseYaw: 0.24,
+  showcasePitch: 0.14,
+  showcaseDist: 4.9,
+  baseFov: NaN,
+  wasShowcase: false,
+  curPos: new THREE.Vector3(),
+  curLook: new THREE.Vector3(),
+  tmpPos: new THREE.Vector3(),
+  tmpLook: new THREE.Vector3(),
+  splines: null
+};
+
+function shortestAngleDiff(a, b) {
+  return Math.atan2(Math.sin(a - b), Math.cos(a - b));
+}
+
+function assignVec3(target, src) {
+  if (!src) return false;
+  if (Array.isArray(src)) {
+    target.set(Number(src[0]) || 0, Number(src[1]) || 0, Number(src[2]) || 0);
+    return true;
+  }
+  if (typeof src === 'object') {
+    target.set(Number(src.x) || 0, Number(src.y) || 0, Number(src.z) || 0);
+    return true;
+  }
+  return false;
+}
+
+function buildTitleSplines() {
+  const posPts = [
+    new THREE.Vector3(9.5, 5.8, 17.2),
+    new THREE.Vector3(-22.0, 10.2, 12.0),
+    new THREE.Vector3(-52.0, 7.5, -22.0),
+    new THREE.Vector3(-42.0, 10.6, -48.0),
+    new THREE.Vector3(-18.0, 9.2, -58.0),
+    new THREE.Vector3(24.0, 11.4, -26.0),
+    new THREE.Vector3(58.0, 7.2, 14.0),
+    new THREE.Vector3(30.0, 8.8, 22.0)
+  ];
+  const lookPts = [
+    new THREE.Vector3(0.0, 1.0, 3.2),
+    new THREE.Vector3(-22.0, 2.2, -3.5),
+    new THREE.Vector3(-72.0, 1.5, -12.0),
+    new THREE.Vector3(-24.0, 2.5, -52.0),
+    new THREE.Vector3(-38.0, 2.2, -72.0),
+    new THREE.Vector3(18.0, 1.6, -6.0),
+    new THREE.Vector3(46.0, 0.8, 3.0),
+    new THREE.Vector3(8.0, 1.2, 8.0)
+  ];
+  return {
+    pos: new THREE.CatmullRomCurve3(posPts, true, 'centripetal'),
+    look: new THREE.CatmullRomCurve3(lookPts, true, 'centripetal')
+  };
+}
+
+function remapTitleU(u) {
+  for (let i = 0; i < SPLINE_KNOTS_U.length - 1; i++) {
+    const u0 = SPLINE_KNOTS_U[i], u1 = SPLINE_KNOTS_U[i + 1];
+    if (u <= u1) {
+      const f = (u - u0) / Math.max(0.0001, u1 - u0);
+      return lerp(SPLINE_KNOTS_S[i], SPLINE_KNOTS_S[i + 1], f);
+    }
+  }
+  return 0;
+}
+
+function nudgeClearOfObstacles(pos, tx, tz, appRef, minFrac = 0.45) {
+  const obstacles = appRef.World?.cameraObstacles;
+  if (!obstacles?.length) return;
+  for (const obs of obstacles) {
+    if (dist2(tx, tz, obs.x, obs.z) < obs.r + 0.5) continue;
+    for (const f of RAY_SAMPLES) {
+      if (f < minFrac) continue;
+      const sx = lerp(tx, pos.x, f), sz = lerp(tz, pos.z, f);
+      const dx = sx - obs.x, dz = sz - obs.z;
+      const d = Math.hypot(dx, dz), safeR = obs.r + 0.65;
+      if (d < safeR) {
+        const push = (safeR - d) / f;
+        const nx = d > 0.001 ? dx / d : 1, nz = d > 0.001 ? dz / d : 0;
+        pos.x += nx * push;
+        pos.z += nz * push;
+      }
+    }
+  }
+}
+
+function applyPlayTerrainClearance(tx, ty, tz, pos, appRef) {
+  for (const f of RAY_SAMPLES) {
+    const sx = lerp(tx, pos.x, f), sy = lerp(ty, pos.y, f), sz = lerp(tz, pos.z, f);
+    const minY = appRef.surfaceY(sx, sz) + lerp(0.8, 1.9, f);
+    if (sy < minY) pos.y = Math.max(pos.y, ty + (minY - ty) / f);
+  }
+  pos.y = Math.max(pos.y, appRef.surfaceY(pos.x, pos.z) + 1.9);
+  nudgeClearOfObstacles(pos, tx, tz, appRef, 0.45);
+  pos.y = Math.max(pos.y, appRef.surfaceY(pos.x, pos.z) + 1.9);
+}
+
+function syncViewOffset(appRef) {
+  const { camera, engine, state } = appRef;
+  if (!camera) return;
+  const isShowcase = state === 'glam' || state === 'name';
+  if (isShowcase && engine?.getSize) {
+    const { W, H } = engine.getSize();
+    if (W > 0 && H > 0) {
+      const offX = W > 720 ? Math.round(W * 0.22) : 0;
+      const offY = W <= 720 ? Math.round(H * 0.16) : 0;
+      const v = camera.view;
+      if (!v || !v.enabled || v.fullWidth !== W || v.fullHeight !== H || v.offsetX !== offX || v.offsetY !== offY) {
+        camera.setViewOffset(W, H, offX, offY, W, H);
+      }
+      st.wasShowcase = true;
+      return;
+    }
+  }
+  if (camera.view?.enabled || st.wasShowcase) {
+    camera.clearViewOffset();
+    st.wasShowcase = false;
+  }
+}
+
+function syncCameraFov(dt, appRef) {
+  const { camera, CameraOverride } = appRef;
+  if (!camera) return;
+  if (!Number.isFinite(st.baseFov)) st.baseFov = camera.fov;
+  const targetFov = st.baseFov + (Number(CameraOverride?.fovOffset) || 0);
+  if (Math.abs(camera.fov - targetFov) > 0.02) {
+    camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 10));
+    if (Math.abs(camera.fov - targetFov) <= 0.02) camera.fov = targetFov;
+    camera.updateProjectionMatrix();
+  }
+}
+
+function updateTitleCamera(dt, snap, appRef) {
+  if (!st.splines) st.splines = buildTitleSplines();
+  const t = appRef.gTime || 0;
+  const u = (((t - 4.0) / TITLE_PERIOD) % 1 + 1) % 1;
+  const s = remapTitleU(u);
+  const titleSnap = snap || !Number.isFinite(st.prevTitleT) || Math.abs(t - st.prevTitleT) > 0.4;
+  st.prevTitleT = t;
+
+  st.splines.pos.getPoint(s, st.tmpPos);
+  st.splines.look.getPoint(s, st.tmpLook);
+  st.tmpPos.y = Math.max(st.tmpPos.y, appRef.surfaceY(st.tmpPos.x, st.tmpPos.z) + 3.8);
+  nudgeClearOfObstacles(st.tmpPos, st.tmpLook.x, st.tmpLook.z, appRef, 0.85);
+  st.tmpPos.y = Math.max(st.tmpPos.y, appRef.surfaceY(st.tmpPos.x, st.tmpPos.z) + 3.8);
+
+  const alpha = titleSnap ? 1 : 1 - Math.exp(-dt * 10);
+  st.curPos.lerp(st.tmpPos, alpha);
+  st.curLook.lerp(st.tmpLook, alpha);
+  st.curPos.y = Math.max(st.curPos.y, appRef.surfaceY(st.curPos.x, st.curPos.z) + 3.8);
+
+  appRef.camera.position.copy(st.curPos);
+  appRef.camera.lookAt(st.curLook);
+  if (!appRef.titleFocusPos) appRef.titleFocusPos = new THREE.Vector3();
+  appRef.titleFocusPos.copy(st.curLook);
+  appRef.titleFocusDist = appRef.camera.position.distanceTo(appRef.titleFocusPos);
+}
+
+function updateShowcaseCamera(dt, snap, appRef) {
+  const { P, G, cam, camera, state } = appRef;
+  const isGlam = state === 'glam';
+  if (state !== st.prevState) {
+    const frontYaw = isGlam ? 0 : (Math.PI / 2 - (P.ang || 0));
+    st.showcaseYaw = frontYaw + 0.24;
+    st.showcasePitch = 0.14;
+    st.showcaseDist = cam.faceZoom ? 2.65 : 4.9;
+  }
+
+  st.showcaseYaw -= (Input.camX * 2.2 * dt) + (Input.pointer.dragX * 0.007);
+  st.showcasePitch = clamp(st.showcasePitch + (Input.camY * 1.1 * dt) + (Input.pointer.dragY * 0.005), 0.02, 0.56);
+
+  const zoomed = Boolean(cam.faceZoom);
+  const targetDist = zoomed ? 2.65 : 4.9;
+  st.showcaseDist = snap ? targetDist : lerp(st.showcaseDist, targetDist, 1 - Math.exp(-dt * 12));
+
+  const isCapy = !G?.activeChar || G.activeChar === 'capy';
+  const baseY = isGlam ? 180.34 : Math.max(P.y, appRef.surfaceY(P.x, P.z));
+  const lookY = baseY + (zoomed ? (isCapy ? 1.24 : 0.88) : (isCapy ? 0.96 : 0.72));
+  st.tmpLook.set(isGlam ? 0 : P.x, lookY, isGlam ? 0 : P.z);
+
+  const pitch = zoomed ? clamp(st.showcasePitch * 0.55, 0.01, 0.28) : st.showcasePitch;
+  st.tmpPos.set(
+    st.tmpLook.x + Math.sin(st.showcaseYaw) * Math.cos(pitch) * st.showcaseDist,
+    st.tmpLook.y + Math.sin(pitch) * st.showcaseDist + (zoomed ? 0.08 : 0.25),
+    st.tmpLook.z + Math.cos(st.showcaseYaw) * Math.cos(pitch) * st.showcaseDist
+  );
+  if (!isGlam) {
+    st.tmpPos.y = Math.max(st.tmpPos.y, appRef.surfaceY(st.tmpPos.x, st.tmpPos.z) + 0.55);
+    nudgeClearOfObstacles(st.tmpPos, st.tmpLook.x, st.tmpLook.z, appRef, 0.6);
+  }
+
+  const alpha = snap ? 1 : 1 - Math.exp(-dt * 12);
+  st.curPos.lerp(st.tmpPos, alpha);
+  st.curLook.lerp(st.tmpLook, alpha);
+  camera.position.copy(st.curPos);
+  camera.lookAt(st.curLook);
+}
+
+function updateOverrideCamera(dt, snap, appRef) {
+  const { camera, CameraOverride } = appRef;
+  if (!assignVec3(st.tmpPos, CameraOverride.pos) || !assignVec3(st.tmpLook, CameraOverride.look)) {
+    return false;
+  }
+  const alpha = (snap || CameraOverride.snap) ? 1 : 1 - Math.exp(-dt * 9);
+  st.curPos.lerp(st.tmpPos, alpha);
+  st.curLook.lerp(st.tmpLook, alpha);
+  camera.position.copy(st.curPos);
+  camera.lookAt(st.curLook);
+  return true;
+}
+
+function updateDialogCamera(dt, snap, appRef) {
+  const { P, Dialog, World, cam, camera } = appRef;
+  const npc = World.npcs?.find(n => n.name === Dialog.speaker && dist2(P.x, P.z, n.x, n.z) < 14);
+  let yaw = cam.yaw, pitch = 0.25, dist = 8.4;
+
+  if (npc) {
+    const dx = npc.x - P.x, dz = npc.z - P.z, pairDist = Math.hypot(dx, dz);
+    P.ang = Math.atan2(dz, dx);
+    const axisYaw = pairDist > 0.05 ? Math.atan2(dx, dz) : cam.yaw;
+    const yawA = axisYaw + 1.2217, yawB = axisYaw - 1.2217;
+    yaw = Math.abs(shortestAngleDiff(yawA, cam.yaw)) <= Math.abs(shortestAngleDiff(yawB, cam.yaw)) ? yawA : yawB;
+    dist = clamp(pairDist * 1.35 + 5.4, 7.0, 9.6);
+    pitch = 0.22;
+    const npcY = appRef.surfaceY(npc.x, npc.z);
+    st.tmpLook.set((P.x + npc.x) * 0.5, (P.y + npcY) * 0.5 + 1.01, (P.z + npc.z) * 0.5);
+  } else {
+    const frontYaw = Math.PI / 2 - (P.ang || 0);
+    const yawA = frontYaw + 0.55, yawB = frontYaw - 0.55;
+    yaw = Math.abs(shortestAngleDiff(yawA, cam.yaw)) <= Math.abs(shortestAngleDiff(yawB, cam.yaw)) ? yawA : yawB;
+    st.tmpLook.set(P.x, P.y + 1.1, P.z);
+  }
+
+  st.tmpPos.set(
+    st.tmpLook.x + Math.sin(yaw) * Math.cos(pitch) * dist,
+    st.tmpLook.y + Math.sin(pitch) * dist,
+    st.tmpLook.z + Math.cos(yaw) * Math.cos(pitch) * dist
+  );
+  st.tmpPos.y = Math.max(st.tmpPos.y, appRef.surfaceY(st.tmpPos.x, st.tmpPos.z) + 1.4);
+  nudgeClearOfObstacles(st.tmpPos, st.tmpLook.x, st.tmpLook.z, appRef, 0.55);
+
+  const alpha = snap ? 1 : 1 - Math.exp(-dt * 10);
+  st.curPos.lerp(st.tmpPos, alpha);
+  st.curLook.lerp(st.tmpLook, alpha);
+  st.curPos.y = Math.max(st.curPos.y, appRef.surfaceY(st.curPos.x, st.curPos.z) + 1.2);
+  camera.position.copy(st.curPos);
+  camera.lookAt(st.curLook);
+  appRef.dialogFocusDist = camera.position.distanceTo(st.curLook);
+}
+
+function updatePlayCamera(dt, snap, appRef) {
+  const { P, cam, camera } = appRef;
+  const spd = Math.hypot(P.vx || 0, P.vz || 0);
+  const aheadMag = spd > 0.25 ? clamp(spd / 18, 0, 1) * 1.8 : 0;
+  const targetAX = spd > 0.25 ? (P.vx / spd) * aheadMag : 0;
+  const targetAZ = spd > 0.25 ? (P.vz / spd) * aheadMag : 0;
+  const aheadAlpha = snap ? 1 : 1 - Math.exp(-dt * 6.5);
+  st.lookAheadX = lerp(st.lookAheadX, targetAX, aheadAlpha);
+  st.lookAheadZ = lerp(st.lookAheadZ, targetAZ, aheadAlpha);
+
+  const tx = P.x + st.lookAheadX, ty = P.y + 1.35, tz = P.z + st.lookAheadZ;
+  st.tmpLook.set(tx, ty, tz);
+
+  let beatEnv = 0;
+  if (st.beatT > 0) {
+    st.beatT = Math.max(0, st.beatT - dt);
+    const p = 1 - st.beatT / st.beatDur;
+    beatEnv = Math.sin(Math.PI * p) * (1 - 0.15 * p);
+  }
+  const effDist = Math.max(5.0, cam.dist - 2.8 * beatEnv);
+  const effYaw = cam.yaw + 0.16 * beatEnv;
+
+  st.tmpPos.set(
+    tx + Math.sin(effYaw) * Math.cos(cam.pitch) * effDist,
+    ty + Math.sin(cam.pitch) * effDist + 1.6,
+    tz + Math.cos(effYaw) * Math.cos(cam.pitch) * effDist
+  );
+  applyPlayTerrainClearance(tx, ty, tz, st.tmpPos, appRef);
+
+  const alpha = snap ? 1 : 1 - Math.exp(-dt * 10);
+  st.curPos.lerp(st.tmpPos, alpha);
+  st.curLook.lerp(st.tmpLook, alpha);
+  st.curPos.y = Math.max(st.curPos.y, appRef.surfaceY(st.curPos.x, st.curPos.z) + 1.2);
+  camera.position.copy(st.curPos);
+  camera.lookAt(st.curLook);
+}
+
+export function triggerCameraBeat() {
+  st.beatDur = 1.2;
+  st.beatT = 1.2;
+}
+
+export function updateCamera(dtOrApp = 0.016, maybeApp = App) {
+  let dt = 0.016;
+  let appRef = App;
+  if (typeof dtOrApp === 'number') {
+    dt = clamp(dtOrApp, 0.001, 0.05);
+    appRef = maybeApp || App;
+  } else if (dtOrApp && typeof dtOrApp === 'object') {
+    appRef = dtOrApp;
+    const rawDt = (appRef.gTime || 0) - st.prevGTime;
+    if (Number.isFinite(rawDt) && rawDt > 0 && rawDt < 0.2) dt = clamp(rawDt, 0.001, 0.05);
+  }
+  st.prevGTime = appRef.gTime || 0;
+
+  const { P, state, cam } = appRef;
+  const jumpDist = Math.hypot(P.x - st.prevPx, P.z - st.prevPz);
+  const snap = !st.init || state !== st.prevState || jumpDist > 6.0 || Boolean(cam._snapped);
+  if (snap) {
+    st.beatT = 0;
+    cam._snapped = false;
+  }
+
+  syncViewOffset(appRef);
+  syncCameraFov(dt, appRef);
+
+  if (appRef.CameraOverride && updateOverrideCamera(dt, snap, appRef)) {
+    // Handled by active CameraOverride
+  } else if (state === 'glam' || state === 'name') {
+    updateShowcaseCamera(dt, snap, appRef);
+  } else if (state === 'title') {
+    updateTitleCamera(dt, snap, appRef);
+  } else if (appRef.Dialog !== null) {
+    updateDialogCamera(dt, snap, appRef);
+  } else {
+    updatePlayCamera(dt, snap, appRef);
+  }
+
+  st.init = true;
+  st.prevState = state;
+  st.prevPx = P.x;
+  st.prevPz = P.z;
+}

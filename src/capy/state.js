@@ -1,0 +1,395 @@
+// ============================================================================
+// GAME STATE, MISSIONS, TERRAIN HEIGHT & PERSISTENCE SINGLETON
+// ============================================================================
+import { clamp, lerp, dist2, SAVE_KEY, WATERS, BRIDGES, SQUISHIES } from './config.js';
+import { outerTerrainY, outerSurfaceY } from './world-zones.js';
+
+function smoothstep(edge0, edge1, x) {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function padBoolArray(arr, len, firstDefault = false) {
+  const out = Array(len).fill(false);
+  if (firstDefault) out[0] = true;
+  if (Array.isArray(arr)) {
+    for (let i = 0; i < Math.min(len, arr.length); i++) out[i] = Boolean(arr[i]);
+  }
+  return out;
+}
+
+function padNumArray(arr, len, defVal = 0) {
+  const out = Array(len).fill(defVal);
+  if (Array.isArray(arr)) {
+    for (let i = 0; i < Math.min(len, arr.length); i++) {
+      const n = Number(arr[i]);
+      out[i] = Number.isFinite(n) ? n : defVal;
+    }
+  }
+  return out;
+}
+
+export function baseInnerTerrainY(x, z) {
+  let h = Math.sin(x * 0.045) * Math.cos(z * 0.045) * 1.15 + Math.sin(x * 0.11 + z * 0.08) * 0.35;
+  const dHub = dist2(x, z, 0, 0);
+  h = lerp(h, 0.4, clamp(1 - (dHub - 24) / 14, 0, 1));
+  if (dHub < 11.5) h -= (1 - dHub / 11.5) * 1.15;
+  if (Math.abs(z - 3) < 6 && x > -80 && x < 70) h = lerp(h, 0.35, 0.85);
+  if (Math.abs(x) < 6 && z > -98 && z < 75) h = lerp(h, 0.35, 0.85);
+  const dBoss = dist2(x, z, 0, -102);
+  if (dBoss < 28) h = lerp(h, 2.2, clamp(1 - (dBoss - 18) / 10, 0, 1));
+  for (const l of [{ x: -24, z: 15, r: 5.2, h: 3.2 }, { x: -98, z: 10, r: 4.8, h: 3.2 }, { x: -112, z: 16, r: 5.6, h: 3.4 }]) {
+    const dl = dist2(x, z, l.x, l.z);
+    if (dl < l.r + 2.5) h = Math.max(h, lerp(l.h, h, clamp((dl - l.r) / 2.5, 0, 1)));
+  }
+  for (const w of WATERS) {
+    const dw = dist2(x, z, w.x, w.z);
+    if (dw < w.r + 2) {
+      const t = clamp(1 - dw / (w.r + 2), 0, 1);
+      h = lerp(h, -2.1, t * t);
+    }
+  }
+  for (const b of BRIDGES) {
+    const db = dist2(x, z, b.x, b.z);
+    if (db < b.r + 1.5) h = Math.max(h, lerp(0.55, -2.0, clamp((db - b.r) / 1.5, 0, 1)));
+  }
+  return h;
+}
+
+export function terrainY(x, z) {
+  const baseH = baseInnerTerrainY(x, z);
+  const ax = Math.abs(x), az = Math.abs(z);
+  if (ax <= 132 && az <= 112) return baseH;
+  const blend = Math.max(smoothstep(132, 165, ax), smoothstep(112, 145, az));
+  return lerp(baseH, outerTerrainY(x, z, baseH), blend);
+}
+
+// Solid walkable surface height (includes the Wooden Bridge deck over East River + outer zones)
+export function surfaceY(x, z) {
+  let y = terrainY(x, z);
+  if (x >= 32.5 && x <= 59.5 && z >= 0.4 && z <= 5.6) y = Math.max(y, 0.62);
+  if (Math.abs(x) <= 132 && Math.abs(z) <= 112) return y;
+  return outerSurfaceY(x, z, y);
+}
+
+export function biomeAt(x, z) {
+  if (Math.abs(x) <= 150 && Math.abs(z) <= 135) {
+    if (z < -38) return 'cavern';
+    if (z > 38) return 'marsh';
+    if (x > 42) return 'lagoon';
+    if (x < -40) return 'meadow';
+    return 'hub';
+  }
+  if (x < -150) return z <= 130 ? 'forest' : 'hills';
+  if (x >= -150 && x <= 160 && z < -135) return 'grotto';
+  if (x > 160 && z < -110) return 'peaks';
+  if (x > 165 && z >= -110) return 'boardwalk';
+  if (z > 135) return 'canyon';
+  if (z < -38) return 'cavern';
+  if (z > 38) return 'marsh';
+  return 'lagoon';
+}
+
+const DEFAULT_EQ = () => ({ fur: 'pink', makeup: 'pinkglam', blush: 'hearts', hat: 'yuzu', trail: 'bubbles' });
+
+export function createDefaultG() {
+  return {
+    version: 4,
+    name: 'Mochi',
+    cozy: true,
+    guide: true,
+    pearls: 6,
+    squishies: Array(12).fill(false),
+    yuzuStatues: Array(10).fill(false),
+    owned: {
+      fur: ['cocoa', 'pink'],
+      makeup: ['natural', 'pinkglam'],
+      blush: ['rosy', 'hearts'],
+      hat: ['yuzu', 'bow'],
+      trail: ['bubbles', 'petals']
+    },
+    barriers: { north: false, marsh: false },
+    lotus: false,
+    party: false,
+    talkedLottie: false,
+    swimUnlocked: false,
+    singUnlocked: false,
+    level: 1,
+    xp: 0,
+    hearts: 5,
+    maxHearts: 5,
+    hunger: 100,
+    thirst: 100,
+    snacks: 3,
+    drinks: 3,
+    tokens: 1,
+    goldenKey: false,
+    goldenChests: Array(10).fill(false),
+    waystones: [true, ...Array(10).fill(false)],
+    activeChar: 'capy',
+    itemStars: {},
+    sqStage: Array(12).fill(0),
+    storyStep: Array(12).fill(0),
+    storyDone: Array(12).fill(false),
+    boardQuests: {},
+    cavesCleared: Array(6).fill(false),
+    minigameStars: {},
+    puzzlesSolved: {},
+    gachaOwned: [],
+    wishDust: 0,
+    toysUnlocked: [],
+    pinnedQuest: null,
+    xpStats: { crittersCured: 0, chestsOpened: 0 }
+  };
+}
+
+export function migrateSave(raw) {
+  const def = createDefaultG();
+  if (!raw || typeof raw !== 'object') return def;
+  const rawG = (raw.G && typeof raw.G === 'object') ? raw.G : raw;
+  const srcVersion = Number(rawG.version ?? raw.version ?? 0);
+
+  const merged = { ...def };
+  const scalarKeys = [
+    'name', 'cozy', 'guide', 'pearls', 'lotus', 'party', 'talkedLottie',
+    'swimUnlocked', 'singUnlocked', 'level', 'xp', 'hearts', 'maxHearts',
+    'hunger', 'thirst', 'snacks', 'drinks',
+    'tokens', 'goldenKey', 'activeChar', 'wishDust', 'pinnedQuest'
+  ];
+  for (const k of scalarKeys) {
+    if (rawG[k] !== undefined) merged[k] = rawG[k];
+  }
+
+  merged.squishies = padBoolArray(rawG.squishies, 12, false);
+  merged.yuzuStatues = padBoolArray(rawG.yuzuStatues, 10, false);
+  merged.goldenChests = padBoolArray(rawG.goldenChests, 10, false);
+  merged.waystones = padBoolArray(rawG.waystones, 11, true);
+  merged.waystones[0] = true;
+  merged.sqStage = padNumArray(rawG.sqStage, 12, 0);
+  merged.storyStep = padNumArray(rawG.storyStep, 12, 0);
+  merged.storyDone = padBoolArray(rawG.storyDone, 12, false);
+  merged.cavesCleared = padBoolArray(rawG.cavesCleared, 6, false);
+
+  merged.owned = { ...def.owned };
+  for (const cat of ['fur', 'makeup', 'blush', 'hat', 'trail']) {
+    const extra = Array.isArray(rawG.owned?.[cat]) ? rawG.owned[cat] : [];
+    merged.owned[cat] = [...new Set([...def.owned[cat], ...extra])];
+  }
+
+  merged.barriers = {
+    ...def.barriers,
+    ...(rawG.barriers && typeof rawG.barriers === 'object' ? rawG.barriers : {})
+  };
+  merged.itemStars = rawG.itemStars && typeof rawG.itemStars === 'object' ? { ...rawG.itemStars } : {};
+  merged.boardQuests = rawG.boardQuests && typeof rawG.boardQuests === 'object' ? { ...rawG.boardQuests } : {};
+  merged.minigameStars = rawG.minigameStars && typeof rawG.minigameStars === 'object' ? { ...rawG.minigameStars } : {};
+  merged.puzzlesSolved = rawG.puzzlesSolved && typeof rawG.puzzlesSolved === 'object' ? { ...rawG.puzzlesSolved } : {};
+  merged.gachaOwned = Array.isArray(rawG.gachaOwned) ? [...rawG.gachaOwned] : [];
+  merged.toysUnlocked = Array.isArray(rawG.toysUnlocked) ? [...rawG.toysUnlocked] : [];
+  merged.xpStats = {
+    ...def.xpStats,
+    ...(rawG.xpStats && typeof rawG.xpStats === 'object' ? rawG.xpStats : {})
+  };
+
+  if (!(srcVersion >= 4)) {
+    const legacyRescued = merged.squishies.filter(Boolean).length;
+    if (legacyRescued >= 2) merged.swimUnlocked = true;
+    if (legacyRescued >= 5) merged.singUnlocked = true;
+  }
+  merged.version = 4;
+  return merged;
+}
+
+function replaceObjectContents(target, next) {
+  for (const k of Object.keys(target)) delete target[k];
+  Object.assign(target, next);
+}
+
+export const App = {
+  state: 'title',
+  gTime: 0,
+  pearlCombo: 0,
+  pearlComboT: 0,
+  Dialog: null,
+  RescueSq: null,
+  hoopTimer: 0,
+  cam: {
+    yaw: 0,
+    pitch: 0.42,
+    dist: 20,
+    _snapped: false,
+    set(y, p, d) {
+      this.yaw = y;
+      this.pitch = p;
+      if (d !== undefined) this.dist = d;
+      this._snapped = true;
+    }
+  },
+  titleFocusPos: null,
+  titleFocusDist: 17,
+  dialogFocusDist: 11.5,
+  G: createDefaultG(),
+  P: {
+    x: 0, y: 0, z: 5,
+    vx: 0, vy: 0, vz: 0,
+    spd: 0, ang: 0, wPh: 0,
+    sx: 1, sy: 1,
+    hatBob: 0, hatV: 0, hatTilt: 0,
+    slideT: 0, singT: 0, idleT: 0,
+    inWater: false, inSpa: false, zen: false, grounded: true,
+    supportY: null, lastSafePos: null, iFrames: 0,
+    eq: DEFAULT_EQ()
+  },
+  Boss: { x: 0, z: -106, hits: 0, cured: false, sprite: null, texObj: null },
+  World: {
+    slimes: [], barriers: [], npcs: [], ring: [], tads: [], clams: [],
+    rings: [], hoops: [], chimes: [], buds: [], yuzus: [], pearls: [],
+    statues: [], squishes3D: [], particles: [],
+    grassMesh: null, grassMaxCount: 0, dynamicGroup: null,
+    beaconGroup: null, beaconRing: null, singRingMesh: null
+  },
+  quality: { mode: 'auto', tier: 'High', overBudgetSec: 0 },
+  debug: {
+    open: false, fps: 60, avgMs: 16.7, p95Ms: 16.7,
+    calls: 0, tris: 0, geos: 0, tex: 0, gpu: '', warnings: 0, errors: 0
+  },
+  engine: null,
+  atmosphere: null,
+  renderer: null,
+  scene: null,
+  camera: null,
+  heightTex: null,
+  initWorld: null,
+  setQuality: null,
+  Collision: null,
+  Quests: null,
+  Arcade: null,
+  UI: null,
+  WorldZones: null,
+  PlayableSquishy3D: null,
+  CameraOverride: null,
+  onBiomeEnter: null,
+  terrainY,
+  surfaceY,
+  biomeAt,
+
+  hasSwim() { return App.sqCount() >= 3 || !!App.G?.swimUnlocked; },
+  hasSing() { return App.sqCount() >= 6 || !!App.G?.singUnlocked; },
+  sqCount() { return App.G.squishies.filter(Boolean).length; },
+  yzCount() { return App.G.yuzuStatues.filter(Boolean).length; },
+
+  getCurrentMission() {
+    const tracked = App.Quests?.getTrackedMission?.(App);
+    if (tracked) return tracked;
+    const { G, World, Boss } = App;
+    if (!G.talkedLottie && App.sqCount() === 0) return { title: 'Chapter 1: Welcome to Sparkle Springs', desc: 'Talk to Lottie (A / Space) by the Central Hot Spring.', x: 0, z: 10, prog: '0 / 1' };
+    if (!G.squishies[0]) return { title: 'Chapter 1: First Squishy Rescue!', desc: 'Bounce on the Pink Slime Pad West of the Spa to reach Mochi!', x: -24, z: 15, prog: '0 / 1' };
+    if (!App.hasSwim()) {
+      const lit = World.ring.filter(p => p.lit).length;
+      if (!G.squishies[1]) return { title: 'Chapter 2: Bubblegum Meadow', desc: `Light all 5 Fairy Flower Pads in the West Meadow (${lit}/5) to rescue Peaches!`, x: -72, z: -12, prog: `${lit} / 5` };
+      return { title: 'Chapter 2: Meadow Cliff Jumper', desc: 'Bounce up the Meadow Slime Pads to rescue Puddles & unlock Aqua-Swim!', x: -112, z: 16, prog: `${App.sqCount()} / 3` };
+    }
+    if (!App.hasSing()) {
+      if (!G.squishies[8]) return { title: 'Chapter 3: Sunset Sparkle Lagoon', desc: 'Cross the Wooden Bridge East & ride the Speed Rings to Starla!', x: 126, z: 18, prog: `${App.sqCount()} / 6` };
+      if (!G.squishies[9]) {
+        const hp = World.hoops.filter(h => h.lit).length;
+        return { title: 'Chapter 3: Beach Hoop Dash', desc: `Dash through all 5 Beach Sparkle Hoops in SE Lagoon (${hp}/5)!`, x: 110, z: 50, prog: `${hp} / 5` };
+      }
+      if (!G.squishies[3]) return { title: 'Chapter 3: Heart Island Swim', desc: 'Swim to Heart Island in NW Bubblegum Meadow to rescue Gummy!', x: -92, z: -42, prog: `${App.sqCount()} / 6` };
+      const tads = World.tads.filter(t => t.home).length;
+      return { title: 'Chapter 4: Lost Glow-Tadpoles', desc: `Find 3 Glow-Tadpoles in South Slime Marsh & lead them to Pip (${tads}/3)!`, x: -12, z: 60, prog: `${tads} / 3` };
+    }
+    if (!G.barriers.north) return { title: 'Chapter 5: The Crystal Gate', desc: 'Head North & use Sparkle Sing (X / E) to bloom the Crystal Gate!', x: 0, z: -34, prog: 'Sing (X)' };
+    if (!G.squishies[10]) {
+      const ch = World.chimes.filter(c => c.lit).length;
+      return { title: 'Chapter 5: Crystal Glow Cavern', desc: `Sing (X) to light all 3 Musical Crystal Chimes (${ch}/3)!`, x: -40, z: -72, prog: `${ch} / 3` };
+    }
+    if (!Boss.cured) return { title: 'Finale: Cure King Wobble!', desc: `Sing (X) at Yuzu Buds & bump 3 Oranges into King Wobble (${Boss.hits}/3)!`, x: 0, z: -102, prog: `${Boss.hits} / 3` };
+    if (App.sqCount() < 12) {
+      const next = SQUISHIES.find((_s, i) => !G.squishies[i]);
+      return { title: 'Post-Game: Find Every Squishy!', desc: `Rescue ${next.name} (${next.title})!`, x: next.x, z: next.z, prog: `${App.sqCount()} / 12` };
+    }
+    return { title: 'Grand Spa Rainbow Party!', desc: 'All 12 Squishies rescued! Celebrate & collect Pearls!', x: 0, z: 0, prog: '12 / 12 ★' };
+  },
+
+  say(speaker, role, col, gill, text, pitch = 540, onDone = null) {
+    App.Dialog = { speaker, role, col, gill, text, shown: 0, t: 0, pitch, onDone };
+  },
+
+  saveGame() {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ G: App.G, eq: App.P.eq }));
+    } catch (_) {}
+  },
+
+  hasSave() {
+    try {
+      return !!localStorage.getItem(SAVE_KEY);
+    } catch (_) {
+      return false;
+    }
+  },
+
+  loadSave() {
+    try {
+      const d = JSON.parse(localStorage.getItem(SAVE_KEY));
+      if (!d) return false;
+      replaceObjectContents(App.G, migrateSave(d));
+      replaceObjectContents(App.P.eq, {
+        ...DEFAULT_EQ(),
+        ...(d.eq && typeof d.eq === 'object' ? d.eq : {})
+      });
+      if (App.initWorld) App.initWorld();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  },
+
+  resetNewGame() {
+    const { G, P, Boss } = App;
+    replaceObjectContents(G, createDefaultG());
+    replaceObjectContents(P.eq, DEFAULT_EQ());
+    P.x = 0;
+    P.z = 5;
+    P.y = surfaceY(0, 5);
+    P.vx = 0;
+    P.vy = 0;
+    P.vz = 0;
+    P.spd = 0;
+    P.grounded = true;
+    P.inWater = false;
+    P.inSpa = false;
+    P.zen = false;
+    P.slideT = 0;
+    P.singT = 0;
+    P.idleT = 0;
+    P.supportY = null;
+    P.lastSafePos = null;
+    P.iFrames = 0;
+    Boss.hits = 0;
+    Boss.cured = false;
+    App.hoopTimer = 0;
+    App.Dialog = null;
+    App.CameraOverride = null;
+    App.RescueSq = null;
+    App.pearlCombo = 0;
+    App.pearlComboT = 0;
+    if (App.initWorld) App.initWorld();
+  }
+};
+
+export const hasSwim = () => App.hasSwim();
+export const hasSing = () => App.hasSing();
+export const sqCount = () => App.sqCount();
+export const yzCount = () => App.yzCount();
+export const getCurrentMission = () => App.getCurrentMission();
+export const say = (...args) => App.say(...args);
+export const saveGame = () => App.saveGame();
+export const hasSave = () => App.hasSave();
+export const loadSave = () => App.loadSave();
+export const resetNewGame = () => App.resetNewGame();
+
+if (typeof window !== 'undefined') {
+  window.__capy = App;
+}
