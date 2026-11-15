@@ -609,12 +609,14 @@ export function initQuests(scene, app = DefaultApp) {
     advanceRescueStage(sqIdx, appRef = app, targetStage = null) {
       const { G } = appRef;
       if (G.squishies[sqIdx]) return;
-      const next = targetStage !== null ? Math.max(G.sqStage[sqIdx] || 0, targetStage) : (G.sqStage[sqIdx] || 0) + 1;
-      G.sqStage[sqIdx] = Math.min(SQ_MAX_STAGE[sqIdx], next);
-      if (G.sqStage[sqIdx] >= SQ_MAX_STAGE[sqIdx]) rescueSquishy(sqIdx, appRef);
+      const prev = G.sqStage[sqIdx] || 0;
+      const next = Math.min(SQ_MAX_STAGE[sqIdx], targetStage !== null ? Math.max(prev, targetStage) : prev + 1);
+      if (next <= prev) return;
+      G.sqStage[sqIdx] = next;
+      if (next >= SQ_MAX_STAGE[sqIdx]) rescueSquishy(sqIdx, appRef);
       else {
-        playSfx('boopCure', () => SFX.pearl(G.sqStage[sqIdx]));
-        pushToast(appRef, `${SQUISHIES[sqIdx].name}'s Prism Cracked!`, `Stage ${G.sqStage[sqIdx]} / ${SQ_MAX_STAGE[sqIdx]}`, '#ff9ebb', 2.4);
+        playSfx('boopCure', () => SFX.pearl(next));
+        pushToast(appRef, `${SQUISHIES[sqIdx].name}'s Prism Cracked!`, `Stage ${next} / ${SQ_MAX_STAGE[sqIdx]}`, '#ff9ebb', 2.4);
       }
     },
 
