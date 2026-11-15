@@ -30,6 +30,16 @@ export const Input = {
   vBtns: {}, pVBtns: {}, _vEdge: {},
   touchMoveX: 0, touchMoveY: 0,
   usingGP: false, gpConnected: false, gpName: '',
+  invertCamX: (() => { try { return localStorage.getItem('capy_invert_cam_x') === '1'; } catch { return false; } })(),
+  invertCamY: (() => { try { const v = localStorage.getItem('capy_invert_cam_y'); return v === null ? true : v === '1'; } catch { return true; } })(),
+  toggleInvertCamX() {
+    this.invertCamX = !this.invertCamX;
+    try { localStorage.setItem('capy_invert_cam_x', this.invertCamX ? '1' : '0'); } catch {}
+  },
+  toggleInvertCamY() {
+    this.invertCamY = !this.invertCamY;
+    try { localStorage.setItem('capy_invert_cam_y', this.invertCamY ? '1' : '0'); } catch {}
+  },
   mx: 0, my: 0, camX: 0, camY: 0, mdx: 0, mdy: 0, rx: 0, ry: 0,
   pointer: { x: 0, y: 0, clicked: false, down: false, dragX: 0, dragY: 0 },
   typed: [],
@@ -100,8 +110,8 @@ export const Input = {
       const ryStd = p.axes?.[3] || 0;
       const ryAlt = (p.mapping !== 'standard' && p.axes && p.axes.length > 5) ? (p.axes[5] || 0) : 0;
       const ry = Math.abs(ryStd) > 0.16 ? ryStd : ryAlt;
-      if (Math.abs(rx) > 0.16) this.camX = rx;
-      if (Math.abs(ry) > 0.16) this.camY = ry;
+      if (Math.abs(rx) > 0.16) this.camX = this.invertCamX ? -rx : rx;
+      if (Math.abs(ry) > 0.16) this.camY = this.invertCamY ? -ry : ry;
       if (this.gp[14]) gx = -1; if (this.gp[15]) gx = 1;
       if (this.gp[12]) gy = -1; if (this.gp[13]) gy = 1;
       if (!gx && !gy && p.mapping !== 'standard' && p.axes && p.axes.length > 9) {

@@ -46,13 +46,13 @@ function makeRigMaterials(paletteMgr, glamMgr) {
     plushMat: applyCelRimShader(new THREE.MeshPhysicalMaterial({
       map: paletteMgr.tex,
       bumpMap: makeFurBumpTex(),
-      bumpScale: 0.042,
-      roughness: 0.64,
+      bumpScale: 0.012,
+      roughness: 0.56,
       metalness: 0.0,
-      sheen: 0.82,
-      sheenRoughness: 0.42,
+      sheen: 0.24,
+      sheenRoughness: 0.55,
       sheenColor: new THREE.Color('#fff5e6')
-    }), { rimStrength: 0.30, celCrisp: 0.32 }),
+    }), { rimStrength: 0.34, celCrisp: 0.48 }),
     eyeMat: new THREE.MeshPhysicalMaterial({
       vertexColors: true,
       roughness: 0.05,

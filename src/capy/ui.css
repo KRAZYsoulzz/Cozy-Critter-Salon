@@ -354,6 +354,13 @@
   transform: translateY(-3px);
 }
 
+.btn-3d.is-gp-focus {
+  outline: 3px solid var(--berry);
+  outline-offset: 2px;
+  box-shadow: 0 4px 0 var(--berry-lip), 0 0 0 5px rgba(255, 93, 143, 0.28);
+  transform: translateY(-2px);
+}
+
 .diff-list {
   list-style: none;
   display: flex;

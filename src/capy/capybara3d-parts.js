@@ -220,25 +220,23 @@ function paintHeadGradTile(cx, main, dark, belly, rainbowHue = null) {
     cx.fillRect(x0, y0, w, h);
   }
 
-  // Airbrushed fur.dark muzzle & bridge blaze over forward snout (u_loc > 0.60)
-  const gx = x0 + w * 0.90;
-  const gy = y0 + h * 0.43;
-  const mg = cx.createRadialGradient(gx, gy, w * 0.04, gx, gy, w * 0.36);
-  mg.addColorStop(0, dark);
-  mg.addColorStop(0.58, lerpColor(dark, main, 0.36));
-  mg.addColorStop(1, 'rgba(0,0,0,0)');
-  cx.globalAlpha = 0.94;
-  cx.fillStyle = mg;
-  cx.fillRect(x0, y0, w, h);
+  // Crisp Switch-style stylized forehead/bridge blaze (clean color-blocked shape, no muddy airbrush)
+  cx.fillStyle = dark;
+  cx.beginPath();
+  cx.moveTo(x0 + w * 0.52, y0 + h * 0.14);
+  cx.quadraticCurveTo(x0 + w * 0.80, y0 + h * 0.10, x0 + w * 0.96, y0 + h * 0.36);
+  cx.quadraticCurveTo(x0 + w * 0.78, y0 + h * 0.44, x0 + w * 0.52, y0 + h * 0.14);
+  cx.closePath();
+  cx.fill();
 
-  // Airbrushed fur.belly cream chin glow (ny < -0.32 -> bottom of tile)
-  const cg = cx.createLinearGradient(0, y0 + h, 0, y0 + h * 0.56);
-  cg.addColorStop(0, belly);
-  cg.addColorStop(0.5, lerpColor(belly, main, 0.45));
-  cg.addColorStop(1, 'rgba(0,0,0,0)');
-  cx.globalAlpha = 0.92;
-  cx.fillStyle = cg;
-  cx.fillRect(x0, y0, w, h);
+  // Crisp cream chin & lower muzzle mask
+  cx.fillStyle = belly;
+  cx.beginPath();
+  cx.moveTo(x0 + w * 0.35, y0 + h);
+  cx.quadraticCurveTo(x0 + w * 0.68, y0 + h * 0.68, x0 + w, y0 + h * 0.64);
+  cx.lineTo(x0 + w, y0 + h);
+  cx.closePath();
+  cx.fill();
   cx.restore();
 }
 
@@ -254,37 +252,25 @@ function paintTorsoGradTile(cx, main, dark, belly, rainbowHue = null) {
     cx.fillRect(x0, y0, w, h);
   }
 
-  // Toasted plush warmth on upper back (ny > 0.45) & rear haunches (nz < -0.52)
-  const bg = cx.createLinearGradient(0, y0, 0, y0 + h * 0.42);
-  bg.addColorStop(0, dark);
-  bg.addColorStop(1, 'rgba(0,0,0,0)');
-  cx.globalAlpha = 0.56;
-  cx.fillStyle = bg;
-  cx.fillRect(x0, y0, w, h);
+  // Crisp Switch-style dorsal saddle & haunch pattern (like Tepig's crisp saddle band)
+  cx.fillStyle = dark;
+  cx.beginPath();
+  cx.moveTo(x0, y0);
+  cx.lineTo(x0 + w * 0.76, y0);
+  cx.quadraticCurveTo(x0 + w * 0.62, y0 + h * 0.34, x0 + w * 0.24, y0 + h * 0.40);
+  cx.quadraticCurveTo(x0 + w * 0.10, y0 + h * 0.52, x0, y0 + h * 0.64);
+  cx.closePath();
+  cx.fill();
 
-  const hg = cx.createLinearGradient(x0, 0, x0 + w * 0.34, 0);
-  hg.addColorStop(0, dark);
-  hg.addColorStop(1, 'rgba(0,0,0,0)');
-  cx.globalAlpha = 0.62;
-  cx.fillStyle = hg;
-  cx.fillRect(x0, y0, w, h);
-
-  // Cream underside (ny < -0.20) & warm cream chest patch (nz > 0.30, |nx| < 0.58)
-  const ug = cx.createLinearGradient(0, y0 + h, 0, y0 + h * 0.52);
-  ug.addColorStop(0, belly);
-  ug.addColorStop(0.55, lerpColor(belly, main, 0.45));
-  ug.addColorStop(1, 'rgba(0,0,0,0)');
-  cx.globalAlpha = 0.94;
-  cx.fillStyle = ug;
-  cx.fillRect(x0, y0, w, h);
-
-  const cg = cx.createRadialGradient(x0 + w * 0.92, y0 + h * 0.64, w * 0.03, x0 + w * 0.90, y0 + h * 0.62, w * 0.34);
-  cg.addColorStop(0, belly);
-  cg.addColorStop(0.65, lerpColor(belly, main, 0.4));
-  cg.addColorStop(1, 'rgba(0,0,0,0)');
-  cx.globalAlpha = 0.92;
-  cx.fillStyle = cg;
-  cx.fillRect(x0, y0, w, h);
+  // Crisp scalloped cream chest & belly bib (like Totodile/Tepig clean color-blocking)
+  cx.fillStyle = belly;
+  cx.beginPath();
+  cx.moveTo(x0 + w * 0.14, y0 + h);
+  cx.quadraticCurveTo(x0 + w * 0.46, y0 + h * 0.72, x0 + w * 0.72, y0 + h * 0.62);
+  cx.quadraticCurveTo(x0 + w * 0.86, y0 + h * 0.48, x0 + w, y0 + h * 0.46);
+  cx.lineTo(x0 + w, y0 + h);
+  cx.closePath();
+  cx.fill();
   cx.restore();
 }
 
@@ -596,38 +582,34 @@ export function makeFaceGlamManager() {
 // SCULPTED HEAD FRAME, FUR TUFTS, WHISKERS, BODY, PAWS, EARS & EYES
 // ============================================================================
 export function evalHeadPoint(nx, ny, nz, target = new THREE.Vector3()) {
-  // Signature capybara silhouette: flat sloped bridge, boxy-blunt snout & plump cheek jowls
-  let rx = 0.47 * (1 + 0.16 * smooth(-ny));
-  let ry = 0.38;
+  // Sculpted capybara wedge skull: flat sloped bridge, long boxy-blunt snout & flat cheeks
+  let rx = 0.43 * (1 + 0.14 * smooth(-ny));
+  let ry = 0.36;
   let rz = 0.50;
   if (nz > 0) {
-    const f = Math.pow(nz, 0.98);
-    rz += 0.40 * f;
-    // Keep the muzzle broad, deep and boxy-blunt instead of tapering like a mouse/bear
-    rx *= 1 - 0.04 * nz * nz + 0.10 * smooth(nz - 0.12) * smooth(-ny + 0.22);
-    ry *= 1 + 0.03 * smooth(nz - 0.18) * smooth(-ny + 0.10);
-    // Soft-box squareness on front muzzle plane & flat vertical side cheeks
-    if (nz > 0.42) {
-      const sq = smooth(nz - 0.42) * 0.095;
-      rz -= sq * (nx * nx * 0.50 + ny * ny * 0.42);
+    const f = Math.pow(nz, 0.94);
+    rz += 0.46 * f;
+    // Broad boxy-blunt muzzle with clean flat side planes
+    rx *= 1 - 0.10 * nz * nz + 0.08 * smooth(nz - 0.15) * smooth(-ny + 0.2);
+    ry *= 1 - 0.06 * smooth(nz - 0.35);
+    if (nz > 0.36) {
+      const sq = smooth(nz - 0.36) * 0.12;
+      rz -= sq * (nx * nx * 0.52 + ny * ny * 0.45);
     }
-    // Plump twin whisker pads flanking the philtrum
-    const padX = (Math.abs(nx) - 0.23) / 0.18;
-    const padY = (ny + 0.11) / 0.18;
+    const padX = (Math.abs(nx) - 0.22) / 0.18;
+    const padY = (ny + 0.11) / 0.17;
     const padZ = (nz - 0.80) / 0.28;
-    const padBoost = Math.exp(-(padX * padX + padY * padY + padZ * padZ));
-    rz += 0.038 * padBoost;
+    rz += 0.036 * Math.exp(-(padX * padX + padY * padY + padZ * padZ));
   }
-  // Characteristic flat, gently sloped capybara forehead-to-nose bridge
-  if (ny > 0.08 && nz > -0.22) {
-    ry -= 0.084 * smooth(ny - 0.08) * smooth(nz + 0.22);
+  // Crisp flat capybara forehead-to-nose bridge
+  if (ny > 0.05 && nz > -0.25) {
+    ry -= 0.095 * smooth(ny - 0.05) * smooth(nz + 0.25);
   }
-  // Full cheek jowls + soft chin underside
-  const jowl = Math.exp(-(((Math.abs(nx) - 0.58) / 0.28) ** 2 + ((ny + 0.18) / 0.26) ** 2 + ((nz - 0.12) / 0.40) ** 2));
-  rx += 0.042 * jowl;
-  if (ny < -0.20 && nz < 0.34) ry += 0.068 * smooth(-ny - 0.20);
-
-  // High-set capybara eye-socket indentations around theta = +-0.70, phi = 0.29
+  // Tapered lower jaw & chin
+  if (ny < -0.18) {
+    rx *= 1 - 0.14 * smooth(-ny - 0.18) * smooth(nz);
+    if (nz < 0.34) ry += 0.05 * smooth(-ny - 0.18);
+  }
   const dEye = ((Math.abs(nx) - 0.62) / 0.18) ** 2 + ((ny - 0.286) / 0.16) ** 2 + ((nz - 0.733) / 0.22) ** 2;
   const sock = 0.028 * Math.exp(-dEye);
   return target.set(nx * (rx - sock * 0.42), 0.20 + ny * ry, 0.13 + nz * (rz - sock));
@@ -701,84 +683,119 @@ function tagSphereGradAtlas(geo, rawNormals, uMin, uMax, vMin, vMax, isTorso) {
   uv.needsUpdate = true;
 }
 
-export function buildTorsoGeometry() {
-  const body = new THREE.SphereGeometry(1, 48, 36);
-  const pos = body.attributes.position;
-  const rawN = [];
-  for (let i = 0; i < pos.count; i++) {
-    const nx = pos.getX(i), ny = pos.getY(i), nz = pos.getZ(i);
-    rawN.push([nx, ny, nz]);
-    // Low-slung pear-shaped capybara barrel: heavier rear haunches, sloped shoulders, deep belly
-    const haunch = 1 + 0.08 * smooth(-nz - 0.1) - 0.11 * smooth(nz - 0.15);
-    let sy = ny * 0.49 * (1 - 0.05 * nz);
-    // Slightly flatten dorsal spine for sturdy capybara back
-    if (ny > 0.35) sy -= 0.035 * smooth(ny - 0.35);
-    // Round heavy barrel belly
-    if (ny < -0.22) sy = -0.11 + (sy + 0.11) * 0.84;
-    // Neck-slope rise at upper front chest
-    if (ny > 0.15 && nz > 0.28) sy += 0.055 * nz * ny;
-    pos.setXYZ(i, nx * 0.63 * haunch, sy, nz * 0.96);
+function makeLoftedMesh(rings, radSegs, evalVertexUV) {
+  const cols = radSegs + 1;
+  const pos = [];
+  const uv = [];
+  const idx = [];
+  for (let r = 0; r < rings.length; r++) {
+    const ring = rings[r];
+    for (let s = 0; s <= radSegs; s++) {
+      const a = (s / radSegs) * Math.PI * 2;
+      const [vx, vy, vz, u, v] = evalVertexUV(ring, r / (rings.length - 1), a, s / radSegs);
+      pos.push(vx, vy, vz);
+      uv.push(u, v);
+    }
   }
-  pos.needsUpdate = true;
-  body.computeVertexNormals();
-  tagSphereGradAtlas(body, rawN, 0.52, 0.98, 0.02, 0.315, true);
+  for (let r = 0; r < rings.length - 1; r++) {
+    for (let s = 0; s < radSegs; s++) {
+      const a = r * cols + s;
+      const b = a + 1;
+      const c = (r + 1) * cols + s;
+      const d = c + 1;
+      idx.push(a, b, c, b, d, c);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
 
-  const parts = [{ geo: body }];
-  // Soft cream chest bib tufts hugging the lower chest contour
-  for (let i = -2; i <= 2; i++) {
-    const x = i * 0.095;
-    const len = 0.155 - Math.abs(i) * 0.020;
-    parts.push({
-      geo: makeFurTuftGeo(len, 0.058 - Math.abs(i) * 0.005, 0.026, 0),
-      pos: [x, 0.09 - Math.abs(i) * 0.02, 0.72 - Math.abs(i) * 0.044],
-      rot: [2.48, i * -0.14, i * -0.18],
-      scale: [1, 1, 0.70],
-      quad: 'belly'
-    });
+export function buildTorsoGeometry() {
+  // Seamless lofted capybara body from rounded haunches -> deep ribcage -> sculpted neck collar
+  const spine = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, -0.06, -0.96),
+    new THREE.Vector3(0, -0.01, -0.55),
+    new THREE.Vector3(0, 0.00, 0.00),
+    new THREE.Vector3(0, 0.07, 0.42),
+    new THREE.Vector3(0, 0.24, 0.56),
+    new THREE.Vector3(0, 0.39, 0.56)
+  ]);
+  const ringsN = 36;
+  const radSegs = 32;
+  const rings = [];
+  for (let i = 0; i <= ringsN; i++) {
+    const t = i / ringsN;
+    const p = spine.getPoint(t);
+    const tang = spine.getTangent(t);
+    // Smooth closed caps at both ends, plump haunch at t=0.25, broad chest at t=0.68, tapered neck at t=0.92
+    const endCap = Math.sin(Math.pow(clamp(t, 0, 1), 0.75) * Math.PI);
+    const haunch = 1 + 0.14 * Math.exp(-(((t - 0.24) / 0.18) ** 2));
+    const chest = 1 + 0.08 * Math.exp(-(((t - 0.65) / 0.16) ** 2));
+    const neckTaper = lerp(1.0, 0.74, smooth((t - 0.72) / 0.25));
+    const rx = Math.max(0.002, 0.54 * endCap * haunch * chest * neckTaper);
+    const ry = Math.max(0.002, 0.44 * endCap * haunch * chest * neckTaper);
+    rings.push({ p, tang, rx, ry, t });
   }
-  // Tiny rounded capybara tail nub + subtle rump tuft
-  parts.push({ geo: new THREE.SphereGeometry(0.095, 16, 12), pos: [0, -0.05, -0.92], scale: [1.0, 0.82, 0.72], quad: 'dark' });
-  return mergeParts(parts);
+  const torso = makeLoftedMesh(rings, radSegs, (ring, t, a) => {
+    const ca = Math.cos(a), sa = Math.sin(a);
+    // Slightly boxy-organic cross section: flatter dorsal spine, fuller belly
+    const flatBack = sa > 0.35 ? 1 - 0.08 * smooth((sa - 0.35) / 0.65) : 1;
+    const bellyDrop = sa < -0.2 ? 1 + 0.08 * smooth((-sa - 0.2) / 0.8) : 1;
+    const lx = ca * ring.rx;
+    const ly = sa * ring.ry * flatBack * bellyDrop;
+    // Orient cross-section perpendicular to spine tangent in YZ plane
+    const ny = ring.tang.z, nz = -ring.tang.y;
+    const vx = ring.p.x + lx;
+    const vy = ring.p.y + ly * ny;
+    const vz = ring.p.z + ly * nz;
+    const uLoc = clamp(t, 0.04, 0.96);
+    const vLoc = clamp(0.5 + 0.5 * sa, 0.04, 0.96);
+    return [vx, vy, vz, lerp(0.52, 0.98, uLoc), lerp(0.02, 0.315, vLoc)];
+  });
+  return torso;
 }
 
 export function buildLegGeometry(isBack) {
-  const ws = isBack ? 1.12 : 0.96, ls = isBack ? 1.16 : 1.0;
-  // Tapered haunch/forearm upper leg instead of a straight pipe
-  const upper = new THREE.CylinderGeometry(0.118, 0.156, 0.28, 18, 6);
-  const upPos = upper.attributes.position;
-  for (let i = 0; i < upPos.count; i++) {
-    const y = upPos.getY(i);
-    // Flip taper: wider at hip/shoulder (y > 0), sleeker toward ankle (y < 0)
-    const t = (y + 0.14) / 0.28;
-    const radScale = lerp(0.84, 1.18, t);
-    upPos.setX(i, upPos.getX(i) * radScale);
-    upPos.setZ(i, upPos.getZ(i) * radScale * (isBack ? 1.12 : 1.0));
+  // Single continuous sculpted leg + 3-toed webbed paw (zero sphere/cylinder seams)
+  const ws = isBack ? 1.10 : 0.96;
+  const ls = isBack ? 1.14 : 1.02;
+  const ringsN = 20;
+  const radSegs = 20;
+  const rings = [];
+  for (let i = 0; i <= ringsN; i++) {
+    const t = i / ringsN; // 0 = upper hip/shoulder socket, 1 = flat paw sole
+    const y = lerp(0.11, -0.445, t);
+    const kneeZ = isBack
+      ? -0.04 * Math.sin(t * Math.PI) + 0.14 * smooth((t - 0.72) / 0.28)
+      : 0.02 * Math.sin(t * Math.PI) + 0.12 * smooth((t - 0.74) / 0.26);
+    const topCap = t < 0.08 ? Math.sin((t / 0.08) * (Math.PI * 0.5)) : 1;
+    const botCap = t > 0.94 ? Math.cos(((t - 0.94) / 0.06) * (Math.PI * 0.5)) : 1;
+    const taper = lerp(0.165, 0.105, smooth(clamp(t / 0.74, 0, 1)));
+    const pawFlareX = 1 + 0.32 * smooth((t - 0.74) / 0.22);
+    const pawFlareZ = 1 + 0.65 * smooth((t - 0.74) / 0.22);
+    rings.push({
+      y, z: kneeZ, t,
+      rx: Math.max(0.002, taper * ws * pawFlareX * topCap * botCap),
+      rz: Math.max(0.002, taper * ls * pawFlareZ * topCap * botCap)
+    });
   }
-  upPos.needsUpdate = true;
-  upper.computeVertexNormals();
-
-  const flatten = (g, cut) => {
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) if (p.getY(i) < cut) p.setY(i, cut + (p.getY(i) - cut) * 0.22);
-    p.needsUpdate = true;
-    g.computeVertexNormals();
-    return g;
-  };
-  const palm = flatten(new THREE.SphereGeometry(0.146, 18, 12), -0.036);
-  const parts = [
-    { geo: upper, pos: [0, -0.14, 0], scale: [ws, 1, ws], quad: 'main' },
-    { geo: new THREE.SphereGeometry(0.148, 16, 12), pos: [0, 0.01, -0.01], scale: [ws * 1.05, 0.92, ws * 1.12], quad: 'main' },
-    { geo: makeFurTuftGeo(0.12, 0.042, 0.018, 0), pos: [0, -0.27, -0.09], rot: [-2.45, 0, 0], quad: 'main' },
-    { geo: palm, pos: [0, -0.395, 0.03], scale: [ws * 1.08, 0.72, ls * 1.10], quad: 'dark' },
-    { geo: new THREE.SphereGeometry(0.068, 12, 8), pos: [0, -0.436, 0.02], scale: [ws, 0.12, ls], quad: 'earPink' }
-  ];
-  for (const tx of [-0.058, 0, 0.058]) {
-    const tz = (tx === 0 ? 0.146 : 0.126) * ls;
-    parts.push({ geo: flatten(new THREE.SphereGeometry(0.056, 12, 10), -0.02), pos: [tx * ws, -0.408, tz], scale: [0.86, 0.60, 1.12], quad: 'dark' });
-    parts.push({ geo: new THREE.CapsuleGeometry(0.015, 0.026, 4, 8), pos: [tx * ws, -0.415, tz + 0.050], rot: [1.38, 0, 0], quad: 'nose' });
-    parts.push({ geo: new THREE.SphereGeometry(0.022, 8, 6), pos: [tx * ws, -0.436, tz], scale: [1, 0.12, 1], quad: 'earPink' });
-  }
-  return mergeParts(parts);
+  return makeLoftedMesh(rings, radSegs, (ring, t, a) => {
+    const ca = Math.cos(a), sa = Math.sin(a); // sa > 0 is forward (+Z)
+    // Sculpt 3 subtle webbed toe lobes on the front of the foot
+    const toeMask = smooth((t - 0.76) / 0.18) * smooth(sa);
+    const toeWave = 1 + 0.14 * toeMask * Math.max(0, Math.cos(ca * 3.0 * Math.PI * 0.5));
+    const vx = ca * ring.rx * toeWave;
+    const vy = ring.y;
+    const vz = ring.z + sa * ring.rz * toeWave;
+    const quad = t > 0.76 ? QUAD_BOUNDS.dark : QUAD_BOUNDS.main;
+    const u = lerp(quad[0], quad[1], 0.5 + 0.4 * ca);
+    const v = lerp(quad[2], quad[3], 1 - t * 0.8);
+    return [vx, vy, vz, u, v];
+  });
 }
 
 function buildMouthLine(points, radius, addCaps = true) {
@@ -945,11 +962,15 @@ export function buildSingleEyesOpenGeo(variantOrSpec) {
   const { catchlight } = spec;
   const parts = [];
   for (const side of [-1, 1]) {
-    const { p, n } = evalHeadFrame(side * 0.70, 0.29, 0.016);
+    const { p, n } = evalHeadFrame(side * 0.68, 0.29, 0.008);
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
     const e = new THREE.Euler().setFromQuaternion(q);
-    // Calm almond capybara eye (wider, serene, less startled-circle)
-    parts.push({ geo: new THREE.SphereGeometry(0.086, 22, 16), pos: p.toArray(), rot: [e.x, e.y, e.z], scale: [1.04, 0.86, 0.54], color: '#1d0a29' });
+    // Flush Switch-style anime eye: clean white sclera + tall colored iris + crisp dark pupil
+    parts.push({ geo: new THREE.SphereGeometry(0.088, 22, 16), pos: p.toArray(), rot: [e.x, e.y, e.z], scale: [0.96, 1.04, 0.24], color: '#fff8fb' });
+    const irisPos = p.clone().addScaledVector(n, 0.008);
+    parts.push({ geo: new THREE.SphereGeometry(0.072, 20, 14), pos: irisPos.toArray(), rot: [e.x, e.y, e.z], scale: [0.84, 1.06, 0.26], color: '#3b1e42' });
+    const pupilPos = p.clone().addScaledVector(n, 0.015);
+    parts.push({ geo: new THREE.SphereGeometry(0.048, 16, 12), pos: pupilPos.toArray(), rot: [e.x, e.y, e.z], scale: [0.80, 1.02, 0.28], color: '#14081c' });
 
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);

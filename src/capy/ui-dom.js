@@ -63,6 +63,40 @@ function btn(act, innerHtml, cls = '', extra = '') {
   return `<button type="button" tabindex="-1" data-ui-interactive="1" data-act="${esc(act)}" class="btn-3d ${cls}" ${extra}>${innerHtml}</button>`;
 }
 
+function getFocusButtons(el, skipTabButtons = false) {
+  return Array.from(el.querySelectorAll('button[data-act]')).filter(b => {
+    if (b.disabled || b.offsetParent === null) return false;
+    if (skipTabButtons && b.dataset.act === 'pauseTab') return false;
+    return true;
+  });
+}
+
+function paintDomFocus(el, ui, slotKey, skipTabButtons = false) {
+  const btns = getFocusButtons(el, skipTabButtons);
+  if (!btns.length) return btns;
+  ui.focusIdx ??= {};
+  const idx = clamp(ui.focusIdx[slotKey] || 0, 0, btns.length - 1);
+  ui.focusIdx[slotKey] = idx;
+  btns.forEach((b, i) => b.classList.toggle('is-gp-focus', i === idx));
+  return btns;
+}
+
+function driveDomFocus(el, ui, slotKey, skipTabButtons = false) {
+  const btns = paintDomFocus(el, ui, slotKey, skipTabButtons);
+  if (!btns.length) return;
+  const step = Input.mdx || Input.mdy;
+  if (step) {
+    ui.focusIdx[slotKey] = (ui.focusIdx[slotKey] + step + btns.length) % btns.length;
+    SFX.ui(false);
+    const nextBtn = btns[ui.focusIdx[slotKey]];
+    btns.forEach((b, i) => b.classList.toggle('is-gp-focus', i === ui.focusIdx[slotKey]));
+    nextBtn?.scrollIntoView?.({ block: 'nearest' });
+  }
+  if (Input.A()) {
+    btns[ui.focusIdx[slotKey]]?.click();
+  }
+}
+
 function xpNeeded(lv) {
   return 40 + (Number(lv) || 1) * 35;
 }
@@ -1107,27 +1141,30 @@ function buildPauseBodyHtml(ui, app) {
     `<div class="info-tile"><strong>Guide Arrow &amp; Beam</strong>${btn('toggleGuide', G.guide ? 'Guide: ON' : 'Guide: OFF', G.guide ? 'mint' : 'wood')}</div>` +
     `<div class="info-tile"><strong>Adventure Feel</strong>${btn('toggleCozy', G.cozy ? 'Cozy Mode' : 'Adventure Mode', G.cozy ? 'mint' : 'primary')}</div>` +
     `<div class="info-tile"><strong>Controller</strong><span class="sticker-pill ${Input.gpConnected ? 'mint' : 'sky'}">${Input.gpConnected ? clean(Input.gpName || 'Connected') : 'Press any button on pad'}</span></div>` +
+    `<div class="info-tile"><strong>Right Stick Camera Y</strong>${btn('toggleInvertCamY', Input.invertCamY ? 'Invert Y: ON' : 'Invert Y: OFF', Input.invertCamY ? 'mint' : 'wood')}</div>` +
+    `<div class="info-tile"><strong>Right Stick Camera X</strong>${btn('toggleInvertCamX', Input.invertCamX ? 'Invert X: ON' : 'Invert X: OFF', Input.invertCamX ? 'mint' : 'wood')}</div>` +
     `<div class="info-tile"><strong>Save Progress</strong>${btn('saveGame', `${iconSvg('save', { size: 16 })}<span>Save Game</span>`, 'gold')}</div>` +
     `<div class="info-tile"><strong>Title Screen</strong>${btn('quitTitle', 'Save & Title Screen', 'primary')}</div></div>`;
 }
 
 function syncPause(ui, app) {
-  if (Input.LB()) { ui.pauseTab = (ui.pauseTab + PAUSE_TABS.length - 1) % PAUSE_TABS.length; SFX.ui(false); }
-  if (Input.RB()) { ui.pauseTab = (ui.pauseTab + 1) % PAUSE_TABS.length; SFX.ui(false); }
+  if (Input.LB()) { ui.pauseTab = (ui.pauseTab + PAUSE_TABS.length - 1) % PAUSE_TABS.length; if (ui.focusIdx) ui.focusIdx.pause = 0; SFX.ui(false); }
+  if (Input.RB()) { ui.pauseTab = (ui.pauseTab + 1) % PAUSE_TABS.length; if (ui.focusIdx) ui.focusIdx.pause = 0; SFX.ui(false); }
   if (Input.B() || Input.Start() || Input.MapKey()) { SFX.ui(true); app.state = 'play'; return; }
 
   const { G, P } = app;
-  const key = `${ui.pauseTab}|${Math.round(P.x)}|${Math.round(P.z)}|${G.waystones?.join('')}|${G.cavesCleared?.join('')}|${G.goldenChests?.join('')}|${G.squishies?.join('')}|${G.pinnedQuest}|${G.gachaOwned?.length}|${G.wishDust}|${app.quality.mode}|${app.quality.tier}|${SFX.muted}|${SFX.musicMuted}|${Input.gpConnected}|${G.guide}|${G.cozy}`;
-  if (ui.keys.pause === key) return;
-  ui.keys.pause = key;
-
-  const tabsHtml = PAUSE_TABS.map((tId, i) => btn('pauseTab', `${iconSvg(PAUSE_TAB_META[tId].icon, { size: 16 })}<span>${PAUSE_TAB_META[tId].label}</span>`, i === ui.pauseTab ? 'primary sm' : 'sm', `data-tab="${i}"`)).join('');
-  ui.els.pause.innerHTML = [
-    '<div class="nook-card nook-stitch pause-shell" data-ui-interactive="1">',
-    `  <div class="hinoki-bar"><span>${iconSvg('map', { size: 20 })} Explorer Atlas &amp; Menu</span>${btn('resumePlay', 'Resume [Esc]', 'mint sm')}</div>`,
-    `  <div class="pause-tabs">${tabsHtml}</div><div class="pause-body">${buildPauseBodyHtml(ui, app)}</div>`,
-    '</div>'
-  ].join('');
+  const key = `${ui.pauseTab}|${Math.round(P.x)}|${Math.round(P.z)}|${G.waystones?.join('')}|${G.cavesCleared?.join('')}|${G.goldenChests?.join('')}|${G.squishies?.join('')}|${G.pinnedQuest}|${G.gachaOwned?.length}|${G.wishDust}|${app.quality.mode}|${app.quality.tier}|${SFX.muted}|${SFX.musicMuted}|${Input.gpConnected}|${Input.invertCamY}|${Input.invertCamX}|${G.guide}|${G.cozy}`;
+  if (ui.keys.pause !== key) {
+    ui.keys.pause = key;
+    const tabsHtml = PAUSE_TABS.map((tId, i) => btn('pauseTab', `${iconSvg(PAUSE_TAB_META[tId].icon, { size: 16 })}<span>${PAUSE_TAB_META[tId].label}</span>`, i === ui.pauseTab ? 'primary sm' : 'sm', `data-tab="${i}"`)).join('');
+    ui.els.pause.innerHTML = [
+      '<div class="nook-card nook-stitch pause-shell" data-ui-interactive="1">',
+      `  <div class="hinoki-bar"><span>${iconSvg('map', { size: 20 })} Explorer Atlas &amp; Menu</span>${btn('resumePlay', 'Resume [Esc]', 'mint sm')}</div>`,
+      `  <div class="pause-tabs">${tabsHtml}</div><div class="pause-body">${buildPauseBodyHtml(ui, app)}</div>`,
+      '</div>'
+    ].join('');
+  }
+  driveDomFocus(ui.els.pause, ui, 'pause', true);
 }
 
 function syncRescue(ui, app) {
@@ -1177,28 +1214,29 @@ function syncBoardModal(ui, app) {
   if (!modal) return;
   if (Input.B() || Input.Start()) { modal.close?.() || app.Quests?.closeBoardModal?.(app); return; }
   const key = `${modal.boardId}|${JSON.stringify(modal.quests || [])}|${app.G.pinnedQuest}`;
-  if (ui.keys.board === key) return;
-  ui.keys.board = key;
+  if (ui.keys.board !== key) {
+    ui.keys.board = key;
+    const cards = (modal.quests || []).map(q => {
+      const st = app.G.boardQuests?.[q.id];
+      const ready = Boolean(st?.completed && !st?.claimed);
+      const claimed = Boolean(st?.claimed);
+      const active = Boolean(st && !claimed);
+      let actBtn = '<span class="sticker-pill mint">Completed</span>';
+      if (!st) actBtn = btn('boardAccept', 'Accept Quest', 'primary sm', `data-qid="${esc(q.id)}"`);
+      else if (ready) actBtn = btn('boardClaim', 'Claim Reward', 'mint sm', `data-qid="${esc(q.id)}"`);
+      else if (active) actBtn = btn('pinQuest', app.G.pinnedQuest === q.id ? 'Unpin' : 'Pin Quest', app.G.pinnedQuest === q.id ? 'gold sm' : 'sm', `data-qid="${esc(q.id)}"`);
+      const progTxt = active ? `${st.progress || 0}/${q.targetCount}` : (claimed ? 'Done' : `0/${q.targetCount}`);
+      return `<div class="info-tile"><div class="hero-title-row"><strong>${clean(q.title)}</strong><span class="sticker-pill tnum">${progTxt}</span></div><div>${clean(q.desc)}</div><div class="hero-title-row"><span class="tnum">${q.rewardPearls} Pearls / ${q.rewardTokens} Tokens / ${q.rewardXp} XP</span>${actBtn}</div></div>`;
+    }).join('');
 
-  const cards = (modal.quests || []).map(q => {
-    const st = app.G.boardQuests?.[q.id];
-    const ready = Boolean(st?.completed && !st?.claimed);
-    const claimed = Boolean(st?.claimed);
-    const active = Boolean(st && !claimed);
-    let actBtn = '<span class="sticker-pill mint">Completed</span>';
-    if (!st) actBtn = btn('boardAccept', 'Accept Quest', 'primary sm', `data-qid="${esc(q.id)}"`);
-    else if (ready) actBtn = btn('boardClaim', 'Claim Reward', 'mint sm', `data-qid="${esc(q.id)}"`);
-    else if (active) actBtn = btn('pinQuest', app.G.pinnedQuest === q.id ? 'Unpin' : 'Pin Quest', app.G.pinnedQuest === q.id ? 'gold sm' : 'sm', `data-qid="${esc(q.id)}"`);
-    const progTxt = active ? `${st.progress || 0}/${q.targetCount}` : (claimed ? 'Done' : `0/${q.targetCount}`);
-    return `<div class="info-tile"><div class="hero-title-row"><strong>${clean(q.title)}</strong><span class="sticker-pill tnum">${progTxt}</span></div><div>${clean(q.desc)}</div><div class="hero-title-row"><span class="tnum">${q.rewardPearls} Pearls / ${q.rewardTokens} Tokens / ${q.rewardXp} XP</span>${actBtn}</div></div>`;
-  }).join('');
-
-  ui.els.board.innerHTML = [
-    '<div class="nook-card nook-stitch modal-card" data-ui-interactive="1">',
-    `  <div class="hinoki-bar"><span>${iconSvg('questBang', { size: 20 })} ${clean(modal.title || 'Quest Notice Board')}</span>${btn('boardClose', 'Close [Esc]', 'wood sm')}</div>`,
-    `  <div class="list-card-grid">${cards}</div>`,
-    '</div>'
-  ].join('');
+    ui.els.board.innerHTML = [
+      '<div class="nook-card nook-stitch modal-card" data-ui-interactive="1">',
+      `  <div class="hinoki-bar"><span>${iconSvg('questBang', { size: 20 })} ${clean(modal.title || 'Quest Notice Board')}</span>${btn('boardClose', 'Close [Esc]', 'wood sm')}</div>`,
+      `  <div class="list-card-grid">${cards}</div>`,
+      '</div>'
+    ].join('');
+  }
+  driveDomFocus(ui.els.board, ui, 'board', false);
 }
 
 function buildArcadeBody(ui, ov, app) {
@@ -1261,39 +1299,45 @@ function syncArcadeOverlay(ui, dt, app) {
   handleArcadeHotkeys(ov, app);
 
   const key = `${ov.type}|${ov.phase || ov.state || ''}|${ov.title || ''}|${ov.prompt || ''}|${JSON.stringify(ov.result || null)}|${JSON.stringify(ov.options || [])}|${app.G.pearls}|${app.G.tokens}|${app.G.wishDust}|${JSON.stringify(app.G.toysUnlocked)}`;
-  if (ui.keys.arcade === key) return;
-  ui.keys.arcade = key;
+  if (ui.keys.arcade !== key) {
+    ui.keys.arcade = key;
 
-  const res = ov.result;
-  const resHtml = res ? `<div class="glam-perk-banner"><span><strong>${clean(res.title || res.name || 'Prize!')}</strong>${(res.sub || res.desc || res.rewardText) ? ` - ${clean(res.sub || res.desc || res.rewardText)}` : ''}</span><span class="sticker-pill mint">${clean(res.badge || 'Reward')}</span></div>` : '';
-  ui.els.arcade.innerHTML = [
-    '<div class="nook-card nook-stitch modal-card" data-ui-interactive="1">',
-    `  <div class="hinoki-bar"><span>${clean(ov.title || 'Sparkle Arcade')}</span>${btn('arcadeClose', 'Close [Esc]', 'wood sm')}</div>`,
-    ov.prompt ? `<p>${clean(ov.prompt)}</p>` : '',
-    buildArcadeBody(ui, ov, app),
-    resHtml,
-    '</div>'
-  ].join('');
+    const res = ov.result;
+    const resHtml = res ? `<div class="glam-perk-banner"><span><strong>${clean(res.title || res.name || 'Prize!')}</strong>${(res.sub || res.desc || res.rewardText) ? ` - ${clean(res.sub || res.desc || res.rewardText)}` : ''}</span><span class="sticker-pill mint">${clean(res.badge || 'Reward')}</span></div>` : '';
+    ui.els.arcade.innerHTML = [
+      '<div class="nook-card nook-stitch modal-card" data-ui-interactive="1">',
+      `  <div class="hinoki-bar"><span>${clean(ov.title || 'Sparkle Arcade')}</span>${btn('arcadeClose', 'Close [Esc]', 'wood sm')}</div>`,
+      ov.prompt ? `<p>${clean(ov.prompt)}</p>` : '',
+      buildArcadeBody(ui, ov, app),
+      resHtml,
+      '</div>'
+    ].join('');
 
-  const holdBtn = ui.els.arcade.querySelector('[data-act="wheelHold"]');
-  if (holdBtn) {
-    holdBtn.addEventListener('pointerdown', e => {
-      e.preventDefault();
-      ui.wheelCharging = true;
-      ui.wheelDownT = performance.now();
-      ui.wheelPower = 0.25;
-      app.Arcade?.overlay?.chargeStart?.();
-    });
-    const release = () => {
-      if (!ui.wheelCharging) return;
-      ui.wheelCharging = false;
-      const cur = app.Arcade?.overlay;
-      if (cur?.chargeRelease) cur.chargeRelease();
-      else app.Arcade?.spinWheel?.(performance.now() - (ui.wheelDownT || 0) < 160 ? 0.65 : ui.wheelPower);
-    };
-    holdBtn.addEventListener('pointerup', release);
-    holdBtn.addEventListener('pointercancel', release);
+    const holdBtn = ui.els.arcade.querySelector('[data-act="wheelHold"]');
+    if (holdBtn) {
+      holdBtn.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        ui.wheelCharging = true;
+        ui.wheelDownT = performance.now();
+        ui.wheelPower = 0.25;
+        app.Arcade?.overlay?.chargeStart?.();
+      });
+      const release = () => {
+        if (!ui.wheelCharging) return;
+        ui.wheelCharging = false;
+        const cur = app.Arcade?.overlay;
+        if (cur?.chargeRelease) cur.chargeRelease();
+        else app.Arcade?.spinWheel?.(performance.now() - (ui.wheelDownT || 0) < 160 ? 0.65 : ui.wheelPower);
+      };
+      holdBtn.addEventListener('pointerup', release);
+      holdBtn.addEventListener('pointercancel', release);
+    }
   }
+  if (ov.type === 'wheel' && Input.A() && !ov.charging) {
+    app.Arcade?.spinWheel?.(0.75);
+    return;
+  }
+  driveDomFocus(ui.els.arcade, ui, 'arcade', false);
 }
 
 function mirrorHudTexts(ui) {
@@ -1318,6 +1362,8 @@ function bindActions(ui, app) {
     cycleQuality: () => cycleQuality(app),
     toggleSound: () => { SFX.toggle(); },
     toggleMusic: () => { SFX.toggleMusic(); },
+    toggleInvertCamY: () => { Input.toggleInvertCamY(); SFX.ui(true); },
+    toggleInvertCamX: () => { Input.toggleInvertCamX(); SFX.ui(true); },
     eatSnack: () => { eatSnack(app); },
     drinkBeverage: () => { drinkBeverage(app); },
     toggleFull: () => toggleFullscreen(),
