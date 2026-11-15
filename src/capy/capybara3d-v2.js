@@ -8,9 +8,9 @@ import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
 import { clamp, lerp, lerpColor, COSMETICS } from './config.js';
 import { resolveEyeVariantSpec, makeFaceGlamManager, applyCelRimShader } from './capybara3d-parts.js';
 
-export const NECK_POS = [0, 0.34, 0.46];
+export const NECK_POS = [0, 0.36, 0.44];
 export const BODY_Y = 0.78;
-export const HAT_POS = [0, 0.46, -0.02];
+export const HAT_POS = [0, 0.495, -0.02];
 
 function smooth(t) {
   const c = clamp(t, 0, 1);
@@ -276,15 +276,19 @@ export function buildLegGeometry(isBack) {
 // 3. BRAND-NEW CAPYBARA SKULL (FLAT SLOPED BRIDGE, BOXY MUZZLE & JAW OVERHANG)
 // ============================================================================
 function evalSkullRingAtZ(t) {
-  // t = 0: back-of-head (z = -0.34) -> t = 1: blunt vertical snout front (z = +0.64)
-  const z = lerp(-0.34, 0.64, t);
-  const cap = Math.sin(Math.pow(clamp(t, 0, 1), 0.80) * Math.PI);
-  // Narrower slab-cheeked skull, long deep boxy muzzle
-  const rx = Math.max(0.002, cap * lerp(0.36, 0.25, smooth((t - 0.28) / 0.68)));
-  const ry = Math.max(0.002, cap * lerp(0.36, 0.23, smooth((t - 0.30) / 0.66)));
-  // Straight sloped bridge from high rear skull down to blunt nose tip, with jaw tucked above chest
-  const yCtr = lerp(0.14, 0.13, t) - 0.03 * smooth((t - 0.55) / 0.45);
-  return { z, rx, ry, yCtr, p: lerp(2.4, 3.2, smooth((t - 0.32) / 0.58)) };
+  // t = 0: back-of-head (z = -0.32) -> t = 1: rounded blunt snout front (z = +0.56)
+  const z = lerp(-0.32, 0.56, t);
+  const backCap = t < 0.18 ? Math.sin((t / 0.18) * (Math.PI * 0.5)) : 1;
+  // Smooth superellipse front dome (no sharp kink at t=0.90)
+  const ft = clamp((t - 0.72) / 0.28, 0, 1);
+  const frontCap = Math.sqrt(Math.max(0.0001, 1 - Math.pow(ft, 2.4)));
+  const cap = backCap * frontCap;
+  const mu = smooth((t - 0.15) / 0.72);
+  const rx = Math.max(0.002, cap * lerp(0.34, 0.22, mu));
+  const ry = Math.max(0.002, cap * lerp(0.34, 0.23, mu));
+  const yCtr = lerp(0.15, 0.085, smooth((t - 0.10) / 0.80));
+  const p = lerp(2.4, 3.2, smooth((t - 0.20) / 0.55)) * (1 - 0.32 * ft * ft);
+  return { z, rx, ry, yCtr, p: Math.max(2.0, p) };
 }
 
 export function evalHeadFrame(theta, phi, offset = 0) {
@@ -361,28 +365,28 @@ export function buildHeadGeometry() {
   }
   nPos.needsUpdate = true;
   noseGeo.computeVertexNormals();
-  noseGeo.translate(0, 0.165, 0.602);
+  noseGeo.translate(0, 0.175, 0.532);
   parts.push(noseGeo);
 
-  // Clean dark :3 smile flush against front muzzle
+  // Clean dark :3 smile flush against blunt front muzzle
   for (const s of [-1, 1]) {
     const smilePts = [
-      new THREE.Vector3(0, 0.065, 0.618),
-      new THREE.Vector3(s * 0.042, 0.045, 0.610),
-      new THREE.Vector3(s * 0.085, 0.070, 0.596)
+      new THREE.Vector3(0, 0.058, 0.554),
+      new THREE.Vector3(s * 0.042, 0.042, 0.546),
+      new THREE.Vector3(s * 0.082, 0.062, 0.532)
     ];
     parts.push(tagSolidQuad(makeWhiskerGeo(smilePts, 0.008, 0.006), 'nose'));
 
     for (let wi = 0; wi < 3; wi++) {
-      const root = new THREE.Vector3(s * 0.19, 0.10 - wi * 0.026, 0.46 - wi * 0.02);
-      const mid = new THREE.Vector3(s * 0.28, 0.105 - wi * 0.034, 0.42 - wi * 0.02);
-      const tip = new THREE.Vector3(s * 0.36, 0.088 - wi * 0.042, 0.36 - wi * 0.03);
+      const root = new THREE.Vector3(s * 0.195, 0.075 - wi * 0.024, 0.42 - wi * 0.02);
+      const mid = new THREE.Vector3(s * 0.275, 0.080 - wi * 0.030, 0.38 - wi * 0.02);
+      const tip = new THREE.Vector3(s * 0.345, 0.064 - wi * 0.038, 0.32 - wi * 0.03);
       parts.push(tagSolidQuad(makeWhiskerGeo([root, mid, tip], 0.0040, 0.0014), 'belly'));
     }
   }
   const philtrum = tagSolidQuad(makeWhiskerGeo([
-    new THREE.Vector3(0, 0.125, 0.614),
-    new THREE.Vector3(0, 0.065, 0.618)
+    new THREE.Vector3(0, 0.130, 0.548),
+    new THREE.Vector3(0, 0.058, 0.554)
   ], 0.0075, 0.0075), 'nose');
   parts.push(philtrum);
 
@@ -444,8 +448,8 @@ export function buildSingleEyesOpenGeo(variantOrSpec) {
   const spec = resolveEyeVariantSpec(variantOrSpec);
   const parts = [];
   for (const side of [-1, 1]) {
-    // Positioned high & back on the flat-sided capybara temple (surface x ≈ 0.287 at z=0.205, y=0.255)
-    const pos = [side * 0.290, 0.255, 0.205];
+    // Positioned high & back on the flat-sided capybara temple (surface x ≈ 0.250 at z=0.20, y=0.245)
+    const pos = [side * 0.253, 0.245, 0.20];
     const rot = [-0.04, side * 1.18, side * 0.04];
     // Flush crisp white sclera + warm dark plum/brown iris + pupil + bold upper lash + twin catchlights
     parts.push(prepColoredPart(new THREE.SphereGeometry(0.080, 20, 14), '#fff9fb', pos, rot, [0.80, 0.96, 0.14]));
@@ -471,9 +475,9 @@ export function buildEyesClosedGeometry() {
   const parts = [];
   for (const side of [-1, 1]) {
     const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(side * 0.27, 0.22, 0.28),
-      new THREE.Vector3(side * 0.295, 0.245, 0.21),
-      new THREE.Vector3(side * 0.305, 0.21, 0.14)
+      new THREE.Vector3(side * 0.245, 0.21, 0.27),
+      new THREE.Vector3(side * 0.258, 0.235, 0.20),
+      new THREE.Vector3(side * 0.268, 0.20, 0.13)
     ]);
     parts.push(prepColoredPart(new THREE.TubeGeometry(curve, 10, 0.013, 6, false), '#1d0a29'));
   }
@@ -487,6 +491,49 @@ export function buildSingMouthGeometry() {
     prepColoredPart(new THREE.SphereGeometry(0.056, 14, 10), '#7a1c42', [0, 0, 0], [0, 0, 0], [1.0, 1.18, 0.45]),
     prepColoredPart(new THREE.SphereGeometry(0.036, 10, 8), '#ff70a6', [0, -0.024, 0.012], [0, 0, 0], [0.9, 0.6, 0.4])
   ];
+  const merged = BufferGeometryUtils.mergeGeometries(parts, false);
+  parts.forEach(p => p.dispose());
+  return merged;
+}
+
+export function buildFaceGlamGeometry() {
+  const parts = [];
+  for (const [side, uMin, uMax] of [[-1, 0.02, 0.48], [1, 0.52, 0.98]]) {
+    const segZ = 10, segY = 8;
+    const pos = [], uv = [], idx = [];
+    for (let iz = 0; iz <= segZ; iz++) {
+      const tz = iz / segZ;
+      const t = lerp(0.50, 0.84, tz);
+      const ring = evalSkullRingAtZ(t);
+      for (let iy = 0; iy <= segY; iy++) {
+        const ty = iy / segY;
+        // Cheek patch below eye: ang from -0.22 (lower cheek) to +0.28 (just under eye)
+        const ang = lerp(-0.22, 0.28, ty);
+        const ca = side * Math.cos(ang), sa = Math.sin(ang);
+        const [sx, sy] = squircle(ca, sa, ring.p);
+        const vx = sx * (ring.rx + 0.004);
+        const vy = ring.yCtr + sy * (ring.ry + 0.003);
+        const vz = ring.z;
+        pos.push(vx, vy, vz);
+        const u = side < 0 ? lerp(uMax, uMin, tz) : lerp(uMin, uMax, tz);
+        uv.push(u, lerp(0.04, 0.96, ty));
+      }
+    }
+    const cols = segY + 1;
+    for (let iz = 0; iz < segZ; iz++) {
+      for (let iy = 0; iy < segY; iy++) {
+        const a = iz * cols + iy, b = a + 1, c = a + cols, d = c + 1;
+        if (side > 0) idx.push(a, c, b, b, c, d);
+        else idx.push(a, b, c, b, d, c);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    parts.push(g);
+  }
   const merged = BufferGeometryUtils.mergeGeometries(parts, false);
   parts.forEach(p => p.dispose());
   return merged;

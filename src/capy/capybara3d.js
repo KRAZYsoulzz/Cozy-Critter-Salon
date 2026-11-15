@@ -3,10 +3,10 @@
 // ============================================================================
 import * as THREE from 'three';
 import { clamp, lerp, COSMETICS, WATER_Y } from './config.js';
-import { makeFurBumpTex, buildFaceGlamGeometry } from './capybara3d-parts.js';
+import { makeFurBumpTex } from './capybara3d-parts.js';
 import {
   NECK_POS, BODY_Y, HAT_POS, makeCapyV2PaletteManager as makePlushPaletteManager,
-  makeFaceGlamManager, buildTorsoGeometry, buildLegGeometry,
+  makeFaceGlamManager, buildFaceGlamGeometry, buildTorsoGeometry, buildLegGeometry,
   buildHeadGeometry, buildEarGeometry, buildSingleEyesOpenGeo, resolveEyeVariantSpec,
   buildEyesClosedGeometry, buildSingMouthGeometry, applyCelRimShader
 } from './capybara3d-v2.js';
@@ -83,10 +83,10 @@ function buildHeadAssembly(bodyPivot, mats) {
   const headMesh = new THREE.Mesh(buildHeadGeometry(), mats.plushMat);
   headMesh.castShadow = headMesh.receiveShadow = true;
   const earL = new THREE.Mesh(buildEarGeometry(-1), mats.plushMat);
-  earL.position.set(-0.26, 0.44, -0.14);
+  earL.position.set(-0.24, 0.39, -0.14);
   earL.rotation.set(-0.18, 0.25, 0.36);
   const earR = new THREE.Mesh(buildEarGeometry(1), mats.plushMat);
-  earR.position.set(0.26, 0.44, -0.14);
+  earR.position.set(0.24, 0.39, -0.14);
   earR.rotation.set(-0.18, -0.25, -0.36);
   const eyeGeos = {};
   const getEyeGeo = (specOrMk) => {
@@ -104,7 +104,7 @@ function buildHeadAssembly(bodyPivot, mats) {
   const eyesClosedMesh = new THREE.Mesh(buildEyesClosedGeometry(), mats.eyeMat);
   eyesClosedMesh.visible = false;
   const singMouthMesh = new THREE.Mesh(buildSingMouthGeometry(), mats.hatMat);
-  singMouthMesh.position.set(0, 0.055, 0.618);
+  singMouthMesh.position.set(0, 0.045, 0.548);
   singMouthMesh.visible = false;
   const faceGlamMesh = new THREE.Mesh(buildFaceGlamGeometry(), mats.glamMat);
   const hatAnchor = new THREE.Group();
