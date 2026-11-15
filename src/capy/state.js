@@ -252,7 +252,7 @@ export const App = {
     statues: [], squishes3D: [], particles: [],
     grassMesh: null, grassMaxCount: 0, dynamicGroup: null,
     beaconGroup: null, beaconRing: null, singRingMesh: null,
-    singEchoMesh: null, slamRingMesh: null, airTargetMesh: null, airTargetMat: null
+    singEchoMesh: null, slamRingMesh: null, airTargetMesh: null, airTargetMat: null, waterRippleMesh: null
   },
   quality: { mode: 'auto', tier: 'High', overBudgetSec: 0 },
   debug: {
@@ -289,19 +289,19 @@ export const App = {
     if (tracked) return tracked;
     const { G, World, Boss } = App;
     if (!G.talkedLottie && App.sqCount() === 0) return { title: 'Chapter 1: Welcome to Sparkle Springs', desc: 'Talk to Lottie (A / Space) by the Central Hot Spring.', x: 0, z: 10, prog: '0 / 1' };
-    if (!G.squishies[0]) return { title: 'Chapter 1: First Squishy Rescue!', desc: 'Bounce on the Pink Slime Pad West of the Spa to reach Mochi!', x: -24, z: 15, prog: '0 / 1' };
+    if (!G.squishies[0]) return { title: 'Chapter 1: First Squishy Rescue!', desc: 'Bounce or Belly-Flop Slam [Ctrl] on the Pink Slime Pad West of the Spa to reach Mochi!', x: -24, z: 15, prog: '0 / 1' };
     if (!App.hasSwim()) {
       const lit = World.ring.filter(p => p.lit).length;
       if (!G.squishies[1]) return { title: 'Chapter 2: Blossom Rhythm Ring', desc: `Step on each glowing Target Petal in order (${lit}/5) & Jump over the shockwaves!`, x: -72, z: -12, prog: `${lit} / 5` };
       return { title: 'Chapter 2: Meadow Cliff Jumper', desc: 'Bounce up the Meadow Slime Pads to rescue Puddles & unlock Aqua-Swim!', x: -112, z: 16, prog: `${App.sqCount()} / 3` };
     }
     if (!App.hasSing()) {
-      if (!G.squishies[8]) return { title: 'Chapter 3: Lagoon Reef Run', desc: 'Cross East Bridge, dodge Fizzy Urchins & boost through Speed Rings to Starla!', x: 126, z: 18, prog: `${App.sqCount()} / 6` };
+      if (!G.squishies[8]) return { title: 'Chapter 3: Lagoon Reef Run', desc: 'Chain all 3 Ocean Speed Rings in one run & dodge Fizzy Urchins to unseal Starla!', x: 126, z: 18, prog: `${App.sqCount()} / 6` };
       if (!G.squishies[9]) {
         const hp = World.hoops.filter(h => h.lit).length;
         return { title: 'Chapter 3: Tidal Hoop Gauntlet', desc: `Jump through bobbing Hoops & Slide [Shift] under Sweepers in SE Lagoon (${hp}/5)!`, x: 110, z: 50, prog: `${hp} / 5` };
       }
-      if (!G.squishies[3]) return { title: 'Chapter 3: Heart Island Swim', desc: 'Swim to Heart Island in NW Bubblegum Meadow to rescue Gummy!', x: -92, z: -42, prog: `${App.sqCount()} / 6` };
+      if (!G.squishies[3]) return { title: 'Chapter 3: Heart Island Swim', desc: 'Swim through all 4 glowing Lily Rings & dodge Spinners around Heart Island to rescue Gummy!', x: -92, z: -42, prog: `${App.sqCount()} / 6` };
       const tads = World.tads.filter(t => t.home).length;
       return { title: 'Chapter 4: Skittish Glow-Tadpoles', desc: `Catch 3 skittish Tadpoles with Slide [Shift] & weave past Slime Geysers to Pip (${tads}/3)!`, x: -12, z: 60, prog: `${tads} / 3` };
     }
@@ -376,6 +376,7 @@ export const App = {
     P.slamHangT = 0;
     P.slamSpin = 0;
     P.spaBuffT = 0;
+    P._spaSoakT = 0;
     P.supportY = null;
     P.lastSafePos = null;
     P.iFrames = 0;

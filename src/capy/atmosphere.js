@@ -872,8 +872,8 @@ export function createAtmosphere(scene, engine, App, heightTex) {
           // Sparkling HDR sun glints (triggers subtle selective bloom)
           vec3 H = normalize(L + V);
           float ndh = max(dot(N, H), 0.0);
-          float specSoft = pow(ndh, 120.0) * 0.42;
-          float glint = pow(ndh, 380.0) * 2.3 * (0.55 + 0.45 * foamFbm) * (1.0 - uCavern * 0.5);
+          float specSoft = pow(ndh, 120.0) * 0.20;
+          float glint = pow(ndh, 380.0) * 0.65 * (0.55 + 0.45 * foamFbm) * (1.0 - uCavern * 0.5);
           col += vec3(1.0, 0.92, 0.74) * (specSoft + glint);
 
           float alpha = clamp(smoothstep(0.0, 0.24, depth) * mix(0.84, 0.97, smoothstep(0.12, 1.15, depth)) + foam * 0.18, 0.0, 0.98);
@@ -954,7 +954,7 @@ export function createAtmosphere(scene, engine, App, heightTex) {
           float swirlRibbon = 0.5 + 0.5 * sin(r * 6.5 - ang * 2.0 + warp.x * 2.4 - uTime * 1.4);
           float caus = clamp(cFine * 0.42 + cSub * 0.28 + swirlRibbon * 0.28, 0.0, 1.0);
           vec3 rainbow = 0.48 + 0.45 * cos(ang * 2.0 + r * 5.0 - uTime * 1.6 + vec3(0.0, 2.094, 4.188));
-          baseCol += rainbow * caus * (0.24 + 0.18 * depth);
+          baseCol += rainbow * caus * (0.16 + 0.12 * depth);
 
           // Wave normal + Fresnel sky/sun glints
           float nx = cos(vWorldPos.x * 2.1 + uTime * 2.5) * 0.06 + cos(r * 14.0 - uTime * 3.0) * p.x * 0.04;
@@ -976,7 +976,7 @@ export function createAtmosphere(scene, engine, App, heightTex) {
           // Warm HDR golden/rainbow sparkles
           vec3 H = normalize(L + V);
           float ndh = max(dot(N, H), 0.0);
-          float glint = pow(ndh, 240.0) * 1.85 + pow(ndh, 48.0) * 0.16;
+          float glint = pow(ndh, 240.0) * 0.55 + pow(ndh, 48.0) * 0.08;
           col += mix(vec3(1.0, 0.94, 0.78), rainbow, 0.35) * glint;
 
           float alpha = mix(0.86, 0.94, depth);
@@ -993,10 +993,10 @@ export function createAtmosphere(scene, engine, App, heightTex) {
   // Sculpted wet river stones & stepping stones + NW stone lantern & bamboo spout
   const stoneGrainTex = makeStoneGrainTex();
   const stoneMat = new THREE.MeshPhysicalMaterial({
-    roughness: 0.22,
-    metalness: 0.04,
-    clearcoat: 0.65,
-    clearcoatRoughness: 0.18,
+    roughness: 0.48,
+    metalness: 0.03,
+    clearcoat: 0.22,
+    clearcoatRoughness: 0.36,
     bumpMap: stoneGrainTex,
     bumpScale: 0.025
   });
@@ -1016,7 +1016,7 @@ export function createAtmosphere(scene, engine, App, heightTex) {
       )
       .replace(
         '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\nroughnessFactor *= mix( 1.0, 0.45, stoneWet );'
+        '#include <roughnessmap_fragment>\nroughnessFactor *= mix( 1.0, 0.68, stoneWet );'
       );
   };
 
@@ -1099,10 +1099,10 @@ export function createAtmosphere(scene, engine, App, heightTex) {
     lanternStoneGeo,
     new THREE.MeshPhysicalMaterial({
       vertexColors: true,
-      roughness: 0.28,
-      metalness: 0.04,
-      clearcoat: 0.52,
-      clearcoatRoughness: 0.2,
+      roughness: 0.52,
+      metalness: 0.03,
+      clearcoat: 0.18,
+      clearcoatRoughness: 0.36,
       bumpMap: stoneGrainTex,
       bumpScale: 0.022
     })
@@ -1118,8 +1118,8 @@ export function createAtmosphere(scene, engine, App, heightTex) {
     new THREE.MeshStandardMaterial({
       color: '#ffe6b3',
       emissive: '#ffaa4c',
-      emissiveIntensity: 1.5,
-      roughness: 0.25
+      emissiveIntensity: 0.45,
+      roughness: 0.38
     })
   );
   spaAccentGroup.add(lanternGlowMesh);

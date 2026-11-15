@@ -188,7 +188,7 @@ function createVisualRig(scene, app) {
   const questMeshes = [];
   const eGeos = buildEnemyGeos();
   const qGeos = buildQuestWorldGeos();
-  const eMat = applyCelRimShader(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.05 }), { rimStrength: 0.26, celCrisp: 0.30 });
+  const eMat = applyCelRimShader(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.04 }), { rimStrength: 0.26, celCrisp: 0.30 });
   const teleRingGeo = new THREE.RingGeometry(0.90, 1.0, 24); teleRingGeo.rotateX(-Math.PI / 2);
   const teleFillGeo = new THREE.CircleGeometry(0.90, 22); teleFillGeo.rotateX(-Math.PI / 2);
 
@@ -204,13 +204,13 @@ function createVisualRig(scene, app) {
   const chestLidInst = makeInst(scene, qGeos.chestLidGeo, eMat, GOLDEN_CHEST_SPOTS.length + CAVE_DEFS.length, questMeshes);
   const portalInst = makeInst(scene, qGeos.portalGeo, eMat, CAVE_DEFS.length, questMeshes);
 
-  const bubbleMat = new THREE.MeshPhysicalMaterial({ color: '#d8f8ff', emissive: '#c77dff', emissiveIntensity: 0.25, transparent: true, opacity: 0.34, roughness: 0.08, clearcoat: 1.0, iridescence: 0.8, depthWrite: false });
+  const bubbleMat = new THREE.MeshPhysicalMaterial({ color: '#e0f7ff', emissive: '#9d4edd', emissiveIntensity: 0.06, transparent: true, opacity: 0.16, roughness: 0.32, clearcoat: 0.20, iridescence: 0.35, envMapIntensity: 0.35, depthWrite: false });
   const bubbleInst = makeInst(scene, new THREE.IcosahedronGeometry(1.18, 1), bubbleMat, 12, questMeshes);
-  const bubbleHaloInst = makeInst(scene, new THREE.TorusGeometry(1.52, 0.045, 8, 32), new THREE.MeshBasicMaterial({ color: '#ffd166', transparent: true, opacity: 0.72, toneMapped: false }), 12, questMeshes);
-  const pipInst = makeInst(scene, new THREE.OctahedronGeometry(0.18, 0), new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }), 36, questMeshes);
-  const guideWispInst = makeInst(scene, new THREE.OctahedronGeometry(0.16, 1), new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }), 5, questMeshes);
+  const bubbleHaloInst = makeInst(scene, new THREE.TorusGeometry(1.52, 0.045, 8, 32), new THREE.MeshBasicMaterial({ color: '#ffd166', transparent: true, opacity: 0.72 }), 12, questMeshes);
+  const pipInst = makeInst(scene, new THREE.OctahedronGeometry(0.18, 0), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 36, questMeshes);
+  const guideWispInst = makeInst(scene, new THREE.OctahedronGeometry(0.16, 1), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 5, questMeshes);
 
-  const guideArrow = new THREE.Mesh(qGeos.arrowGeo, new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: '#ff9f1c', emissiveIntensity: 1.4, roughness: 0.2 }));
+  const guideArrow = new THREE.Mesh(qGeos.arrowGeo, new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: '#ff9f1c', emissiveIntensity: 0.32, roughness: 0.38 }));
   guideArrow.visible = guideArrow.castShadow = false;
   scene.add(guideArrow); questMeshes.push(guideArrow);
 
@@ -220,14 +220,14 @@ function createVisualRig(scene, app) {
       { geo: new THREE.TorusGeometry(0.32, 0.09, 8, 16), pos: [0, 1.8, 0], color: '#ffd166', disposeGeo: true },
       { geo: new THREE.CylinderGeometry(0.08, 0.08, 0.75, 6), pos: [0, 1.25, 0], color: '#ffd166', disposeGeo: true }
     ]),
-    new THREE.MeshStandardMaterial({ vertexColors: true, emissive: '#ffd166', emissiveIntensity: 0.45, roughness: 0.2 })
+    new THREE.MeshStandardMaterial({ vertexColors: true, emissive: '#ffd166', emissiveIntensity: 0.20, roughness: 0.42 })
   );
   keyAltar.castShadow = false;
   scene.add(keyAltar); questMeshes.push(keyAltar);
 
   const storyStarInst = makeInst(
     scene, makeStarShapeGeo(0.55, 0.24, 5, 0.16),
-    new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: '#ff9f1c', emissiveIntensity: 1.5 }),
+    new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: '#ff9f1c', emissiveIntensity: 0.35, roughness: 0.36 }),
     12, questMeshes
   );
 
@@ -665,6 +665,7 @@ export function initQuests(scene, app = DefaultApp) {
       if (i === 1 && G.sqStage[i] >= maxS) World.ring?.forEach(p => { p.lit = true; });
       if (i === 4) World.tads?.forEach((t, k) => { if (k < G.sqStage[4]) t.home = true; });
       if (i === 7) World.clams?.forEach((c, k) => { if (k < G.sqStage[7]) c.open = true; });
+      if (i === 8 && G.sqStage[i] >= 2) World.rings?.forEach(r => { r.lit = true; });
       if (i === 9 && G.sqStage[i] >= maxS) World.hoops?.forEach(h => { h.lit = true; });
       if (i === 10) World.chimes?.forEach((c, k) => { if (k < G.sqStage[10]) c.lit = true; });
       if (i === 11) appRef.Boss.hits = G.sqStage[11];
@@ -1037,8 +1038,14 @@ export function initQuests(scene, app = DefaultApp) {
       if ((G.sqStage[2] || 0) >= 1 && dist2(P.x, P.z, SQUISHIES[2].x, SQUISHIES[2].z) < 3.5 && Math.abs(P.y - appRef.surfaceY(SQUISHIES[2].x, SQUISHIES[2].z)) < 2.5) rescueSquishy(2, appRef);
     }
     if (!G.squishies[3]) {
-      if (P.inWater && dist2(P.x, P.z, -92, -42) < 16) quests.advanceRescueStage(3, appRef, 1);
-      if ((G.sqStage[3] || 0) >= 1 && dist2(P.x, P.z, SQUISHIES[3].x, SQUISHIES[3].z) < 3.5) rescueSquishy(3, appRef);
+      if (!appRef.Challenges && P.inWater && dist2(P.x, P.z, -92, -42) < 16) quests.advanceRescueStage(3, appRef, 1);
+      if (dist2(P.x, P.z, SQUISHIES[3].x, SQUISHIES[3].z) < 3.5) {
+        if ((G.sqStage[3] || 0) >= 1) rescueSquishy(3, appRef);
+        else if (appRef.Challenges && (P._gummyHintT || 0) <= appRef.gTime) {
+          P._gummyHintT = appRef.gTime + 3.5;
+          quests.pushToast("Gummy's Bubble Sealed!", 'Swim through all 4 glowing Lily Rings around Heart Island first!', '#d0a9f5', 3.0);
+        }
+      }
     }
     if (!G.squishies[4] && World.tads) {
       const hm = World.tads.filter(t => t.home).length;
@@ -1051,16 +1058,23 @@ export function initQuests(scene, app = DefaultApp) {
       }
       if ((G.sqStage[5] || 0) >= 2 && dist2(P.x, P.z, SQUISHIES[5].x, SQUISHIES[5].z) < 3.6 && Math.abs(P.y - appRef.surfaceY(SQUISHIES[5].x, SQUISHIES[5].z)) < 2.5) rescueSquishy(5, appRef);
     }
-    if (!G.squishies[6] && G.barriers?.marsh) quests.advanceRescueStage(6, appRef, 1);
+    if (!G.squishies[6] && G.barriers?.marsh) {
+      quests.advanceRescueStage(6, appRef, 1);
+      if (appRef.Challenges?.isFizzReady?.() && dist2(P.x, P.z, SQUISHIES[6].x, SQUISHIES[6].z) < 3.5) rescueSquishy(6, appRef);
+    }
     if (!G.squishies[7] && World.clams) {
       const op = World.clams.filter(c => c.open).length;
       if (op > (G.sqStage[7] || 0)) quests.advanceRescueStage(7, appRef, op);
     }
     if (!G.squishies[8]) {
-      if (World.rings?.some(r => dist2(P.x, P.z, r.x, r.z) < 3.8)) quests.advanceRescueStage(8, appRef, Math.min(2, (G.sqStage[8] || 0) + 1));
+      if (!appRef.Challenges && World.rings?.some(r => dist2(P.x, P.z, r.x, r.z) < 3.8)) quests.advanceRescueStage(8, appRef, Math.min(2, (G.sqStage[8] || 0) + 1));
       if (dist2(P.x, P.z, SQUISHIES[8].x, SQUISHIES[8].z) < 3.6) {
-        if ((G.sqStage[8] || 0) < 2) quests.advanceRescueStage(8, appRef, 2);
-        else rescueSquishy(8, appRef);
+        if ((G.sqStage[8] || 0) >= 2) rescueSquishy(8, appRef);
+        else if (!appRef.Challenges) quests.advanceRescueStage(8, appRef, 2);
+        else if ((P._starlaHintT || 0) <= appRef.gTime) {
+          P._starlaHintT = appRef.gTime + 3.5;
+          quests.pushToast("Starla's Prism Sealed!", 'Chain all 3 Lagoon Speed Rings in one run to unseal Starla!', '#9bf6ff', 3.0);
+        }
       }
     }
     if (!G.squishies[9] && World.hoops) {

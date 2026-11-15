@@ -17,24 +17,24 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { QUALITY_KEY, QUALITY_TIERS } from './config.js';
 
 const TIER_SETTINGS = {
-  Low:    { maxDpr: 0.85, shadowSize: 512,  grassScale: 0.50, ao: false, aoScale: 0.50, aoSamples: 8,  pdSamples: 8,  dof: false, aa: 'none', bloomStrength: 0.24 },
-  Medium: { maxDpr: 1.05, shadowSize: 1024, grassScale: 0.75, ao: false, aoScale: 0.50, aoSamples: 8,  pdSamples: 8,  dof: false, aa: 'fxaa', bloomStrength: 0.28 },
-  High:   { maxDpr: 1.50, shadowSize: 2048, grassScale: 1.00, ao: true,  aoScale: 0.55, aoSamples: 12, pdSamples: 12, dof: true,  aa: 'smaa', bloomStrength: 0.30 },
-  Ultra:  { maxDpr: 2.00, shadowSize: 4096, grassScale: 1.00, ao: true,  aoScale: 0.85, aoSamples: 16, pdSamples: 16, dof: true,  aa: 'smaa', bloomStrength: 0.30 }
+  Low:    { maxDpr: 0.85, shadowSize: 512,  grassScale: 0.50, ao: false, aoScale: 0.50, aoSamples: 8,  pdSamples: 8,  dof: false, aa: 'none', bloomStrength: 0.10 },
+  Medium: { maxDpr: 1.05, shadowSize: 1024, grassScale: 0.75, ao: false, aoScale: 0.50, aoSamples: 8,  pdSamples: 8,  dof: false, aa: 'fxaa', bloomStrength: 0.12 },
+  High:   { maxDpr: 1.50, shadowSize: 2048, grassScale: 1.00, ao: true,  aoScale: 0.55, aoSamples: 12, pdSamples: 12, dof: true,  aa: 'smaa', bloomStrength: 0.14 },
+  Ultra:  { maxDpr: 2.00, shadowSize: 4096, grassScale: 1.00, ao: true,  aoScale: 0.85, aoSamples: 16, pdSamples: 16, dof: true,  aa: 'smaa', bloomStrength: 0.14 }
 };
 
 const BIOME_ENV_INTENSITY = {
-  hub: 0.78,
-  meadow: 0.80,
-  lagoon: 0.85,
-  marsh: 0.62,
-  cavern: 0.42,
-  forest: 0.64,
-  hills: 0.82,
-  grotto: 0.48,
-  peaks: 0.86,
-  boardwalk: 0.84,
-  canyon: 0.66
+  hub: 0.54,
+  meadow: 0.55,
+  lagoon: 0.58,
+  marsh: 0.46,
+  cavern: 0.34,
+  forest: 0.48,
+  hills: 0.56,
+  grotto: 0.38,
+  peaks: 0.58,
+  boardwalk: 0.58,
+  canyon: 0.50
 };
 
 // Fast 12-tap Vogel-disk depth-aware bokeh shader (active only on Title / Dialog)
@@ -141,16 +141,16 @@ const GradeShader = {
 
       float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
       vec3 shadowTint = vec3(0.004, 0.006, 0.014) * (1.0 - smoothstep(0.0, 0.28, lum));
-      vec3 hiBloom = vec3(0.012, 0.008, -0.004) * smoothstep(0.62, 0.96, lum) * (1.0 - smoothstep(0.95, 1.0, lum));
-      col = col * vec3(1.03, 1.02, 0.98) + shadowTint + hiBloom;
+      vec3 hiSoft = vec3(0.004, 0.003, -0.002) * smoothstep(0.70, 0.96, lum) * (1.0 - smoothstep(0.94, 1.0, lum));
+      col = col * vec3(1.00, 0.995, 0.985) + shadowTint + hiSoft;
 
       float maxC = max(col.r, max(col.g, col.b));
       float minC = min(col.r, min(col.g, col.b));
       float sat = clamp(maxC - minC, 0.0, 1.0);
       float avg = (col.r + col.g + col.b) * (1.0 / 3.0);
       col = mix(vec3(avg), col, 1.0 + 0.30 * (1.0 - sat * 0.55));
-      col = clamp((col - 0.5) * 1.12 + 0.5, 0.0, 1.0);
-      col = mix(col, smoothstep(0.0, 1.0, col), 0.055);
+      col = clamp((col - 0.5) * 1.04 + 0.5, 0.0, 1.0);
+      col = mix(col, smoothstep(0.0, 1.0, col), 0.025);
 
       vec2 d = vUv - 0.5;
       float vig = 1.0 - smoothstep(0.18, 0.72, dot(d, d)) * 0.13;
@@ -249,7 +249,7 @@ export function createEngine(glCanvas, hudCanvas, App) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 0.98;
   renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
@@ -295,10 +295,10 @@ export function createEngine(glCanvas, hudCanvas, App) {
   const tmpTarget = new THREE.Vector3();
   const tmpSnapped = new THREE.Vector3();
 
-  const hemiLight = new THREE.HemisphereLight('#bfe6ff', '#5c7344', 0.78);
+  const hemiLight = new THREE.HemisphereLight('#bfe6ff', '#5c7344', 0.68);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight('#fff2d6', 2.05);
+  const sunLight = new THREE.DirectionalLight('#fff2d6', 1.68);
   sunLight.position.copy(sunOffset);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
@@ -313,7 +313,7 @@ export function createEngine(glCanvas, hudCanvas, App) {
   sunLight.shadow.normalBias = 0.035;
   scene.add(sunLight, sunLight.target);
 
-  const rimLight = new THREE.DirectionalLight('#d8f3ff', 0.45);
+  const rimLight = new THREE.DirectionalLight('#d8f3ff', 0.32);
   rimLight.castShadow = false;
   rimLight.position.set(-55, 36, -45);
   scene.add(rimLight, rimLight.target);
@@ -373,8 +373,8 @@ export function createEngine(glCanvas, hudCanvas, App) {
   };
   composer.addPass(gtaoPass);
 
-  // Selective bloom for HDR emissives & water glints (> 1.06 keeps sand/sky washout-free)
-  const bloomPass = new UnrealBloomPass(new THREE.Vector2(W, H), 0.30, 0.50, 1.06);
+  // Selective bloom for HDR emissives & water glints (> 1.32 keeps sand/sky/props washout-free)
+  const bloomPass = new UnrealBloomPass(new THREE.Vector2(W, H), 0.14, 0.36, 1.32);
   composer.addPass(bloomPass);
 
   // Custom Vogel-disk bokeh DOF pass (Title & Dialog only)
@@ -561,7 +561,7 @@ export function createEngine(glCanvas, hudCanvas, App) {
 
   function pulseBloom(amount = 0.12, duration = 0.26) {
     const curRem = bloomPulseT > 0 ? bloomPulsePeak * (bloomPulseT / bloomPulseDur) : 0;
-    bloomPulsePeak = Math.min(0.22, Math.max(curRem, Math.max(0, amount)));
+    bloomPulsePeak = Math.min(0.08, Math.max(curRem, Math.max(0, amount * 0.45)));
     bloomPulseDur = Math.max(0.05, duration);
     bloomPulseT = bloomPulseDur;
   }
@@ -608,7 +608,7 @@ export function createEngine(glCanvas, hudCanvas, App) {
 
     if (bloomPulseT > 0) bloomPulseT = Math.max(0, bloomPulseT - dt);
     const pulseAdded = bloomPulseT > 0
-      ? Math.min(0.22, bloomPulsePeak * Math.pow(bloomPulseT / bloomPulseDur, 1.35))
+      ? Math.min(0.08, bloomPulsePeak * Math.pow(bloomPulseT / bloomPulseDur, 1.35))
       : 0;
     bloomPass.strength = baseBloomStrength + pulseAdded;
 

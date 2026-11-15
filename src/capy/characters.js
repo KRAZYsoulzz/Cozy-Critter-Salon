@@ -258,7 +258,7 @@ function addGlamVanityArch(g) {
   const creamMat = new THREE.MeshStandardMaterial({ color: '#fff8ec', roughness: 0.36, fog: false });
   const goldMat = new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: '#ffb703', emissiveIntensity: 0.22, roughness: 0.24, metalness: 0.38, fog: false });
   const velvetMat = new THREE.MeshStandardMaterial({ color: '#ff8fab', roughness: 0.65, fog: false });
-  const bulbMat = new THREE.MeshBasicMaterial({ color: '#fff3b0', toneMapped: false, fog: false });
+  const bulbMat = new THREE.MeshBasicMaterial({ color: '#fff3b0', fog: false });
   for (const s of [-1, 1]) {
     const col = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 2.75, 14), creamMat);
     col.position.set(s * 2.35, 1.38, -2.85);
@@ -289,7 +289,7 @@ function addGlamVanityArch(g) {
   for (let i = 0; i < 6; i++) {
     const m = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.18 + (i % 2) * 0.06, 0),
-      new THREE.MeshBasicMaterial({ color: starCols[i % 3], toneMapped: false, fog: false })
+      new THREE.MeshBasicMaterial({ color: starCols[i % 3], fog: false })
     );
     const side = i < 3 ? -1 : 1;
     const base = { x: side * (1.85 + (i % 3) * 0.55), y: 1.15 + (i % 3) * 0.88, z: -2.05 - (i % 2) * 0.55 };

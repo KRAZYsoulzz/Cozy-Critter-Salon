@@ -735,11 +735,11 @@ export function addFxShader(mat) {
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
          float plushRough = clamp(0.91 + (0.5 - furSample) * 0.10 * furAmt, 0.78, 0.99);
-         roughnessFactor = mix(plushRough, 0.18, clamp(vFx.x, 0.0, 1.0));`
+         roughnessFactor = mix(plushRough, 0.34, clamp(vFx.x, 0.0, 1.0));`
       )
       .replace(
         '#include <metalnessmap_fragment>',
-        '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.38, clamp(vFx.x, 0.0, 1.0));'
+        '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.22, clamp(vFx.x, 0.0, 1.0));'
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -761,7 +761,7 @@ export function addFxShader(mat) {
       )
       .replace(
         '#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vFx.y;'
+        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (vFx.y * 0.34);'
       );
   };
   return mat;

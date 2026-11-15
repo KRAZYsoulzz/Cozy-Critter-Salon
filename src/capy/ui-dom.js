@@ -639,6 +639,7 @@ function buildHeroAndStatsHtml(app) {
     `  <span class="mini-stat tnum">${iconSvg('token', { size: 16 })}<span>${Number(G.tokens) || 0}</span></span>`,
     `  <span class="mini-stat tnum">${iconSvg('squishy', { size: 16 })}<span>${app.sqCount()}/12</span></span>`,
     `  <span class="mini-stat ${G.goldenKey ? 'key-lit' : 'key-dim'}">${iconSvg('key', { size: 16 })}<span>${G.goldenKey ? 'Golden Key' : 'No Key'}</span></span>`,
+    (app.P.spaBuffT || 0) > 0 ? `  <span class="mini-stat key-lit tnum">${iconSvg('sparkles', { size: 15 })}<span>Onsen ${Math.ceil(app.P.spaBuffT)}s</span></span>` : '',
     '</div>',
     '<div class="stat-pills-row">',
     `  ${btn('eatSnack', `Eat [1] ${hunger}% (${snacks})`, hunger <= 25 ? 'gold sm' : 'mint sm')}`,
@@ -669,7 +670,7 @@ function getFallbackInteractPrompt(app) {
 
 function syncHudHeroAndMission(ui, dt, app) {
   const { G, P, cam } = app;
-  const heroKey = `${G.activeChar}|${G.name}|${G.level}|${G.xp}|${G.hearts}|${G.maxHearts}|${Math.round(G.hunger ?? 100)}|${Math.round(G.thirst ?? 100)}|${G.snacks}|${G.drinks}|${G.pearls}|${G.tokens}|${app.sqCount()}|${G.goldenKey}`;
+  const heroKey = `${G.activeChar}|${G.name}|${G.level}|${G.xp}|${G.hearts}|${G.maxHearts}|${Math.round(G.hunger ?? 100)}|${Math.round(G.thirst ?? 100)}|${G.snacks}|${G.drinks}|${G.pearls}|${G.tokens}|${app.sqCount()}|${G.goldenKey}|${P.spaBuffT > 0 ? Math.ceil(P.spaBuffT) : 0}`;
   if (ui.keys.hero !== heroKey) {
     ui.keys.hero = heroKey;
     ui.els.hudLeft.innerHTML = buildHeroAndStatsHtml(app);

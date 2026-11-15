@@ -83,7 +83,7 @@ function disposeParts(parts) {
 function makeTwoToneCapsuleMat() {
   const mat = new THREE.MeshStandardMaterial({
     color: '#ffffff',
-    roughness: 0.24,
+    roughness: 0.38,
     metalness: 0.08
   });
   mat.onBeforeCompile = (shader) => {
@@ -141,7 +141,7 @@ function buildGachaponMachine(spot, app) {
     { geo: new THREE.OctahedronGeometry(0.26, 0), pos: [0, 4.18, 0], color: '#ffd166' }
   ];
   const bodyMat = applyCelRimShader(
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.12 }),
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.08 }),
     { rimStrength: 0.26 }
   );
   const bodyMesh = new THREE.Mesh(mergeParts(parts), bodyMat);
@@ -170,12 +170,13 @@ function buildGachaponMachine(spot, app) {
   const domeMesh = new THREE.Mesh(
     new THREE.SphereGeometry(0.96, 22, 14),
     new THREE.MeshPhysicalMaterial({
-      color: '#f8fdff',
-      roughness: 0.06,
+      color: '#eefaff',
+      roughness: 0.24,
       metalness: 0.0,
       transparent: true,
-      opacity: 0.30,
-      clearcoat: 1.0,
+      opacity: 0.18,
+      clearcoat: 0.25,
+      envMapIntensity: 0.45,
       depthWrite: false
     })
   );
@@ -196,8 +197,8 @@ function buildGachaponMachine(spot, app) {
   const prizeMat = new THREE.MeshStandardMaterial({
     color: '#ffd166',
     emissive: '#ff85a1',
-    emissiveIntensity: 0.55,
-    roughness: 0.22
+    emissiveIntensity: 0.22,
+    roughness: 0.36
   });
   const prizeMesh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), prizeMat);
   prizeMesh.position.set(0, 0.62, 0.86);
@@ -275,7 +276,7 @@ function buildCollectorShelf(app) {
   disposeParts(figParts);
   const shelfInst = new THREE.InstancedMesh(
     figGeo,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.12 }),
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.08 }),
     GACHA_ITEMS.length
   );
   shelfInst.castShadow = false;
@@ -377,10 +378,10 @@ function buildClamshellStage(spot, app) {
   const pearlMesh = new THREE.Mesh(
     new THREE.SphereGeometry(0.25, 14, 10),
     new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      emissive: '#ff9ebb',
-      emissiveIntensity: 1.65,
-      roughness: 0.1
+      color: '#ffe5ec',
+      emissive: '#ff85a1',
+      emissiveIntensity: 0.28,
+      roughness: 0.30
     })
   );
   pearlMesh.castShadow = false;
@@ -526,7 +527,7 @@ function buildMinigameBells(scene, app) {
 
   const hoopInst = new THREE.InstancedMesh(
     new THREE.TorusGeometry(2.2, 0.22, 10, 24),
-    new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffd166', emissiveIntensity: 1.25, roughness: 0.2 }),
+    new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: '#ff9f1c', emissiveIntensity: 0.28, roughness: 0.38 }),
     16
   );
   hoopInst.castShadow = false;
@@ -542,7 +543,7 @@ function buildMinigameBells(scene, app) {
   ];
   const finishArch = new THREE.Mesh(
     mergeParts(finishParts),
-    new THREE.MeshStandardMaterial({ vertexColors: true, emissive: '#ff9ebb', emissiveIntensity: 0.45, roughness: 0.35 })
+    new THREE.MeshStandardMaterial({ vertexColors: true, emissive: '#ff9ebb', emissiveIntensity: 0.18, roughness: 0.46 })
   );
   finishArch.castShadow = false;
   finishArch.visible = false;
@@ -580,8 +581,8 @@ function buildChoirPuzzle(scene, app) {
     const mat = new THREE.MeshStandardMaterial({
       color: col,
       emissive: col,
-      emissiveIntensity: 0.38,
-      roughness: 0.2,
+      emissiveIntensity: 0.20,
+      roughness: 0.38,
       metalness: 0.12
     });
     const cryGeo = mergeParts([
@@ -646,9 +647,9 @@ function buildDewOrbsPuzzle(scene, app) {
       new THREE.MeshPhysicalMaterial({
         color: def.color,
         emissive: def.emissive,
-        emissiveIntensity: 0.62,
-        roughness: 0.12,
-        clearcoat: 1.0
+        emissiveIntensity: 0.22,
+        roughness: 0.34,
+        clearcoat: 0.28
       })
     );
     orbMesh.position.set(ox, oy, oz);
@@ -679,7 +680,7 @@ function buildBuriedMounds(scene) {
 
   const moundStarInst = new THREE.InstancedMesh(
     new THREE.OctahedronGeometry(0.2, 0),
-    new THREE.MeshStandardMaterial({ color: '#fff3b0', emissive: '#ffd166', emissiveIntensity: 1.65, roughness: 0.2 }),
+    new THREE.MeshStandardMaterial({ color: '#fff3b0', emissive: '#ffd166', emissiveIntensity: 0.34, roughness: 0.36 }),
     n * 3
   );
   moundStarInst.castShadow = false;
@@ -801,7 +802,7 @@ function buildSpaToys(scene, app) {
     { geo: new THREE.SphereGeometry(0.06, 6, 6), pos: [-0.22, 1.06, 0.78], color: '#24142c' },
     { geo: new THREE.SphereGeometry(0.06, 6, 6), pos: [0.22, 1.06, 0.78], color: '#24142c' }
   ];
-  const duckMesh = new THREE.Mesh(mergeParts(duckParts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25 }));
+  const duckMesh = new THREE.Mesh(mergeParts(duckParts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42 }));
   duckMesh.castShadow = false;
   disposeParts(duckParts);
   spaGroup.add(duckMesh);
@@ -814,7 +815,7 @@ function buildSpaToys(scene, app) {
     { geo: new THREE.ConeGeometry(0.11, 0.32, 8), pos: [0, 1.12, 1.04], rot: [Math.PI / 2 + 0.35, 0, 0], color: '#24142c' },
     { geo: new THREE.ConeGeometry(0.22, 0.42, 6), pos: [0, 0.42, -0.95], rot: [-0.9, 0, 0], color: '#ff4d88' }
   ];
-  const flamMesh = new THREE.Mesh(mergeParts(flamParts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22 }));
+  const flamMesh = new THREE.Mesh(mergeParts(flamParts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42 }));
   flamMesh.castShadow = false;
   disposeParts(flamParts);
   spaGroup.add(flamMesh);
@@ -833,7 +834,7 @@ function buildSpaToys(scene, app) {
     bCols[i * 3 + 2] = _tmpCol.b;
   }
   ballGeo.setAttribute('color', new THREE.BufferAttribute(bCols, 3));
-  const ballMesh = new THREE.Mesh(ballGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18 }));
+  const ballMesh = new THREE.Mesh(ballGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38 }));
   ballMesh.castShadow = true;
   spaGroup.add(ballMesh);
 
@@ -853,7 +854,7 @@ function buildSpaToys(scene, app) {
 
   const bubbleInst = new THREE.InstancedMesh(
     new THREE.SphereGeometry(0.24, 10, 8),
-    new THREE.MeshPhysicalMaterial({ color: '#e8fbff', emissive: '#9bf6ff', emissiveIntensity: 0.45, transparent: true, opacity: 0.55, roughness: 0.06 }),
+    new THREE.MeshPhysicalMaterial({ color: '#e8fbff', emissive: '#9bf6ff', emissiveIntensity: 0.12, transparent: true, opacity: 0.36, roughness: 0.28 }),
     40
   );
   bubbleInst.castShadow = false;
@@ -886,7 +887,7 @@ function buildSpaToys(scene, app) {
   ];
   const lanternInst = new THREE.InstancedMesh(
     mergeParts(lanParts),
-    new THREE.MeshStandardMaterial({ vertexColors: true, emissive: '#ffaa3b', emissiveIntensity: 0.95, roughness: 0.25 }),
+    new THREE.MeshStandardMaterial({ vertexColors: true, emissive: '#ffaa3b', emissiveIntensity: 0.34, roughness: 0.38 }),
     5
   );
   lanternInst.castShadow = false;
@@ -1185,7 +1186,7 @@ export function initArcade3D(scene, app) {
       if (choirVis) {
         choir.pillars.forEach(p => {
           p.glow = Math.max(0, p.glow - dt * 2.2);
-          p.mat.emissiveIntensity = 0.35 + p.glow;
+          p.mat.emissiveIntensity = 0.18 + p.glow * 0.32;
         });
       }
 

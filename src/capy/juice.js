@@ -393,7 +393,7 @@ function makeCrownGeometry() {
 const TRAIL_SPECS = {
   bubbles: {
     geo: () => new THREE.SphereGeometry(0.135, 12, 10),
-    mat: () => new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.08, metalness: 0.05, clearcoat: 1.0, iridescence: 1.0, transparent: true, opacity: 0.68, depthWrite: false }),
+    mat: () => new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.34, metalness: 0.04, clearcoat: 0.25, iridescence: 0.45, transparent: true, opacity: 0.56, depthWrite: false }),
     colors: ['#d8f3ff', '#ffd6ff', '#c8fff4', '#fff0c2', '#e2d4ff'],
     life: [0.75, 1.2], size: [0.65, 1.25], vy: [0.7, 1.35], gravity: -0.25, yOff: [0.16, 0.48], orbitSpd: 1.3
   },
@@ -417,7 +417,7 @@ const TRAIL_SPECS = {
   },
   slime: {
     geo: makeSlimeGeometry,
-    mat: () => new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.1, metalness: 0.02, clearcoat: 1.0, transparent: true, opacity: 0.88 }),
+    mat: () => new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.34, metalness: 0.02, clearcoat: 0.25, transparent: true, opacity: 0.88 }),
     colors: ['#6ee7b7', '#5eead4', '#a7f3d0', '#38bdf8', '#c084fc'],
     life: [0.7, 1.05], size: [0.7, 1.15], vy: [1.3, 2.2], gravity: 5.4, yOff: [0.12, 0.28], orbitSpd: 1.75
   },
@@ -453,7 +453,7 @@ const TRAIL_SPECS = {
   },
   boba: {
     geo: () => new THREE.SphereGeometry(0.095, 10, 8),
-    mat: () => new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.12, clearcoat: 1.0 }),
+    mat: () => new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.34, clearcoat: 0.25 }),
     colors: ['#3b1f14', '#5c3317', '#ff8fab', '#e0aaff', '#ffd166'],
     life: [0.75, 1.15], size: [0.75, 1.2], vy: [1.2, 2.0], gravity: 4.5, yOff: [0.16, 0.42], orbitSpd: 1.7
   },

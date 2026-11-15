@@ -705,6 +705,7 @@ let singEchoMesh = null;
 let slamRingMesh = null;
 let airTargetMesh = null;
 let airTargetMat = null;
+let waterRippleMesh = null;
 
 let pbrTex = null;
 let pearlGeoShared = null;
@@ -850,8 +851,8 @@ function buildWoodenBridge(scene, tex) {
     new THREE.MeshStandardMaterial({
       color: '#ffe3a3',
       emissive: '#ffaa3b',
-      emissiveIntensity: 1.75,
-      roughness: 0.25
+      emissiveIntensity: 0.45,
+      roughness: 0.40
     })
   );
   staticReflectionSkips.push(trimMesh, glowMesh);
@@ -957,7 +958,7 @@ function buildMimiPavilion(scene) {
 
   const lanternMesh = new THREE.Mesh(
     mergeParts(lanternParts),
-    new THREE.MeshStandardMaterial({ color: '#ffdf9e', emissive: '#ffaa4c', emissiveIntensity: 1.65, roughness: 0.2 })
+    new THREE.MeshStandardMaterial({ color: '#ffdf9e', emissive: '#ffaa4c', emissiveIntensity: 0.42, roughness: 0.38 })
   );
   lanternMesh.castShadow = false;
 
@@ -966,11 +967,11 @@ function buildMimiPavilion(scene) {
     new THREE.MeshPhysicalMaterial({
       color: '#ffd166',
       emissive: '#ff4d88',
-      emissiveIntensity: 1.45,
-      roughness: 0.08,
-      clearcoat: 1.0,
-      iridescence: 1.0,
-      iridescenceIOR: 1.4
+      emissiveIntensity: 0.24,
+      roughness: 0.32,
+      clearcoat: 0.28,
+      iridescence: 0.35,
+      iridescenceIOR: 1.35
     })
   );
   gemMesh.position.y = 7.45;
@@ -1319,8 +1320,8 @@ export function setupStaticWorld(scene, appRef, heightTex) {
          diffuseColor.rgb = colGrass * wGrass + colSand * wSand + colPath * wPath + colRock * wRock;
 
          float terrainRoughness = 0.88 * wGrass
-                                + mix(0.84, 0.22, wetSandMask) * wSand
-                                + mix(0.76, 0.26, wetStoneMask) * wPath
+                                + mix(0.86, 0.48, wetSandMask) * wSand
+                                + mix(0.78, 0.50, wetStoneMask) * wPath
                                 + 0.86 * wRock;`
       )
       .replace(
@@ -1454,7 +1455,7 @@ export function setupStaticWorld(scene, appRef, heightTex) {
           float shimmer = 0.72 + 0.28 * sin(vUv.x * 25.1327 + vUv.y * 8.0 - uTime * 3.0);
           float core = edge * vFade * shimmer;
           vec3 col = mix(vec3(1.35, 0.82, 0.16), vec3(0.95, 0.72, 0.28), vUv.y);
-          gl_FragColor = vec4(col * core * 0.36, 1.0);
+          gl_FragColor = vec4(col * core * 0.22, 1.0);
         }
       `
     })
@@ -1462,7 +1463,7 @@ export function setupStaticWorld(scene, appRef, heightTex) {
   beaconBeam.position.y = 15;
   beaconRing = new THREE.Mesh(
     new THREE.TorusGeometry(1.5, 0.14, 10, 32),
-    new THREE.MeshStandardMaterial({ color: '#fff3b0', emissive: '#ffaa22', emissiveIntensity: 1.8, roughness: 0.25 })
+    new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: '#ffaa22', emissiveIntensity: 0.38, roughness: 0.40 })
   );
   beaconRing.rotation.x = Math.PI / 2;
   beaconRing.position.y = 0.6;
@@ -1504,10 +1505,18 @@ export function setupStaticWorld(scene, appRef, heightTex) {
   airTargetMesh.visible = false;
   scene.add(airTargetMesh);
 
+  waterRippleMesh = new THREE.Mesh(
+    new THREE.RingGeometry(0.85, 1.08, 36).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: '#caf0f8', transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, toneMapped: false })
+  );
+  waterRippleMesh.renderOrder = 3;
+  waterRippleMesh.visible = false;
+  scene.add(waterRippleMesh);
+
   dynamicGroup = new THREE.Group();
   scene.add(dynamicGroup);
 
-  staticReflectionSkips.push(beaconBeam, beaconRing, singRingMesh, singEchoMesh, slamRingMesh, airTargetMesh);
+  staticReflectionSkips.push(beaconBeam, beaconRing, singRingMesh, singEchoMesh, slamRingMesh, airTargetMesh, waterRippleMesh);
 
   appRef.World.beaconGroup = beaconGroup;
   appRef.World.beaconRing = beaconRing;
@@ -1516,6 +1525,7 @@ export function setupStaticWorld(scene, appRef, heightTex) {
   appRef.World.slamRingMesh = slamRingMesh;
   appRef.World.airTargetMesh = airTargetMesh;
   appRef.World.airTargetMat = airTargetMat;
+  appRef.World.waterRippleMesh = waterRippleMesh;
   appRef.World.dynamicGroup = dynamicGroup;
   appRef.World.cameraObstacles = worldObstacles;
   appRef.initWorld = initWorld;
@@ -1688,7 +1698,7 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
           `#include <emissivemap_fragment>
            vec3 blView = normalize(vViewPosition);
            float backSSS = pow(max(dot(blView, -vSunDirV), 0.0), 3.0) * 0.44 + max(dot(-normal, vSunDirV), 0.0) * 0.22;
-           totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.74, 0.86) * backSSS * 0.58;`
+           totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.74, 0.86) * backSSS * 0.22;`
         );
     };
 
@@ -1940,13 +1950,13 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
     staticReflectionSkips.push(cocoInst);
   }
 
-  // 3. BIOLUMINESCENT MARSH MUSHROOMS (1 InstancedMesh, glowing underside gills + glossy pastel cap)
+  // 3. BIOLUMINESCENT MARSH MUSHROOMS (1 InstancedMesh, glowing underside gills + satin pastel cap)
   if (shroomPos.length) {
     const shroomGeo = makeMushroomGeo();
     const shroomMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
       vertexColors: true,
-      roughness: 0.32,
+      roughness: 0.56,
       metalness: 0.02
     });
     shroomMat.customProgramCacheKey = () => 'marsh_shroom_gills_v1';
@@ -1962,7 +1972,7 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
       shader.fragmentShader = `varying float vGillMask;\n` + shader.fragmentShader.replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-         totalEmissiveRadiance = vColor.rgb * (vGillMask > 0.5 ? 1.62 : 0.12);`
+         totalEmissiveRadiance = vColor.rgb * (vGillMask > 0.5 ? 0.38 : 0.02);`
       );
     };
     shroomInst = new THREE.InstancedMesh(shroomGeo, shroomMat, shroomPos.length);
@@ -1984,16 +1994,16 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
   if (crystalPos.length) {
     const crystalGeo = makeCrystalClusterGeo();
     crystalMat = new THREE.MeshPhysicalMaterial({
-      color: '#8ef9eb',
-      emissive: '#38bdf8',
-      emissiveIntensity: 0.92,
-      roughness: 0.12,
+      color: '#72efdd',
+      emissive: '#0ea5e9',
+      emissiveIntensity: 0.20,
+      roughness: 0.34,
       metalness: 0.04,
       transmission: 0,
-      envMapIntensity: 2.2,
-      iridescence: 1.0,
-      iridescenceIOR: 1.42,
-      clearcoat: 1.0
+      envMapIntensity: 0.65,
+      iridescence: 0.45,
+      iridescenceIOR: 1.35,
+      clearcoat: 0.28
     });
     crystalMat.customProgramCacheKey = () => 'cavern_crystal_fresnel_v2';
     crystalMat.onBeforeCompile = (shader) => {
@@ -2011,7 +2021,7 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
         `#include <emissivemap_fragment>
          vec3 cView = normalize(vViewPosition);
          float cFresnel = pow(1.0 - max(dot(normalize(vCryNormalV), cView), 0.0), 2.4);
-         totalEmissiveRadiance += vec3(0.45, 0.92, 1.0) * cFresnel * 0.85;`
+         totalEmissiveRadiance += vec3(0.35, 0.82, 0.95) * cFresnel * 0.20;`
       );
     };
     crystalInst = new THREE.InstancedMesh(crystalGeo, crystalMat, crystalPos.length);
@@ -2752,12 +2762,12 @@ export function initWorld() {
         color: '#ffffff',
         vertexColors: true,
         emissive: s.col,
-        emissiveIntensity: 0.75,
-        roughness: 0.16,
-        clearcoat: 0.9,
-        clearcoatRoughness: 0.1,
+        emissiveIntensity: 0.16,
+        roughness: 0.42,
+        clearcoat: 0.25,
+        clearcoatRoughness: 0.32,
         transparent: true,
-        opacity: 0.90
+        opacity: 0.94
       })
     );
     m.position.set(s.x, terrainY(s.x, s.z) - 0.12, s.z);
@@ -2785,7 +2795,7 @@ export function initWorld() {
     archParts.push({ geo: archBeam, pos: [0, 4.5, 0], scale: [1, 0.38, 1], color: b.col });
     const archMesh = new THREE.Mesh(
       mergeParts(archParts),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, emissive: b.col, emissiveIntensity: 0.35 })
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, emissive: b.col, emissiveIntensity: 0.14 })
     );
     archMesh.position.set(b.x, gy, b.z);
     archMesh.castShadow = true;
@@ -2797,9 +2807,10 @@ export function initWorld() {
       new THREE.MeshStandardMaterial({
         color: b.col,
         emissive: b.col,
-        emissiveIntensity: 1.45,
+        emissiveIntensity: 0.24,
+        roughness: 0.45,
         transparent: true,
-        opacity: 0.52,
+        opacity: 0.30,
         side: THREE.DoubleSide,
         depthWrite: false
       })
@@ -2843,10 +2854,10 @@ export function initWorld() {
     const m = new THREE.Mesh(
       lotusGeo,
       new THREE.MeshStandardMaterial({
-        color: G.squishies[1] ? col : '#ffffff',
+        color: G.squishies[1] ? col : '#f4ecf7',
         emissive: col,
-        emissiveIntensity: G.squishies[1] ? 1.55 : 0.14,
-        roughness: 0.32
+        emissiveIntensity: G.squishies[1] ? 0.30 : 0.06,
+        roughness: 0.48
       })
     );
     const py = terrainY(x, z) + 0.16;
@@ -2868,7 +2879,7 @@ export function initWorld() {
   dynamicReflectionSkips.push(ringRimsMesh);
 
   // 5. Glow-Tadpoles (3) — td.mesh supports .position.set(...)
-  const tadEyeMat = new THREE.MeshStandardMaterial({ color: '#24142c', roughness: 0.1 });
+  const tadEyeMat = new THREE.MeshStandardMaterial({ color: '#24142c', roughness: 0.28 });
   const tadEyeBase = new THREE.SphereGeometry(0.13, 6, 6);
   const tadEyesGeo = mergeParts([
     { geo: tadEyeBase, pos: [-0.26, 0.20, 0.56] },
@@ -2883,7 +2894,7 @@ export function initWorld() {
     const grp = new THREE.Group();
     const body = new THREE.Mesh(
       new THREE.SphereGeometry(0.62, 12, 10),
-      new THREE.MeshStandardMaterial({ color: td.col, emissive: td.col, emissiveIntensity: 1.4, roughness: 0.22 })
+      new THREE.MeshStandardMaterial({ color: td.col, emissive: td.col, emissiveIntensity: 0.28, roughness: 0.40 })
     );
     body.scale.set(0.95, 0.85, 1.25);
     body.castShadow = false;
@@ -2899,7 +2910,7 @@ export function initWorld() {
     tailGeo.computeVertexNormals();
     const tail = new THREE.Mesh(
       tailGeo,
-      new THREE.MeshStandardMaterial({ color: td.col, emissive: td.col, emissiveIntensity: 1.1, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+      new THREE.MeshStandardMaterial({ color: td.col, emissive: td.col, emissiveIntensity: 0.24, roughness: 0.45, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
     );
     tail.castShadow = false;
     const eyes = new THREE.Mesh(tadEyesGeo, tadEyeMat);
@@ -2912,7 +2923,7 @@ export function initWorld() {
 
   // 6. Giant Clamshells (3) — c.mesh MUST be THREE.Mesh with .material.emissive
   const innerPearlGeo = new THREE.SphereGeometry(0.55, 14, 12);
-  const innerPearlMat = new THREE.MeshPhysicalMaterial({ color: '#fff8fc', emissive: '#fff3b0', emissiveIntensity: 1.45, clearcoat: 1.0, iridescence: 0.85, roughness: 0.08 });
+  const innerPearlMat = new THREE.MeshPhysicalMaterial({ color: '#ffeef6', emissive: '#ffd166', emissiveIntensity: 0.22, clearcoat: 0.28, iridescence: 0.35, roughness: 0.28 });
   World.clams = [{ x: 74, z: -20 }, { x: 90, z: -17 }, { x: 82, z: -32 }].map(c => {
     const open = G.squishies[7];
     const makeValve = () => {
@@ -2940,8 +2951,8 @@ export function initWorld() {
       new THREE.MeshStandardMaterial({
         color: '#ffafcc',
         emissive: open ? '#fff3b0' : '#120814',
-        emissiveIntensity: 1.25,
-        roughness: 0.32
+        emissiveIntensity: 0.22,
+        roughness: 0.48
       })
     );
     const innerPearl = new THREE.Mesh(innerPearlGeo, innerPearlMat);
@@ -2972,7 +2983,7 @@ export function initWorld() {
     }
     const m = new THREE.Mesh(
       mergeParts(rParts),
-      new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, emissive: '#ff9f1c', emissiveIntensity: 1.45, roughness: 0.22 })
+      new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, emissive: '#ff9f1c', emissiveIntensity: 0.22, roughness: 0.40 })
     );
     rParts.forEach(p => p.geo.dispose());
     m.position.set(r.x, WATER_Y + 1.4, r.z);
@@ -2992,7 +3003,7 @@ export function initWorld() {
     const baseCol = h.start ? '#ff4d88' : '#ffd166';
     const m = new THREE.Mesh(
       mergeParts(hParts),
-      new THREE.MeshStandardMaterial({ color: baseCol, emissive: baseCol, emissiveIntensity: 1.4, roughness: 0.25 })
+      new THREE.MeshStandardMaterial({ color: baseCol, emissive: baseCol, emissiveIntensity: 0.22, roughness: 0.42 })
     );
     hParts.forEach(p => p.geo.dispose());
     m.position.set(h.x, terrainY(h.x, h.z) + 1.6, h.z);
@@ -3014,10 +3025,10 @@ export function initWorld() {
       new THREE.MeshPhysicalMaterial({
         color: lit ? ch.col : '#5e548e',
         emissive: lit ? ch.col : '#18102e',
-        emissiveIntensity: 1.65,
-        roughness: 0.14,
-        clearcoat: 1.0,
-        iridescence: 0.8
+        emissiveIntensity: 0.28,
+        roughness: 0.34,
+        clearcoat: 0.28,
+        iridescence: 0.40
       })
     );
     const cap = new THREE.Mesh(
@@ -3046,7 +3057,7 @@ export function initWorld() {
     }
     const m = new THREE.Mesh(
       mergeParts(budParts),
-      new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, emissive: '#ff9f1c', emissiveIntensity: 0.55, roughness: 0.35 })
+      new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, emissive: '#ff9f1c', emissiveIntensity: 0.18, roughness: 0.46 })
     );
     budParts.forEach(p => p.geo.dispose());
     m.position.set(b.x, terrainY(b.x, b.z) + 1.05, b.z);
@@ -3096,9 +3107,9 @@ export function initWorld() {
         color: '#ffffff',
         vertexColors: true,
         emissive: '#ff9f1c',
-        emissiveIntensity: 1.15,
-        metalness: 0.35,
-        roughness: 0.22
+        emissiveIntensity: 0.22,
+        metalness: 0.22,
+        roughness: 0.38
       })
     );
     yuzuParts.forEach(p => p.geo.dispose());
@@ -3124,7 +3135,7 @@ export function initWorld() {
   for (let i = 0; i < 90; i++) {
     const x = rng() * 240 - 120, z = rng() * 200 - 100;
     if (dist2(x, z, 0, 0) < 13) continue;
-    const col = ['#fff0f6', '#72efdd', '#ffd6ff', '#fff3b0'][i % 4];
+    const col = ['#ff9ebb', '#56cfe1', '#d0a9f5', '#ffd166'][i % 4];
     const y0 = Math.max(surfaceY(x, z), WATER_Y) + 0.85;
     const proxy = { visible: true, position: new THREE.Vector3(x, y0, z) };
     const bob = rng() * TAU;
@@ -3139,11 +3150,13 @@ export function initWorld() {
   if (!pearlMatShared) {
     pearlMatShared = new THREE.MeshPhysicalMaterial({
       color: '#ffffff',
-      clearcoat: 1.0,
-      iridescence: 0.7,
-      roughness: 0.08,
+      clearcoat: 0.28,
+      clearcoatRoughness: 0.28,
+      iridescence: 0.35,
+      roughness: 0.30,
+      envMapIntensity: 0.55,
       emissive: '#ffffff',
-      emissiveIntensity: 1.35
+      emissiveIntensity: 0.16
     });
     pearlMatShared.customProgramCacheKey = () => 'pearl_inst_emissive_v1';
     pearlMatShared.onBeforeCompile = (shader) => {
@@ -3203,7 +3216,7 @@ export function updateWorld(t, appRef = _app) {
     for (let i = 0; i < pearls.length; i++) {
       const pr = pearls[i];
       _uDummy.position.copy(pr.mesh.position);
-      _uDummy.rotation.set(0, t * 2.2 + pr.bob, 0);
+      _uDummy.rotation.set(0, (pr.magSpin ? t * 10.5 : t * 2.2) + pr.bob, 0);
       _uDummy.scale.setScalar(pr.mesh.visible ? 1 : 0);
       _uDummy.updateMatrix();
       pearlInstMesh.setMatrixAt(i, _uDummy.matrix);

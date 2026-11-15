@@ -45,10 +45,10 @@ function addBossCrownAndCharms(parts) {
     if (!isFront) parts.push({ geo: new THREE.OctahedronGeometry(0.11, 0), pos: [Math.cos(a) * 1.07, 3.88, Math.sin(a) * 1.07], color: k % 2 === 0 ? '#72efdd' : '#c77dff', disposeGeo: true });
   }
   parts.push({ geo: makeHeartShapeGeo(0.20, 0.06), pos: [0, 4.02, 1.06], color: '#ff2a6d', disposeGeo: true });
-  parts.push({ geo: makeStarShapeGeo(0.42, 0.19, 5, 0.14), pos: [-0.82, 2.02, 0.22], rot: [0.15, 0.35, -0.25], color: '#fff3b0', glow: 0.75, disposeGeo: true });
-  parts.push({ geo: makeHeartShapeGeo(0.38, 0.14), pos: [0.86, 1.45, -0.08], rot: [-0.1, -0.3, 0.2], color: '#80ffdb', glow: 0.55, disposeGeo: true });
+  parts.push({ geo: makeStarShapeGeo(0.42, 0.19, 5, 0.14), pos: [-0.82, 2.02, 0.22], rot: [0.15, 0.35, -0.25], color: '#fff3b0', glow: 0.26, disposeGeo: true });
+  parts.push({ geo: makeHeartShapeGeo(0.38, 0.14), pos: [0.86, 1.45, -0.08], rot: [-0.1, -0.3, 0.2], color: '#80ffdb', glow: 0.20, disposeGeo: true });
   for (const [bx, by, bz, br, bcol] of [[-0.28, 2.85, -0.35, 0.22, '#ffd6ff'], [0.45, 0.92, 0.55, 0.18, '#9bf6ff'], [-1.12, 1.02, -0.32, 0.15, '#ffffff'], [0.22, 2.55, -0.68, 0.16, '#fff3b0']]) {
-    parts.push({ geo: new THREE.SphereGeometry(br, 10, 8), pos: [bx, by, bz], color: bcol, glow: 0.35, disposeGeo: true });
+    parts.push({ geo: new THREE.SphereGeometry(br, 10, 8), pos: [bx, by, bz], color: bcol, glow: 0.16, disposeGeo: true });
   }
 }
 
@@ -107,12 +107,12 @@ function makeBossTelegraphs(parentGroup, App) {
 export function createBoss3D(parentGroup, App) {
   const { Boss } = App;
   const jellyMat = new THREE.MeshPhysicalMaterial({
-    vertexColors: true, roughness: 0.12, metalness: 0.0, clearcoat: 1.0, clearcoatRoughness: 0.06,
-    iridescence: 0.55, emissive: new THREE.Color('#ff70a6'), emissiveIntensity: 0.14,
-    transparent: true, opacity: 0.85, depthWrite: false
+    vertexColors: true, roughness: 0.36, metalness: 0.0, clearcoat: 0.25, clearcoatRoughness: 0.30,
+    iridescence: 0.25, envMapIntensity: 0.55, emissive: new THREE.Color('#ff70a6'), emissiveIntensity: 0.08,
+    transparent: true, opacity: 0.88, depthWrite: false
   });
   const detailMat = addEmissiveGlowShader(new THREE.MeshPhysicalMaterial({
-    vertexColors: true, roughness: 0.18, metalness: 0.15, clearcoat: 0.9, clearcoatRoughness: 0.08
+    vertexColors: true, roughness: 0.40, metalness: 0.10, clearcoat: 0.20, clearcoatRoughness: 0.30
   }));
 
   const group = new THREE.Group();

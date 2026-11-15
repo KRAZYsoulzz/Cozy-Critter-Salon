@@ -174,7 +174,7 @@ function singOnBarriersAndClams(appRef, singR) {
     appRef.engine?.pulseBloom?.(0.14, 0.28);
     Input.rumble(0.15, 0.28, 100); SFX.glam(); appRef.saveGame();
   });
-  if (!G.squishies[6] && G.barriers.marsh && dist2(P.x, P.z, SQUISHIES[6].x, SQUISHIES[6].z) < singR) {
+  if (!G.squishies[6] && G.barriers.marsh && (!appRef.Challenges || appRef.Challenges.isFizzReady?.()) && dist2(P.x, P.z, SQUISHIES[6].x, SQUISHIES[6].z) < singR) {
     rescueSquishy(6, appRef);
   }
   World.clams.forEach(c => {
@@ -207,7 +207,7 @@ function singOnChimesAndBuds(appRef, singR) {
     b.mesh?.scale.setScalar(0.68);
     const m = new THREE.Mesh(
       new THREE.SphereGeometry(0.9, 10, 10),
-      new THREE.MeshStandardMaterial({ color: '#ff9f1c', emissive: '#ffd166', emissiveIntensity: 0.4 })
+      new THREE.MeshStandardMaterial({ color: '#ff9f1c', emissive: '#ffd166', emissiveIntensity: 0.24, roughness: 0.40 })
     );
     const by = appRef.terrainY(b.x, b.z);
     m.position.set(b.x, by + 1.2, b.z);
@@ -404,9 +404,10 @@ function updatePlayerVelocity(dt, appRef) {
   const backMul = (fwdLock && Input.my > 0.1) ? 0.76 : 1.0;
   const moveX = Input.mx * strafeMul * rgtX - Input.my * backMul * fwdX;
   const moveZ = Input.mx * strafeMul * rgtZ - Input.my * backMul * fwdZ;
+  const spaMul = (P.spaBuffT || 0) > 0 ? 1.12 : 1.0;
   const slideSpd = (spec.slideSpd || 28) * boost;
-  const swimSpd = 16 * (spec.swimSpdMul || 1) * boost;
-  const walkSpd = 18 * (spec.speedMul || 1) * boost;
+  const swimSpd = 16 * (spec.swimSpdMul || 1) * boost * spaMul;
+  const walkSpd = 18 * (spec.speedMul || 1) * boost * spaMul;
   const maxSpd = P.slideT > 0 ? slideSpd : (P.inWater ? swimSpd : walkSpd);
   let tx = moveX * maxSpd, tz = moveZ * maxSpd;
   if (P.slideT > 0 && Math.hypot(Input.mx, Input.my) < 0.2) {
@@ -579,6 +580,33 @@ function updateWaterAndBodySpring(dt, appRef) {
   }
   wakeCd = Math.max(0, wakeCd - dt);
   if ((P.inWater || P.inSpa) && P.spd > 1.5 && wakeCd <= 0) { appRef.Juice?.swimWake?.(P.x, P.y, P.z); wakeCd = 0.16; }
+  const ripple = appRef.World?.waterRippleMesh;
+  if (ripple) {
+    if (appRef.state === 'play' && (P.inWater || P.inSpa)) {
+      const ph = (appRef.gTime * (P.spd > 1.2 ? 1.8 : 0.85)) % 1;
+      ripple.visible = true;
+      ripple.position.set(P.x, P.inSpa ? 0.44 : WATER_Y + 0.04, P.z);
+      ripple.scale.setScalar(0.85 + ph * (P.spd > 1.2 ? 2.4 : 1.35));
+      ripple.material.opacity = (1 - ph) * (P.spd > 1.2 ? 0.62 : 0.36);
+    } else {
+      ripple.visible = false;
+    }
+  }
+  if (P.inSpa && appRef.state === 'play') {
+    P._spaSoakT = (P._spaSoakT || 0) + dt;
+    if (P._spaSoakT >= 1.8) {
+      const fresh = (P.spaBuffT || 0) <= 0.5;
+      P.spaBuffT = 45.0;
+      appRef.G.hearts = appRef.G.maxHearts || 5;
+      appRef.G.thirst = 100;
+      if (fresh) {
+        SFX.glam(); burst3D(P.x, 0.75, P.z, '#ffd166', 14);
+        appRef.Quests?.pushToast?.('Cozy Onsen Glow!', '+12% Speed & Warm Regen for 45s!', '#ffd166', 3.0);
+      }
+    }
+  } else {
+    P._spaSoakT = 0;
+  }
   slideCd = Math.max(0, slideCd - dt);
   if (P.slideT > 0 && P.grounded && slideCd <= 0) { appRef.Juice?.slidePuff?.(P.x, P.y, P.z); slideCd = 0.06; }
   P.zen = P.inSpa && P.idleT > 1.2;
@@ -612,21 +640,29 @@ function updateSlimesAndPickups(dt, appRef) {
   World.pearls.forEach(pr => {
     if (pr.got) {
       pr.resp -= dt;
-      if (pr.resp <= 0) { pr.got = false; pr.x = pr.ox ?? pr.x; pr.z = pr.oz ?? pr.z; pr.mesh.position.set(pr.x, appRef.surfaceY(pr.x, pr.z) + 0.85, pr.z); pr.mesh.visible = true; }
+      if (pr.resp <= 0) { pr.got = false; pr.magSpin = false; pr.x = pr.ox ?? pr.x; pr.z = pr.oz ?? pr.z; pr.mesh.position.set(pr.x, appRef.surfaceY(pr.x, pr.z) + 0.85, pr.z); pr.mesh.visible = true; }
       return;
     }
     if (pr.ox === undefined) { pr.ox = pr.x; pr.oz = pr.z; }
     const py = Math.max(appRef.surfaceY(pr.x, pr.z), WATER_Y) + 0.85 + Math.sin(appRef.gTime * 3.5 + pr.bob) * 0.22;
     const d = dist2(P.x, P.z, pr.x, pr.z);
     if (d < magR && d > 0.4 && Math.abs(P.y - py) < 4) {
-      pr.x = lerp(pr.x, P.x, clamp(dt * 8, 0, 1));
-      pr.z = lerp(pr.z, P.z, clamp(dt * 8, 0, 1));
+      pr.magSpin = true;
+      pr.x = lerp(pr.x, P.x, clamp(dt * 9.5, 0, 1));
+      pr.z = lerp(pr.z, P.z, clamp(dt * 9.5, 0, 1));
       pr.mesh.position.x = pr.x; pr.mesh.position.z = pr.z;
+      if (Math.random() < dt * 10) appRef.Juice?.emitTrail?.('bubbles', pr.x, py, pr.z);
+    } else {
+      pr.magSpin = false;
     }
     pr.mesh.position.y = py;
     if (dist2(P.x, P.z, pr.x, pr.z) < 2.4 && Math.abs(P.y - py) < 3) {
-      pr.got = true; pr.resp = 70; pr.mesh.visible = false;
-      G.pearls++; SFX.pearl(appRef.pearlCombo++); appRef.pearlComboT = 2.0;
+      pr.got = true; pr.magSpin = false; pr.resp = 70; pr.mesh.visible = false;
+      G.pearls++; const combo = ++appRef.pearlCombo; appRef.pearlComboT = 2.0; SFX.pearl(combo - 1);
+      if (combo > 0 && combo % 5 === 0) {
+        G.pearls++; appRef.engine?.pulseBloom?.(0.18, 0.32);
+        appRef.Quests?.pushToast?.(`Pearl Combo x${combo}!`, '+1 Bonus Sparkle Pearl!', '#ffd166', 2.2);
+      }
       appRef.Quests?.notifyBoardProgress?.('pearls', 1, appRef.biomeAt?.(pr.x, pr.z));
       appRef.Quests?.awardXp?.(2, 'pearl');
       if (appRef.Juice?.collectibleBurst) appRef.Juice.collectibleBurst(pr.x, py, pr.z, pr.col);
@@ -653,7 +689,7 @@ function updateMeadowAndMarshQuests(dt, appRef) {
   if (!G.squishies[1]) {
     World.ring.forEach(pad => {
       if (pad.lit || dist2(P.x, P.z, pad.x, pad.z) >= 2.8) return;
-      pad.lit = true; pad.mesh.material.color.set(pad.col); pad.mesh.material.emissiveIntensity = 0.7;
+      pad.lit = true; pad.mesh.material.color.set(pad.col); pad.mesh.material.emissiveIntensity = 0.32;
       SFX.pearl(pad.i); burst3D(pad.x, appRef.terrainY(pad.x, pad.z) + 0.6, pad.z, pad.col, 12);
       appRef.engine?.pulseBloom?.(0.14, 0.28); Input.rumble(0.15, 0.28, 100);
       if (World.ring.every(p => p.lit)) rescueSquishy(1, appRef);
@@ -815,6 +851,10 @@ export function updatePlay(dt, appRef = App) {
   if (P.jumpBufT > 0) P.jumpBufT = Math.max(0, P.jumpBufT - dt);
   if (P.skidCd > 0) P.skidCd = Math.max(0, P.skidCd - dt);
   if (P.speedBoostT > 0) P.speedBoostT = Math.max(0, P.speedBoostT - dt);
+  if (P.spaBuffT > 0) {
+    P.spaBuffT = Math.max(0, P.spaBuffT - dt);
+    if (P.spd > 1.5 && Math.random() < dt * 8) appRef.Juice?.emitTrail?.('stars', P.x, P.y + 0.5, P.z);
+  }
 
   updatePlayerPhysics(dt, appRef);
   updateSlimesAndPickups(dt, appRef);

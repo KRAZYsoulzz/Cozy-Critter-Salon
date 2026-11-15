@@ -21,7 +21,7 @@ export const TOTEM_DEFS = [
 function makeTotemMesh(colHex) {
   const g = new THREE.Group();
   const baseMat = new THREE.MeshStandardMaterial({ color: '#efe6dd', roughness: 0.72 });
-  const gemMat = new THREE.MeshStandardMaterial({ color: colHex, emissive: colHex, emissiveIntensity: 1.15, roughness: 0.22 });
+  const gemMat = new THREE.MeshStandardMaterial({ color: colHex, emissive: colHex, emissiveIntensity: 0.30, roughness: 0.36 });
   const goldMat = new THREE.MeshStandardMaterial({ color: '#ffd166', roughness: 0.30, metalness: 0.45 });
   const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.25, 0.75, 8), baseMat);
   ped.position.y = 0.38;
@@ -42,7 +42,7 @@ function createArenaVisuals(root) {
   const ringGeo = new THREE.TorusGeometry(1, 0.024, 8, 36);
   ringGeo.rotateX(Math.PI / 2);
   const makeRing = (col) => {
-    const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: col, toneMapped: false, transparent: true, opacity: 0.9 }));
+    const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9 }));
     m.visible = false; root.add(m); return m;
   };
   const targetBeacon = makeRing('#ffd166');
@@ -55,7 +55,7 @@ function createArenaVisuals(root) {
   // Sweeping laser bar (used on Lagoon Hoops & Forest Over-Under Totem)
   const sweepBar = new THREE.Mesh(
     new THREE.CylinderGeometry(0.14, 0.14, 9.5, 10).rotateZ(Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: '#00f5d4', toneMapped: false })
+    new THREE.MeshBasicMaterial({ color: '#00f5d4' })
   );
   sweepBar.visible = false; root.add(sweepBar);
 
@@ -63,7 +63,7 @@ function createArenaVisuals(root) {
   const hoopBars = [0, 1].map(() => {
     const b = new THREE.Mesh(
       new THREE.CylinderGeometry(0.15, 0.15, 5.2, 8).rotateZ(Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: '#ff4d88', toneMapped: false })
+      new THREE.MeshBasicMaterial({ color: '#ff4d88' })
     );
     b.visible = false; root.add(b); return b;
   });
@@ -72,7 +72,7 @@ function createArenaVisuals(root) {
   const mines = [0, 1, 2].map(() => {
     const m = new THREE.Mesh(
       new THREE.IcosahedronGeometry(0.72, 0),
-      new THREE.MeshStandardMaterial({ color: '#7209b7', emissive: '#f72585', emissiveIntensity: 0.9, roughness: 0.35 })
+      new THREE.MeshStandardMaterial({ color: '#7209b7', emissive: '#f72585', emissiveIntensity: 0.28, roughness: 0.44 })
     );
     m.visible = false; root.add(m); return m;
   });
@@ -82,7 +82,7 @@ function createArenaVisuals(root) {
     const ring = makeRing('#80ffdb');
     const col = new THREE.Mesh(
       new THREE.CylinderGeometry(0.75, 1.15, 4.2, 10),
-      new THREE.MeshStandardMaterial({ color: '#80ffdb', emissive: '#00f5d4', emissiveIntensity: 1.1, transparent: true, opacity: 0.82 })
+      new THREE.MeshStandardMaterial({ color: '#80ffdb', emissive: '#00f5d4', emissiveIntensity: 0.28, roughness: 0.40, transparent: true, opacity: 0.76 })
     );
     col.visible = false; root.add(col);
     return { ...pos, ring, col, phase: Math.random() * TAU };
@@ -92,7 +92,7 @@ function createArenaVisuals(root) {
   const orbs = Array.from({ length: 5 }, () => {
     const m = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.56, 0),
-      new THREE.MeshBasicMaterial({ color: '#ffe66d', toneMapped: false })
+      new THREE.MeshBasicMaterial({ color: '#ffe66d' })
     );
     m.visible = false; root.add(m);
     return { x: 0, z: 0, vx: 0, vz: 0, active: false, mesh: m };
@@ -100,14 +100,14 @@ function createArenaVisuals(root) {
   const boulders = Array.from({ length: 4 }, () => {
     const m = new THREE.Mesh(
       new THREE.DodecahedronGeometry(0.95, 1),
-      new THREE.MeshStandardMaterial({ color: '#caf0f8', emissive: '#48bfe3', emissiveIntensity: 0.45, roughness: 0.35 })
+      new THREE.MeshStandardMaterial({ color: '#caf0f8', emissive: '#48bfe3', emissiveIntensity: 0.18, roughness: 0.46 })
     );
     m.visible = false; root.add(m);
     return { x: 0, z: 0, vx: 0, vz: 0, active: false, mesh: m };
   });
   const wisp = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.72, 1),
-    new THREE.MeshBasicMaterial({ color: '#ffd166', toneMapped: false })
+    new THREE.MeshBasicMaterial({ color: '#ffd166' })
   );
   wisp.visible = false; root.add(wisp);
 
@@ -118,7 +118,7 @@ function createArenaVisuals(root) {
   ].map(def => {
     const mesh = new THREE.Mesh(
       puddlesHoopGeo,
-      new THREE.MeshStandardMaterial({ color: '#72efdd', emissive: '#00b4d8', emissiveIntensity: 0.75, roughness: 0.2 })
+      new THREE.MeshStandardMaterial({ color: '#72efdd', emissive: '#00b4d8', emissiveIntensity: 0.28, roughness: 0.38 })
     );
     mesh.visible = false; root.add(mesh);
     return { ...def, lit: false, mesh };
@@ -129,16 +129,16 @@ function createArenaVisuals(root) {
   const jigglyPads = [
     { x: 8, z: 64 }, { x: 15, z: 70, spore: true }, { x: 20, z: 76 }, { x: 29, z: 82 }
   ].map(def => {
-    const ring = new THREE.Mesh(jigglyRingGeo, new THREE.MeshBasicMaterial({ color: '#c77dff', toneMapped: false }));
+    const ring = new THREE.Mesh(jigglyRingGeo, new THREE.MeshBasicMaterial({ color: '#c77dff' }));
     ring.visible = false; root.add(ring);
     let capMesh = null;
     if (def.spore) {
       capMesh = new THREE.Group();
       const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.9, 0.9, 12), new THREE.MeshStandardMaterial({ color: '#fff3d6', roughness: 0.55 }));
       stem.position.y = 0.25;
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 1.5, 0.55, 16), new THREE.MeshStandardMaterial({ color: '#ff9f1c', emissive: '#ffd166', emissiveIntensity: 0.35, roughness: 0.28 }));
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 1.5, 0.55, 16), new THREE.MeshStandardMaterial({ color: '#ff9f1c', emissive: '#ffd166', emissiveIntensity: 0.26, roughness: 0.36 }));
       cap.position.y = 0.75;
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(2.15, 0.12, 8, 24).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#ffe97f', emissive: '#ff9f1c', emissiveIntensity: 0.45, roughness: 0.25 }));
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(2.15, 0.12, 8, 24).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#ffe97f', emissive: '#ff9f1c', emissiveIntensity: 0.28, roughness: 0.36 }));
       rim.position.y = 0.88;
       capMesh.add(stem, cap, rim);
       root.add(capMesh);
@@ -147,10 +147,40 @@ function createArenaVisuals(root) {
   });
   const jigglyWave = makeRing('#ff9f1c');
 
+  // Gummy (#3) Heart Lake Lily Rings + Whirlpool Spinners; Fizz (#6) Echo Bubbles
+  const gummyRingGeo = new THREE.TorusGeometry(2.1, 0.16, 10, 28).rotateX(Math.PI / 2);
+  const gummyRings = [
+    { x: -80.5, z: -42 }, { x: -92, z: -30.5 }, { x: -103.5, z: -42 }, { x: -92, z: -53.5 }
+  ].map(def => {
+    const mesh = new THREE.Mesh(
+      gummyRingGeo,
+      new THREE.MeshStandardMaterial({ color: '#c77dff', emissive: '#7b2cbf', emissiveIntensity: 0.28, roughness: 0.38 })
+    );
+    mesh.visible = false; root.add(mesh);
+    return { ...def, lit: false, mesh };
+  });
+  const gummySpinners = [0, 1].map(() => {
+    const mesh = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.75, 0),
+      new THREE.MeshStandardMaterial({ color: '#48bfe3', emissive: '#00f5d4', emissiveIntensity: 0.30, roughness: 0.40 })
+    );
+    mesh.visible = false; root.add(mesh);
+    return mesh;
+  });
+  const fizzOrbs = [0, 1, 2].map(idx => {
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.72, 14, 12),
+      new THREE.MeshStandardMaterial({ color: '#72efdd', emissive: '#ff70a6', emissiveIntensity: 0.22, roughness: 0.36, transparent: true, opacity: 0.74 })
+    );
+    mesh.visible = false; root.add(mesh);
+    return { idx, pop: false, x: -46, z: 94, mesh };
+  });
+  const fizzWave = makeRing('#ff70a6');
+
   return {
     targetBeacon, meadowWave, chimeWave, trialWaveA, trialWaveB, spotlightRing,
     sweepBar, hoopBars, mines, geysers, orbs, boulders, wisp,
-    puddlesHoops, jigglyPads, jigglyWave
+    puddlesHoops, jigglyPads, jigglyWave, gummyRings, gummySpinners, fizzOrbs, fizzWave
   };
 }
 
@@ -192,7 +222,7 @@ function stepMeadowRingChallenge(st, vis, dt, t, app) {
     vis.targetBeacon.scale.setScalar(1.9 + Math.sin(t * 8) * 0.22);
     vis.targetBeacon.material.color.set(pad.col);
     if (dist2(P.x, P.z, pad.x, pad.z) < 2.85) {
-      pad.lit = true; pad.mesh.material.color.set(pad.col); pad.mesh.material.emissiveIntensity = 1.1;
+      pad.lit = true; pad.mesh.material.color.set(pad.col); pad.mesh.material.emissiveIntensity = 0.32;
       st.meadowDecay = G.cozy ? 9.5 : 6.8;
       SFX.pearl(nextIdx); burst3D(pad.x, app.terrainY(pad.x, pad.z) + 0.7, pad.z, pad.col, 14);
       if (World.ring.every(p => p.lit)) { vis.meadowWave.visible = vis.targetBeacon.visible = false; rescueSquishy(1, app); return; }
@@ -203,7 +233,7 @@ function stepMeadowRingChallenge(st, vis, dt, t, app) {
   if (litCount > 0 && litCount < 5) {
     st.meadowDecay -= dt;
     if (st.meadowDecay <= 0) {
-      World.ring.forEach(p => { p.lit = false; p.mesh.material.color.set('#ffffff'); p.mesh.material.emissiveIntensity = 0.14; });
+      World.ring.forEach(p => { p.lit = false; p.mesh.material.color.set('#f4ecf7'); p.mesh.material.emissiveIntensity = 0.06; });
       SFX.bump();
       app.Quests?.pushToast?.('Petal Combo Faded!', 'Step on each glowing Target Petal before the rhythm fades!', '#ff9ebb', 2.4);
     }
@@ -220,6 +250,46 @@ function stepMeadowRingChallenge(st, vis, dt, t, app) {
   if (st.meadowWaveR > prevR && checkRingHit(P, -72, -12, gy, st.meadowWaveR, prevR)) {
     bumpPlayer(app, -72, -12, { title: 'Jump the Shockwave!', sub: 'Press [Space] to hop over the Blossom Pulse!' });
   }
+}
+
+function stepStarlaSpeedRings(st, dt, app) {
+  const { G, P, World } = app;
+  if (G.squishies[8] || !World.rings?.length) { st.starlaTimer = 0; return; }
+  if ((G.sqStage[8] || 0) >= 2) {
+    st.starlaTimer = 0;
+    World.rings.forEach(r => { r.lit = true; r.mesh.material.emissive.set('#00f5d4'); r.mesh.material.emissiveIntensity = 0.34; });
+    return;
+  }
+  if ((G.sqStage[8] || 0) === 0 && st.starlaTimer <= 0 && World.rings.some(r => r.lit)) {
+    World.rings.forEach(r => { r.lit = false; });
+  }
+  if (st.starlaTimer > 0) {
+    st.starlaTimer -= dt;
+    if (st.starlaTimer <= 0) {
+      World.rings.forEach(r => { r.lit = false; r.mesh.material.emissive.set('#ff9f1c'); r.mesh.material.emissiveIntensity = 0.20; });
+      G.sqStage[8] = 0;
+      SFX.bump();
+      app.Quests?.pushToast?.('Speed Chain Cooled!', 'Boost through all 3 Ocean Speed Rings in one run!', '#9bf6ff', 2.6);
+      return;
+    }
+  }
+  World.rings.forEach((r, i) => {
+    r.mesh.material.emissive.set(r.lit ? '#00f5d4' : '#ff9f1c');
+    r.mesh.material.emissiveIntensity = r.lit ? 0.34 : 0.20;
+    if (r.lit || dist2(P.x, P.z, r.x, r.z) >= 3.6) return;
+    r.lit = true;
+    if (st.starlaTimer <= 0) st.starlaTimer = G.cozy ? 22 : 16;
+    SFX.pearl(i);
+    burst3D(r.x, WATER_Y + 1.4, r.z, '#00f5d4', 14);
+    const litN = World.rings.filter(x => x.lit).length;
+    if (litN === 1 && (G.sqStage[8] || 0) < 1) app.Quests?.advanceRescueStage?.(8, app, 1);
+    if (litN >= World.rings.length) {
+      st.starlaTimer = 0;
+      app.Quests?.advanceRescueStage?.(8, app, 2);
+      SFX.fanfare();
+      app.Quests?.pushToast?.('Lagoon Rings Charged!', 'Swim up to Starla (#8) at (126, 18) to rescue her!', '#a0c4ff', 3.4);
+    }
+  });
 }
 
 function stepLagoonChallenges(st, vis, dt, t, app) {
@@ -239,6 +309,7 @@ function stepLagoonChallenges(st, vis, dt, t, app) {
       bumpPlayer(app, mx, mz, { title: 'Fizzy Reef Urchin!', sub: 'Steer around or Aqua-Dash [Shift] through!' });
     }
   });
+  stepStarlaSpeedRings(st, dt, app);
 
   // 2. Elevated / Moving Hoops + Sweeping Slide-Under Bars (Twinkle #9)
   if (G.squishies[9] || !World.hoops?.length) {
@@ -360,7 +431,7 @@ function stepClamsAndChimes(st, vis, dt, t, app) {
       const phase = ((t * 0.52 + idx * 0.37) % 1);
       c.vulnerable = phase < 0.62;
       c.mesh.material.emissive.set(c.vulnerable ? '#ffd166' : '#ff2e63');
-      c.mesh.material.emissiveIntensity = c.vulnerable ? 0.85 : 0.45;
+      c.mesh.material.emissiveIntensity = c.vulnerable ? 0.32 : 0.16;
       c.mesh.scale.set(1, c.vulnerable ? 1.14 : 0.82, 1);
     });
   }
@@ -671,6 +742,105 @@ function stepJigglyPadsChallenge(st, vis, dt, t, app) {
   }
 }
 
+function stepGummyIslandChallenge(st, vis, dt, t, app) {
+  const { G, P } = app;
+  if (G.squishies[3] || (G.sqStage[3] || 0) >= 1 || dist2(P.x, P.z, -92, -42) > 40) {
+    vis.gummyRings.forEach(r => { r.mesh.visible = false; if ((G.sqStage[3] || 0) < 1) r.lit = false; });
+    vis.gummySpinners.forEach(s => { s.visible = false; });
+    st.gummyTimer = 0;
+    return;
+  }
+  const spinSpd = G.cozy ? 0.95 : 1.35;
+  vis.gummySpinners.forEach((s, i) => {
+    const a = t * spinSpd + i * Math.PI;
+    const sx = -92 + Math.cos(a) * 11.5, sz = -42 + Math.sin(a) * 11.5;
+    s.visible = true;
+    s.position.set(sx, WATER_Y + 0.55 + Math.sin(t * 4 + i) * 0.16, sz);
+    s.rotation.y = t * 2.8;
+    if (P.slideT <= 0 && dist2(P.x, P.z, sx, sz) < 1.7 && P.y < WATER_Y + 1.5) {
+      bumpPlayer(app, sx, sz, { title: 'Whirlpool Spinner!', sub: 'Aqua-Dash [Shift] or Jump [Space] past the spinners!' });
+    }
+  });
+  if (st.gummyTimer > 0) {
+    st.gummyTimer -= dt;
+    if (st.gummyTimer <= 0) {
+      vis.gummyRings.forEach(r => { r.lit = false; });
+      SFX.bump();
+      app.Quests?.pushToast?.('Lily Rings Faded!', 'Swim through all 4 glowing Lily Rings before time runs out!', '#d0a9f5', 2.6);
+      return;
+    }
+  }
+  vis.gummyRings.forEach((r, i) => {
+    const ry = WATER_Y + 0.32 + Math.sin(t * 2.8 + i) * 0.08;
+    r.mesh.visible = true;
+    r.mesh.position.set(r.x, ry, r.z);
+    r.mesh.material.color.set(r.lit ? '#80ffdb' : '#d0a9f5');
+    r.mesh.material.emissive.set(r.lit ? '#00f5d4' : '#9d4edd');
+    if (r.lit || dist2(P.x, P.z, r.x, r.z) >= 3.0 || Math.abs(P.y - WATER_Y) >= 2.6) return;
+    r.lit = true;
+    if (st.gummyTimer <= 0) st.gummyTimer = G.cozy ? 26 : 20;
+    SFX.pearl(i); burst3D(r.x, ry + 0.3, r.z, '#80ffdb', 14);
+    if (vis.gummyRings.every(gr => gr.lit)) {
+      st.gummyTimer = 0;
+      vis.gummyRings.forEach(gr => { gr.mesh.visible = false; });
+      vis.gummySpinners.forEach(s => { s.visible = false; });
+      app.Quests?.advanceRescueStage?.(3, app, 1);
+      SFX.fanfare();
+      app.Quests?.pushToast?.('Heart Lake Cleared!', 'Swim onto Heart Island (-92, -42) to rescue Gummy (#3)!', '#d0a9f5', 3.4);
+    }
+  });
+}
+
+function stepFizzEchoChallenge(st, vis, dt, t, app) {
+  const { G, P } = app;
+  if (!G.barriers?.marsh) st.fizzCleared = false;
+  if (G.squishies[6] || !G.barriers?.marsh || st.fizzCleared || dist2(P.x, P.z, -46, 94) > 38) {
+    vis.fizzWave.visible = false;
+    vis.fizzOrbs.forEach(o => { o.mesh.visible = false; if (!st.fizzCleared) o.pop = false; });
+    st.fizzTimer = 0;
+    return;
+  }
+  const cy = Math.max(app.terrainY(-46, 94), WATER_Y);
+  const prevR = st.fizzWaveR;
+  st.fizzWaveR = (st.fizzWaveR + (G.cozy ? 4.5 : 6.0) * dt) % 18;
+  vis.fizzWave.visible = true;
+  vis.fizzWave.position.set(-46, cy + 0.38, 94);
+  vis.fizzWave.scale.setScalar(Math.max(0.5, st.fizzWaveR));
+  vis.fizzWave.material.opacity = clamp(1 - st.fizzWaveR / 18, 0.15, 0.9);
+  if (st.fizzWaveR > prevR && checkRingHit(P, -46, 94, cy, st.fizzWaveR, prevR)) {
+    bumpPlayer(app, -46, 94, { title: 'Harmonic Bubble Pulse!', sub: 'Jump [Space] over pink waves while popping Echo Bubbles!' });
+  }
+  if (st.fizzTimer > 0) {
+    st.fizzTimer -= dt;
+    if (st.fizzTimer <= 0) {
+      vis.fizzOrbs.forEach(o => { o.pop = false; });
+      SFX.bump();
+      app.Quests?.pushToast?.('Echo Bubbles Reformed!', 'Pop all 3 orbiting Harmonic Echo Bubbles around Fizz!', '#ff70a6', 2.6);
+      return;
+    }
+  }
+  vis.fizzOrbs.forEach((orb, i) => {
+    if (orb.pop) { orb.mesh.visible = false; return; }
+    const a = t * 1.15 + (i * TAU) / 3;
+    const ox = -46 + Math.cos(a) * 6.8, oz = 94 + Math.sin(a) * 6.8;
+    const oy = cy + 1.15 + Math.sin(t * 3 + i * 2) * 0.25;
+    orb.x = ox; orb.z = oz;
+    orb.mesh.visible = true; orb.mesh.position.set(ox, oy, oz);
+    orb.mesh.scale.setScalar(1 + Math.sin(t * 5 + i) * 0.1);
+    const touch = dist2(P.x, P.z, ox, oz) < 2.35 && Math.abs((P.y + 0.6) - oy) < 2.2;
+    const waveHit = ((P.singT || 0) > 0.35 && dist2(P.x, P.z, ox, oz) < 7.5) || (P.slamming && dist2(P.x, P.z, ox, oz) < 4.8);
+    if (!touch && !waveHit) return;
+    orb.pop = true; orb.mesh.visible = false;
+    if (st.fizzTimer <= 0) st.fizzTimer = G.cozy ? 26 : 20;
+    SFX.pearl(i); burst3D(ox, oy, oz, '#ff70a6', 14);
+    if (vis.fizzOrbs.every(o => o.pop)) {
+      st.fizzCleared = true; st.fizzTimer = 0; vis.fizzWave.visible = false;
+      SFX.fanfare();
+      app.Quests?.pushToast?.('Echo Bubbles Popped!', 'Sing [E] or hop to Fizz (#6) at (-46, 94) to rescue him!', '#9bf6ff', 3.4);
+    }
+  });
+}
+
 export function initChallenges(scene, app) {
   const root = new THREE.Group();
   scene.add(root);
@@ -703,7 +873,8 @@ export function initChallenges(scene, app) {
 
   const st = {
     meadowWaveR: 0, meadowDecay: 8, chimeWaveR: 0, beaconOwner: '', tadHintCd: 0, trial: null,
-    puddlesTimer: 0, jigglyTimer: 0, jigglyWaveR: 0
+    puddlesTimer: 0, jigglyTimer: 0, jigglyWaveR: 0,
+    gummyTimer: 0, starlaTimer: 0, fizzTimer: 0, fizzWaveR: 0, fizzCleared: false
   };
 
   const api = {
@@ -726,8 +897,27 @@ export function initChallenges(scene, app) {
           remTime: st.jigglyTimer, checkpoints: vis.jigglyPads.filter(p => p.lit).length, total: 4, noQuit: true
         };
       }
+      if (st.gummyTimer > 0 && !app.G.squishies[3] && (app.G.sqStage[3] || 0) < 1) {
+        return {
+          id: 'gummy_rings', name: 'Heart Lake Lily Rings', sub: 'Swim through all 4 Lily Rings & dodge spinners!',
+          remTime: st.gummyTimer, checkpoints: vis.gummyRings.filter(r => r.lit).length, total: 4, noQuit: true
+        };
+      }
+      if (st.starlaTimer > 0 && !app.G.squishies[8] && (app.G.sqStage[8] || 0) < 2) {
+        return {
+          id: 'starla_rings', name: 'Lagoon Speed Ring Chain', sub: 'Chain all 3 Ocean Speed Rings in one run!',
+          remTime: st.starlaTimer, checkpoints: app.World.rings?.filter(r => r.lit).length || 0, total: 3, noQuit: true
+        };
+      }
+      if (st.fizzTimer > 0 && !app.G.squishies[6] && !st.fizzCleared) {
+        return {
+          id: 'fizz_echo', name: 'Harmonic Echo Bubbles', sub: 'Pop 3 orbiting Echo Bubbles & jump pink waves!',
+          remTime: st.fizzTimer, checkpoints: vis.fizzOrbs.filter(o => o.pop).length, total: 3, noQuit: true
+        };
+      }
       return null;
     },
+    isFizzReady: () => Boolean(st.fizzCleared),
     quitTrial() {
       if (!st.trial) return;
       st.trial = null;
@@ -808,9 +998,12 @@ export function initChallenges(scene, app) {
         halo.rotation.y = t * 1.2;
       });
       if (appRef.state !== 'play' || appRef.Dialog) return;
+      if (!appRef.G.barriers?.marsh) st.fizzCleared = false;
       stepMeadowRingChallenge(st, vis, dt, t, appRef);
       stepPuddlesBounceChallenge(st, vis, dt, t, appRef);
+      stepGummyIslandChallenge(st, vis, dt, t, appRef);
       stepJigglyPadsChallenge(st, vis, dt, t, appRef);
+      stepFizzEchoChallenge(st, vis, dt, t, appRef);
       stepLagoonChallenges(st, vis, dt, t, appRef);
       stepMarshTadpolesChallenge(st, vis, dt, t, appRef);
       stepClamsAndChimes(st, vis, dt, t, appRef);

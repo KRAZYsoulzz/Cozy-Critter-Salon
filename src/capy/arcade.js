@@ -915,7 +915,7 @@ export function initArcade(_scene, app) {
         orb.matched = true;
         orb.x = ped.x; orb.z = ped.z; orb.y = ped.y + 1.05;
         orb.mesh.position.set(orb.x, orb.y, orb.z);
-        ped.mat.emissiveIntensity = 1.4;
+        ped.mat.emissiveIntensity = 0.42;
       });
       return;
     }
@@ -930,7 +930,7 @@ export function initArcade(_scene, app) {
         orb.z = lerp(orb.z, ped.z, clamp(dt * 8, 0, 1));
         orb.y = lerp(orb.y, ped.y + 1.05, clamp(dt * 8, 0, 1));
         orb.mesh.position.set(orb.x, orb.y, orb.z);
-        ped.mat.emissiveIntensity = 1.4;
+        ped.mat.emissiveIntensity = 0.42;
         continue;
       }
       newlySolved = false;

@@ -374,8 +374,8 @@ function makeZoneMaterials() {
   const matVCol = applyCelRimShader(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68, metalness: 0.04 }), { rimStrength: 0.22, celCrisp: 0.24 });
   const matLeaf = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.68, metalness: 0.02 });
   const matCrystal = new THREE.MeshPhysicalMaterial({
-    color: '#c77dff', emissive: '#7b2cbf', emissiveIntensity: 0.55,
-    roughness: 0.14, clearcoat: 1.0, iridescence: 0.9, envMapIntensity: 2.0
+    color: '#c77dff', emissive: '#7b2cbf', emissiveIntensity: 0.20,
+    roughness: 0.36, clearcoat: 0.25, iridescence: 0.40, envMapIntensity: 0.65
   });
   return { matVCol, matLeaf, matCrystal };
 }
@@ -1048,7 +1048,7 @@ export function initWorldZones(scene, app, _heightTex) {
   const waystoneCrystalGeo = new THREE.OctahedronGeometry(0.64, 0);
   waystoneCrystalGeo.scale(0.82, 1.42, 0.82);
   const waystoneCrystalMat = new THREE.MeshPhysicalMaterial({
-    color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.95, roughness: 0.08, metalness: 0.15, clearcoat: 1.0, clearcoatRoughness: 0.06
+    color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.24, roughness: 0.32, metalness: 0.10, clearcoat: 0.25, clearcoatRoughness: 0.28, envMapIntensity: 0.60
   });
   waystoneCrystalMat.customProgramCacheKey = () => 'waystone_crystal_inst_v1';
   waystoneCrystalMat.onBeforeCompile = (shader) => {
