@@ -3,12 +3,13 @@
 // ============================================================================
 import * as THREE from 'three';
 import { clamp, lerp, COSMETICS, WATER_Y } from './config.js';
+import { makeFurBumpTex, buildFaceGlamGeometry } from './capybara3d-parts.js';
 import {
-  NECK_POS, BODY_Y, HAT_POS, makeFurBumpTex, makePlushPaletteManager,
-  makeFaceGlamManager, evalHeadFrame, buildTorsoGeometry, buildLegGeometry,
+  NECK_POS, BODY_Y, HAT_POS, makeCapyV2PaletteManager as makePlushPaletteManager,
+  makeFaceGlamManager, buildTorsoGeometry, buildLegGeometry,
   buildHeadGeometry, buildEarGeometry, buildSingleEyesOpenGeo, resolveEyeVariantSpec,
-  buildEyesClosedGeometry, buildSingMouthGeometry, buildFaceGlamGeometry, applyCelRimShader
-} from './capybara3d-parts.js';
+  buildEyesClosedGeometry, buildSingMouthGeometry, applyCelRimShader
+} from './capybara3d-v2.js';
 import { buildRigHats } from './capybara3d-hats.js';
 
 function makeContactShadow() {
@@ -82,11 +83,11 @@ function buildHeadAssembly(bodyPivot, mats) {
   const headMesh = new THREE.Mesh(buildHeadGeometry(), mats.plushMat);
   headMesh.castShadow = headMesh.receiveShadow = true;
   const earL = new THREE.Mesh(buildEarGeometry(-1), mats.plushMat);
-  earL.position.set(-0.34, 0.49, -0.18);
-  earL.rotation.set(-0.24, 0.32, 0.42);
+  earL.position.set(-0.26, 0.44, -0.14);
+  earL.rotation.set(-0.18, 0.25, 0.36);
   const earR = new THREE.Mesh(buildEarGeometry(1), mats.plushMat);
-  earR.position.set(0.34, 0.49, -0.18);
-  earR.rotation.set(-0.24, -0.32, -0.42);
+  earR.position.set(0.26, 0.44, -0.14);
+  earR.rotation.set(-0.18, -0.25, -0.36);
   const eyeGeos = {};
   const getEyeGeo = (specOrMk) => {
     const sp = resolveEyeVariantSpec(specOrMk);
@@ -103,7 +104,7 @@ function buildHeadAssembly(bodyPivot, mats) {
   const eyesClosedMesh = new THREE.Mesh(buildEyesClosedGeometry(), mats.eyeMat);
   eyesClosedMesh.visible = false;
   const singMouthMesh = new THREE.Mesh(buildSingMouthGeometry(), mats.hatMat);
-  singMouthMesh.position.copy(evalHeadFrame(0, -0.18, 0.036).p);
+  singMouthMesh.position.set(0, 0.055, 0.618);
   singMouthMesh.visible = false;
   const faceGlamMesh = new THREE.Mesh(buildFaceGlamGeometry(), mats.glamMat);
   const hatAnchor = new THREE.Group();
@@ -122,8 +123,8 @@ function buildLegAssembly(bodyPivot, plushMat) {
     return m;
   };
   return [
-    makeLeg(geoF, -0.31, 0.38), makeLeg(geoF, 0.31, 0.38),
-    makeLeg(geoB, -0.34, -0.45), makeLeg(geoB, 0.34, -0.45)
+    makeLeg(geoF, -0.21, 0.36), makeLeg(geoF, 0.21, 0.36),
+    makeLeg(geoB, -0.23, -0.46), makeLeg(geoB, 0.23, -0.46)
   ];
 }
 
