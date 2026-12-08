@@ -237,33 +237,6 @@ function createVisualRig(scene, app) {
     questMeshes
   );
 
-  // Hand-painted Quest Corkboard Flyers overlay mounted flush on both faces of prop_notice_board.glb
-  const boardPosterTex = new THREE.TextureLoader().load('./assets/capy/textures/notice_board_flyers.jpg');
-  boardPosterTex.colorSpace = THREE.SRGBColorSpace;
-  boardPosterTex.anisotropy = 4;
-  const posterFront = new THREE.PlaneGeometry(1.78, 1.16);
-  posterFront.translate(0, 1.88, 0.222);
-  const posterBack = new THREE.PlaneGeometry(1.78, 1.16);
-  posterBack.rotateY(Math.PI);
-  posterBack.translate(0, 1.88, 0.098);
-  const boardPosterGeo = BufferGeometryUtils.mergeGeometries([posterFront, posterBack], false);
-  posterFront.dispose();
-  posterBack.dispose();
-  const boardPosterInst = makeInst(
-    scene,
-    boardPosterGeo,
-    new THREE.MeshStandardMaterial({
-      map: boardPosterTex,
-      emissiveMap: boardPosterTex,
-      emissive: '#ffffff',
-      emissiveIntensity: 0.16,
-      roughness: 0.88,
-      metalness: 0.02
-    }),
-    QUEST_BOARDS.length,
-    questMeshes
-  );
-
   const guideArrow = new THREE.Mesh(
     qGeos.arrowGeo,
     new THREE.MeshStandardMaterial({ color: '#f6c867', emissive: '#ffaa22', emissiveIntensity: 0.28, roughness: 0.32, metalness: 0.35, transparent: true, opacity: 0.86 })
@@ -362,7 +335,7 @@ function createVisualRig(scene, app) {
   if (app.World) app.World.guideArrow = guideArrow;
   const visObj = {
     slimeInst, pufferInst, crabInst, teleRingInst, teleFillInst,
-    boardInst, boardPosterInst, bangInst, chestBaseInst, chestLidInst, chestGlbInst: null,
+    boardInst, bangInst, chestBaseInst, chestLidInst, chestGlbInst: null,
     boardGlb: null, slimeGlb: null, pufferGlb: null, crabGlb: null,
     portalInst, bubbleInst, bubbleHaloInst, pipInst, guideWispInst, guideArrow, keyAltar, storyStarInst,
     loreBaseInst, loreRuneInst, loreCoreInst, loreRingInst, questMeshes
@@ -491,7 +464,6 @@ function syncStaticVisuals(vis, appRef) {
     _dummy.scale.setScalar(1);
     _dummy.updateMatrix();
     if (vis.boardGlb) vis.boardGlb.setMatrixAt(bCount, _dummy.matrix);
-    if (vis.boardPosterInst) vis.boardPosterInst.setMatrixAt(bCount, _dummy.matrix);
     vis.boardInst.setMatrixAt(bCount++, _dummy.matrix);
     if (allBoardQ.some(q => q.boardId === b.id && !q.claimed)) {
       _dummy.position.set(b.x, gy + 3.25 + Math.sin(appRef.gTime * 3.8 + i) * 0.14, b.z);
@@ -503,15 +475,9 @@ function syncStaticVisuals(vis, appRef) {
   });
   if (vis.boardGlb) {
     vis.boardGlb.sync(bCount);
-    if (vis.boardPosterInst) {
-      vis.boardPosterInst.count = bCount;
-      vis.boardPosterInst.visible = bCount > 0;
-      if (bCount > 0) vis.boardPosterInst.instanceMatrix.needsUpdate = true;
-    }
   } else {
     vis.boardInst.count = bCount; vis.boardInst.visible = bCount > 0;
     if (bCount > 0) vis.boardInst.instanceMatrix.needsUpdate = true;
-    if (vis.boardPosterInst) vis.boardPosterInst.visible = false;
   }
   vis.bangInst.count = bangCount; vis.bangInst.visible = bangCount > 0;
   if (bangCount > 0) vis.bangInst.instanceMatrix.needsUpdate = true;

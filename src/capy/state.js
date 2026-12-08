@@ -34,16 +34,16 @@ export function surfaceY(x, z) {
     const topY = sampleTerrainY(_RS.x, _RS.z - 8.2);
     y = Math.max(y, lerp(botY, topY, u) + 0.14);
   }
-  // Walkable Mimi Boutique Stone Staircase ramp (rotated by _MS_YAW toward Mimi's Pavilion)
+  // Walkable Mimi Rose-Marble Boutique Terrace Steps (exact match to prop_mimi_stairs.glb)
   {
     const dx = x - _MS.x, dz = z - _MS.z;
     const lx = dx * _MS_COS - dz * _MS_SIN;
     const lz = dx * _MS_SIN + dz * _MS_COS;
-    if (Math.abs(lx) <= 2.65 && Math.abs(lz) <= 4.35) {
-      const u = clamp((4.35 - lz) / 8.7, 0, 1);
-      const botY = sampleTerrainY(_MS.x + _MS_SIN * 4.35, _MS.z + _MS_COS * 4.35);
-      const topY = sampleTerrainY(_MS.x - _MS_SIN * 4.35, _MS.z - _MS_COS * 4.35);
-      y = Math.max(y, lerp(botY, topY, u) + 0.12);
+    if (Math.abs(lx) <= 2.45 && lz >= 0.25 && lz <= 4.65) {
+      const u = clamp((4.55 - lz) / 4.2, 0, 1);
+      const botY = sampleTerrainY(_MS.x + _MS_SIN * 4.5, _MS.z + _MS_COS * 4.5) + 0.08;
+      const topY = botY + 0.56;
+      y = Math.max(y, lerp(botY, topY, u));
     }
   }
   return outerSurfaceY(x, z, y);

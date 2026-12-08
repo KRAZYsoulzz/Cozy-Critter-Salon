@@ -14,26 +14,6 @@ const _assetCache = new Map();
 const _dummy = new THREE.Object3D();
 const _tmpCol = new THREE.Color();
 let _hydrangeaBushAsset = null;
-let _picnicQuiltAsset = null;
-
-function getPicnicQuiltAsset() {
-  if (_picnicQuiltAsset) return _picnicQuiltAsset;
-  const tex = _texLoader.load('./assets/capy/textures/picnic_quilt.jpg');
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1.5, 1.25);
-  tex.anisotropy = 4;
-  const geo = new THREE.BoxGeometry(3.26, 0.052, 2.66);
-  geo.translate(0, 0.084, 0);
-  const mat = new THREE.MeshStandardMaterial({
-    map: tex,
-    roughness: 0.92,
-    metalness: 0.0,
-    envMapIntensity: 0.55
-  });
-  _picnicQuiltAsset = { geo, mat };
-  return _picnicQuiltAsset;
-}
 
 export const worldWindUniform = { value: 0 };
 
@@ -48,8 +28,8 @@ function tuneWorldMaterial(origMat, opts = {}) {
     mat.roughness = opts.roughness ?? 1.0;
     mat.metalness = opts.metalness ?? (mat.metalness ?? 0.04);
   } else if (mat.map) {
-    mat.metalness = opts.metalness ?? 0.03;
-    mat.roughness = opts.roughness ?? 0.82;
+    mat.metalness = opts.metalness ?? (mat.metalness ?? 0.03);
+    mat.roughness = opts.roughness ?? Math.max(mat.roughness ?? 0.82, 0.34);
   } else {
     if (opts.metalness !== undefined) mat.metalness = opts.metalness;
     if (opts.roughness !== undefined) mat.roughness = opts.roughness;
@@ -161,30 +141,6 @@ export function mountInstancedWorldProp(parent, id, placements, opts = {}) {
       parent.add(inst);
       created.push(inst);
       if (skipReflection && Array.isArray(skipBucket)) skipBucket.push(inst);
-    }
-    // Automatically drape hand-painted Sakura Gingham Quilt cloth on all picnic blankets!
-    if (id === 'prop_picnic_blanket') {
-      const { geo: qGeo, mat: qMat } = getPicnicQuiltAsset();
-      const qInst = new THREE.InstancedMesh(qGeo, qMat, placements.length);
-      qInst.castShadow = false;
-      qInst.receiveShadow = true;
-      qInst.name = 'picnic_quilt_overlay';
-      for (let i = 0; i < placements.length; i++) {
-        const p = placements[i];
-        const sx = (p.sx ?? p.s ?? 1) * scaleMul;
-        const sy = (p.sy ?? p.s ?? 1) * scaleMul;
-        const sz = (p.sz ?? p.s ?? 1) * scaleMul;
-        _dummy.position.set(p.x, (p.y ?? 0) + yOffset, p.z);
-        _dummy.rotation.set(p.rotX ?? 0, p.yaw ?? p.rotY ?? 0, p.rotZ ?? 0);
-        _dummy.scale.set(sx, sy, sz);
-        _dummy.updateMatrix();
-        qInst.setMatrixAt(i, _dummy.matrix);
-      }
-      qInst.instanceMatrix.needsUpdate = true;
-      qInst.computeBoundingSphere();
-      parent.add(qInst);
-      created.push(qInst);
-      if (skipReflection && Array.isArray(skipBucket)) skipBucket.push(qInst);
     }
     for (const fb of fallbackMeshes) {
       if (fb) fb.visible = false;

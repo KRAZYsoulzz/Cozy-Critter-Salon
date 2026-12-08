@@ -1373,70 +1373,31 @@ export function setupStaticWorld(scene, appRef, heightTex) {
     }
   }
   const mSt = WORLD_LAYOUT.MIMI_STAIRS;
-  const mStY = terrainY(mSt.x, mSt.z);
   const mStYaw = Math.abs(mSt.yaw);
   const mCos = Math.cos(mStYaw), mSin = Math.sin(mStYaw);
-  const mStCx = mSt.x + mSin * 1.40;
-  const mStCz = mSt.z + mCos * 1.40;
-  mountHeroLandmark(scene, 'prop_stone_stairs', [mStCx, mStY - 0.66, mStCz], {
-    yaw: mStYaw, scale: [0.88, 0.34, 0.90]
+  // Dedicated rose-marble & gilded balustrade garden stairs matched to Mimi's Rose Pavilion!
+  // Spans the actual 0.44m slope from courtyard (lz=+4.5, y=2.26) onto Mimi's terrace (lz=+0.4, y=2.69)
+  const mStCx = mSt.x + mSin * 2.45;
+  const mStCz = mSt.z + mCos * 2.45;
+  const mStBotY = terrainY(mSt.x + mSin * 4.5, mSt.z + mCos * 4.5);
+  mountHeroLandmark(scene, 'prop_mimi_stairs', [mStCx, mStBotY + 0.08, mStCz], {
+    yaw: mStYaw, scale: 1.0
   });
   for (const side of [-1, 1]) {
     appRef.Collision?.registerStatic?.({
       kind: 'obb',
-      x: mStCx + side * 2.66 * mCos,
-      z: mStCz - side * 2.66 * mSin,
-      hx: 0.44, hz: 2.75, yaw: mStYaw,
-      baseY: mStY - 1.5, topY: mStY + 2.2,
+      x: mStCx + side * 2.60 * mCos,
+      z: mStCz - side * 2.60 * mSin,
+      hx: 0.34, hz: 2.15, yaw: mStYaw,
+      baseY: mStBotY - 1.0, topY: mStBotY + 1.8,
       jumpable: false, camBlock: false, tag: 'stair_wall'
     });
   }
 
-  // 3. Cozy Village Matcha & Yuzu Tea Stall in East Market Plaza + Counter Tea Set & Lantern!
+  // 3. Handcrafted Village Matcha & Yuzu Tea Stand (rebuilt sculpted Blender GLB with cloth awning, stools & tea service!)
   const ts = WORLD_LAYOUT.TEA_STALL;
   const tsY = terrainY(ts.x, ts.z);
   mountHeroLandmark(scene, 'prop_tea_stall', [ts.x, tsY, ts.z], { yaw: ts.yaw, scale: 1.15 });
-  {
-    const teaClutter = new THREE.Group();
-    teaClutter.position.set(ts.x, tsY, ts.z);
-    teaClutter.rotation.y = ts.yaw;
-    teaClutter.scale.setScalar(1.15);
-    const cy = 1.40;
-    const teaParts = [
-      // Cedar serving tray + glazed teal ceramic teapot + arched brass handle & spout
-      { geo: new THREE.BoxGeometry(0.92, 0.05, 0.56), pos: [-0.88, cy + 0.025, 0.12], color: '#8d5538' },
-      { geo: new THREE.SphereGeometry(0.20, 12, 10), pos: [-1.05, cy + 0.20, 0.10], scale: [1.05, 0.85, 1.05], color: '#3b8c88' },
-      { geo: new THREE.CylinderGeometry(0.11, 0.13, 0.06, 12), pos: [-1.05, cy + 0.36, 0.10], color: '#2b6e6b' },
-      { geo: new THREE.SphereGeometry(0.045, 8, 6), pos: [-1.05, cy + 0.41, 0.10], color: '#e6b85c' },
-      { geo: new THREE.TorusGeometry(0.18, 0.022, 6, 14, Math.PI), pos: [-1.05, cy + 0.35, 0.10], color: '#d4a24c' },
-      { geo: new THREE.CylinderGeometry(0.03, 0.055, 0.22, 8), pos: [-0.84, cy + 0.24, 0.10], rot: [0, 0, -0.78], color: '#3b8c88' },
-      // Two cream ceramic matcha cups with vibrant green matcha tops
-      { geo: new THREE.CylinderGeometry(0.085, 0.065, 0.13, 12), pos: [-0.66, cy + 0.11, 0.20], color: '#fff8ec' },
-      { geo: new THREE.CylinderGeometry(0.072, 0.072, 0.02, 10), pos: [-0.66, cy + 0.165, 0.20], color: '#70b84c' },
-      { geo: new THREE.CylinderGeometry(0.085, 0.065, 0.13, 12), pos: [-0.56, cy + 0.11, -0.02], color: '#fff8ec' },
-      { geo: new THREE.CylinderGeometry(0.072, 0.072, 0.02, 10), pos: [-0.56, cy + 0.165, -0.02], color: '#70b84c' },
-      // Tiered Yuzu & Sakura Mochi pastry plate on right counter
-      { geo: new THREE.CylinderGeometry(0.32, 0.24, 0.05, 16), pos: [0.92, cy + 0.03, 0.10], color: '#fff4e6' },
-      { geo: new THREE.SphereGeometry(0.11, 10, 8), pos: [0.82, cy + 0.12, 0.14], scale: [1, 0.72, 1], color: '#ff9ebb' },
-      { geo: new THREE.SphereGeometry(0.11, 10, 8), pos: [1.02, cy + 0.12, 0.14], scale: [1, 0.72, 1], color: '#9bf6c4' },
-      { geo: new THREE.SphereGeometry(0.11, 10, 8), pos: [0.92, cy + 0.12, -0.04], scale: [1, 0.72, 1], color: '#ffd166' },
-      { geo: new THREE.SphereGeometry(0.11, 10, 8), pos: [0.92, cy + 0.23, 0.06], scale: [1.05, 0.9, 1.05], color: '#ffa62b' },
-      // Warm hanging paper lantern under left awning eave
-      { geo: new THREE.CylinderGeometry(0.016, 0.016, 0.32, 6), pos: [-1.72, 2.52, 0.82], color: '#6b4226' },
-      { geo: new THREE.SphereGeometry(0.20, 12, 10), pos: [-1.72, 2.24, 0.82], scale: [0.92, 1.18, 0.92], color: '#fff1c9' },
-      { geo: new THREE.CylinderGeometry(0.11, 0.11, 0.06, 10), pos: [-1.72, 2.46, 0.82], color: '#4a3028' },
-      { geo: new THREE.CylinderGeometry(0.10, 0.10, 0.06, 10), pos: [-1.72, 2.02, 0.82], color: '#4a3028' }
-    ];
-    const clutterMesh = new THREE.Mesh(
-      mergeParts(teaParts),
-      applyCelRimShader(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0.08 }), { rimStrength: 0.18 })
-    );
-    teaParts.forEach(p => p.geo.dispose());
-    clutterMesh.castShadow = true;
-    clutterMesh.receiveShadow = true;
-    teaClutter.add(clutterMesh);
-    scene.add(teaClutter);
-  }
   appRef.Collision?.registerStatic?.({
     kind: 'obb', x: ts.x, z: ts.z, hx: 2.5, hz: 1.2, yaw: ts.yaw,
     baseY: tsY - 0.5, topY: tsY + 3.6, jumpable: false, camBlock: true, tag: 'tea_stall'
@@ -2869,7 +2830,8 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
          float edgeTaper = 1.0 - smoothstep(38.0, 60.0, edgeDist);
          float inPavilion = length(worldXZ - vec2(${WORLD_LAYOUT.MIMI_PAVILION.x.toFixed(1)}, ${WORLD_LAYOUT.MIMI_PAVILION.z.toFixed(1)})) < 6.4 ? 1.0 : 0.0;
          float inRyokan = (abs(worldXZ.x) < 13.0 && abs(worldXZ.y - (${WORLD_LAYOUT.RYOKAN.z.toFixed(1)})) < 9.5) ? 1.0 : 0.0;
-         float hide = (groundY < ${WATER_Y.toFixed(2)} + 0.35 || grassMask < 0.36 || pathMask > 0.24 || length(worldXZ) < 17.5 || inPavilion > 0.5 || inRyokan > 0.5 || edgeTaper <= 0.02) ? 0.0 : 1.0;
+         float inPicnic = (length(worldXZ - vec2(10.0, 35.0)) < 2.4 || length(worldXZ - vec2(-35.0, 30.0)) < 2.4) ? 1.0 : 0.0;
+         float hide = (groundY < ${WATER_Y.toFixed(2)} + 0.35 || grassMask < 0.36 || pathMask > 0.24 || length(worldXZ) < 17.5 || inPavilion > 0.5 || inRyokan > 0.5 || inPicnic > 0.5 || edgeTaper <= 0.02) ? 0.0 : 1.0;
          float h = clamp(position.y / 0.64, 0.0, 1.0);
          vBladeH = h;
          transformed.y *= aSeed.y * (0.9 + 0.25 * fract(tuftHash * 7.13)) * edgeTaper;
@@ -3797,19 +3759,19 @@ export function initWorld() {
   }
 
   if (!pearlGeoShared) {
-    pearlGeoShared = new THREE.SphereGeometry(0.42, 18, 14);
+    pearlGeoShared = new THREE.SphereGeometry(0.32, 18, 14);
     pearlGeoShared.scale(1.0, 1.06, 1.0);
   }
   if (!pearlMatShared) {
     pearlMatShared = new THREE.MeshPhysicalMaterial({
       color: '#ffffff',
-      clearcoat: 0.38,
-      clearcoatRoughness: 0.22,
-      iridescence: 0.55,
-      roughness: 0.24,
-      envMapIntensity: 0.65,
+      clearcoat: 0.35,
+      clearcoatRoughness: 0.24,
+      iridescence: 0.52,
+      roughness: 0.26,
+      envMapIntensity: 0.62,
       emissive: '#ffffff',
-      emissiveIntensity: 0.16
+      emissiveIntensity: 0.18
     });
     pearlMatShared.customProgramCacheKey = () => 'pearl_inst_emissive_v1';
     pearlMatShared.onBeforeCompile = (shader) => {
@@ -3825,9 +3787,9 @@ export function initWorld() {
   // Delicate orbiting brushed-gold celestial star-filigree ring around every Dewdrop Pearl!
   if (!pearlHaloGeoShared) {
     const hParts = [
-      { geo: new THREE.TorusGeometry(0.62, 0.032, 8, 28), rot: [Math.PI / 2, 0, 0], color: '#f6c867' },
-      { geo: new THREE.OctahedronGeometry(0.11, 0), pos: [0.62, 0, 0], scale: [1.0, 1.35, 0.55], color: '#fff3b0' },
-      { geo: new THREE.OctahedronGeometry(0.085, 0), pos: [-0.62, 0, 0], scale: [1.0, 1.25, 0.55], color: '#ffd166' }
+      { geo: new THREE.TorusGeometry(0.47, 0.022, 8, 28), rot: [Math.PI / 2, 0, 0], color: '#f6c867' },
+      { geo: new THREE.OctahedronGeometry(0.082, 0), pos: [0.47, 0, 0], scale: [1.0, 1.35, 0.55], color: '#fff3b0' },
+      { geo: new THREE.OctahedronGeometry(0.066, 0), pos: [-0.47, 0, 0], scale: [1.0, 1.25, 0.55], color: '#ffd166' }
     ];
     pearlHaloGeoShared = mergeParts(hParts);
     hParts.forEach(p => p.geo.dispose());

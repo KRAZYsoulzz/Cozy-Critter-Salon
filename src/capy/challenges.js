@@ -14,47 +14,121 @@ import { initActivities } from './activities.js';
 export const TOTEM_DEFS = WORLD_LAYOUT.TOTEMS;
 export { PHOTO_SPOTS, FISHING_SPOTS, FISH_CATALOG, DUCKLING_SPOTS, SHRINE_BELL_PUZZLES } from './activities.js';
 
+const _totemTexLoader = new THREE.TextureLoader();
+const _totemRockDiff = _totemTexLoader.load('./assets/capy/textures/rock_diff.jpg');
+_totemRockDiff.colorSpace = THREE.SRGBColorSpace;
+_totemRockDiff.wrapS = _totemRockDiff.wrapT = THREE.RepeatWrapping;
+_totemRockDiff.repeat.set(1.6, 1.6);
+const _totemRockNor = _totemTexLoader.load('./assets/capy/textures/rock_nor.jpg');
+_totemRockNor.colorSpace = THREE.NoColorSpace;
+_totemRockNor.wrapS = _totemRockNor.wrapT = THREE.RepeatWrapping;
+_totemRockNor.repeat.set(1.6, 1.6);
+const _totemRuneTex = _totemTexLoader.load('./assets/capy/textures/lore_rune_medallion.png');
+_totemRuneTex.colorSpace = THREE.SRGBColorSpace;
+
 function makeTotemMesh(def) {
   const colHex = def.col || '#ffd166';
   const g = new THREE.Group();
-  const baseMat = new THREE.MeshStandardMaterial({ color: '#efe6dd', roughness: 0.72 });
-  const accentMat = new THREE.MeshStandardMaterial({ color: colHex, roughness: 0.48 });
-  const gemMat = new THREE.MeshStandardMaterial({ color: colHex, emissive: colHex, emissiveIntensity: 0.32, roughness: 0.34 });
-  const goldMat = new THREE.MeshStandardMaterial({ color: '#ffd166', roughness: 0.30, metalness: 0.45 });
-  const haloMat = new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: colHex, emissiveIntensity: 0.24, roughness: 0.32, metalness: 0.42 });
+  const stoneMat = new THREE.MeshStandardMaterial({
+    color: '#c9c1ba',
+    map: _totemRockDiff,
+    normalMap: _totemRockNor,
+    normalScale: new THREE.Vector2(0.65, 0.65),
+    roughness: 0.86,
+    metalness: 0.04
+  });
+  const darkStoneMat = new THREE.MeshStandardMaterial({
+    color: '#8f8794',
+    map: _totemRockDiff,
+    normalMap: _totemRockNor,
+    normalScale: new THREE.Vector2(0.70, 0.70),
+    roughness: 0.88,
+    metalness: 0.04
+  });
+  const gemMat = new THREE.MeshStandardMaterial({
+    color: colHex,
+    emissive: colHex,
+    emissiveIntensity: 0.42,
+    roughness: 0.28,
+    metalness: 0.14
+  });
+  const goldMat = new THREE.MeshStandardMaterial({ color: '#e2b55a', roughness: 0.34, metalness: 0.58 });
+  const haloMat = new THREE.MeshStandardMaterial({
+    color: '#ffd166',
+    emissive: colHex,
+    emissiveIntensity: 0.26,
+    roughness: 0.32,
+    metalness: 0.45
+  });
 
-  const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.38, 0.72, 8), baseMat);
-  ped.position.y = 0.36;
-  const col = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.80, 1.88, 8), baseMat);
-  col.position.y = 1.62;
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.76, 0.32, 8), accentMat);
-  band.position.y = 1.55;
-  const trim = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.10, 8, 16), goldMat);
-  trim.rotation.x = Math.PI / 2; trim.position.y = 2.50;
+  // Stepped carved granite shrine plinth + tapered carved monolith + temple cornice eaves!
+  const ped1 = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.38, 0.34, 8), darkStoneMat);
+  ped1.position.y = 0.17;
+  const ped2 = new THREE.Mesh(new THREE.CylinderGeometry(0.94, 1.08, 0.26, 8), stoneMat);
+  ped2.position.y = 0.46;
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.72, 1.88, 8), stoneMat);
+  shaft.position.y = 1.50;
+  const bandBot = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.78, 0.14, 8), goldMat);
+  bandBot.position.y = 0.68;
+  const bandTop = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.62, 0.14, 8), goldMat);
+  bandTop.position.y = 2.34;
+  const eaves = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 1.02, 0.22, 8), darkStoneMat);
+  eaves.position.y = 2.52;
+  const trim = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.065, 8, 20), goldMat);
+  trim.rotation.x = Math.PI / 2; trim.position.y = 2.66;
+
+  // 4 faceted biome-tinted guardian crystal shards nestled around the stone base
+  const shardGeo = new THREE.CylinderGeometry(0.02, 0.16, 0.72, 5);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * TAU + 0.4;
+    const sh = new THREE.Mesh(shardGeo, gemMat);
+    sh.position.set(Math.cos(a) * 0.96, 0.56, Math.sin(a) * 0.96);
+    sh.rotation.set(Math.sin(a) * 0.28, a, -Math.cos(a) * 0.28);
+    g.add(sh);
+  }
+
+  // Glowing carved rune crests mounted on 4 sides of the stone shaft
+  const runeMat = new THREE.MeshStandardMaterial({
+    map: _totemRuneTex,
+    emissiveMap: _totemRuneTex,
+    emissive: colHex,
+    emissiveIntensity: 0.78,
+    transparent: true,
+    alphaTest: 0.05,
+    depthWrite: false
+  });
+  const runeGeo = new THREE.PlaneGeometry(0.68, 0.68);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * TAU;
+    const rM = new THREE.Mesh(runeGeo, runeMat);
+    rM.position.set(Math.sin(a) * 0.62, 1.52, Math.cos(a) * 0.62);
+    rM.rotation.y = a;
+    g.add(rM);
+  }
 
   // Biome-distinct totem crown geometry!
   let gem;
   if (def.mode === 'spotlight') {
-    gem = new THREE.Mesh(new THREE.IcosahedronGeometry(0.62, 1), gemMat); // Disco ball
+    gem = new THREE.Mesh(new THREE.IcosahedronGeometry(0.56, 1), gemMat); // Disco crystal
   } else if (def.mode === 'boulders') {
-    gem = new THREE.Mesh(new THREE.DodecahedronGeometry(0.60, 0), gemMat); // Alpine crystal
+    gem = new THREE.Mesh(new THREE.DodecahedronGeometry(0.56, 0), gemMat); // Alpine crystal
   } else if (def.mode === 'gusts') {
-    gem = new THREE.Mesh(new THREE.TorusKnotGeometry(0.42, 0.13, 36, 8), gemMat); // Wind swirl
+    gem = new THREE.Mesh(new THREE.TorusKnotGeometry(0.40, 0.12, 36, 8), gemMat); // Wind swirl
   } else {
-    gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.58, 0), gemMat);
+    gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.54, 0), gemMat);
     gem.scale.set(0.85, 1.35, 0.85);
   }
-  gem.position.y = 3.30;
+  gem.position.y = 3.38;
 
-  const halo = new THREE.Mesh(new THREE.TorusGeometry(0.96, 0.065, 8, 24), haloMat);
-  halo.position.y = 3.30;
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(0.90, 0.055, 8, 24), haloMat);
+  halo.position.y = 3.38;
 
   // Ground biome aura ring around the totem base so it reads from far away
-  const baseAuraMat = new THREE.MeshBasicMaterial({ color: colHex, transparent: true, opacity: 0.55 });
-  const baseAura = new THREE.Mesh(new THREE.TorusGeometry(1.72, 0.07, 8, 28).rotateX(Math.PI / 2), baseAuraMat);
-  baseAura.position.y = 0.14;
+  const baseAuraMat = new THREE.MeshBasicMaterial({ color: colHex, transparent: true, opacity: 0.50 });
+  const baseAura = new THREE.Mesh(new THREE.TorusGeometry(1.68, 0.06, 8, 28).rotateX(Math.PI / 2), baseAuraMat);
+  baseAura.position.y = 0.10;
 
-  g.add(ped, col, band, trim, gem, halo, baseAura);
+  g.add(ped1, ped2, shaft, bandBot, bandTop, eaves, trim, gem, halo, baseAura);
   g.userData = { gem, halo, gemMat, haloMat, baseAura, baseAuraMat };
   return g;
 }
