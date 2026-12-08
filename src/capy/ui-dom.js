@@ -97,15 +97,13 @@ function btn(act, innerHtml, cls = '', extra = '') {
   return `<button type="button" tabindex="-1" data-ui-interactive="1" data-act="${esc(act)}" class="btn-ui ${cls}" ${extra}>${innerHtml}</button>`;
 }
 
-// Crisp lightweight vector glyphs tuned for translucent glass overworld HUD
-function svgRubyHeart(filled = true, size = 14) {
+// Hand-painted faceted ruby heart badge for the translucent glass overworld HUD
+function svgRubyHeart(filled = true, size = 15) {
+  const px = Math.round(size * 1.14);
   if (filled) {
-    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">` +
-      `<path d="M12 20.6s-7.6-4.8-9-9.7C1.8 7.3 4.5 4.2 7.9 4.2c1.9 0 3.4 1 4.1 2.3.7-1.3 2.2-2.3 4.1-2.3 3.4 0 6.1 3.1 4.9 6.7-1.4 4.9-9 9.7-9 9.7z" fill="#FF5D8F" stroke="rgba(42,14,26,0.55)" stroke-width="1.2" stroke-linejoin="round"/>` +
-      `<path d="M6.7 7.9c.5-.9 1.5-1.4 2.4-1.1" fill="none" stroke="rgba(255,244,248,0.85)" stroke-width="1.7" stroke-linecap="round"/></svg>`;
+    return `<img class="ui-icon-img hud-heart-img" src="./assets/capy/ui/icons/heart.png" width="${px}" height="${px}" alt="" aria-hidden="true" draggable="false">`;
   }
-  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">` +
-    `<path d="M12 20.6s-7.6-4.8-9-9.7C1.8 7.3 4.5 4.2 7.9 4.2c1.9 0 3.4 1 4.1 2.3.7-1.3 2.2-2.3 4.1-2.3 3.4 0 6.1 3.1 4.9 6.7-1.4 4.9-9 9.7-9 9.7z" fill="rgba(255,244,232,0.12)" stroke="rgba(255,244,232,0.34)" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
+  return `<img class="ui-icon-img hud-heart-img is-empty" src="./assets/capy/ui/icons/heart.png" width="${px}" height="${px}" alt="" aria-hidden="true" draggable="false">`;
 }
 
 function svgCompassPointer(size = 15) {
@@ -819,6 +817,7 @@ function syncTitle(ui, app) {
     `  ${btn('toggleSound', svgSoundGlyph(SFX.muted, 17), 'glass icon-circle', `title="${SFX.muted ? 'Unmute Sound' : 'Mute Sound'}"`)}`,
     '</div>',
     '<div class="title-emblem">',
+    '  <img class="title-crest-img" src="./assets/capy/ui/title_crest.png" alt="" aria-hidden="true" draggable="false">',
     '  <div class="title-kicker">Capybara &amp; The</div>',
     '  <h1 class="title-main">Sparkle Springs</h1>',
     '  <div class="title-divider"><span class="title-divider-line"></span><span class="title-divider-gem"></span><span class="title-divider-line"></span></div>',
@@ -1619,7 +1618,14 @@ function buildMapLandmarksSvg() {
     stamp('lighthouse', lh.x, lh.z, 134),
     // Sparkle Springs Spa Town central hot spring & Grand Ryokan Bathhouse
     stamp('onsen', 0, 10, 118),
-    stamp('ryokan', 0, -68, 138)
+    stamp('ryokan', 0, -68, 138),
+    // Storybook cartography ocean & border ornaments (sailboat, curling waves, drifting clouds)
+    stamp('sailboat', 985, 168, 165),
+    stamp('waves', 592, 650, 155),
+    stamp('waves', 960, 720, 132),
+    stamp('cloud', -990, -920, 195),
+    stamp('cloud', 975, -955, 185),
+    stamp('cloud', -985, 840, 175)
   ].join('');
 }
 

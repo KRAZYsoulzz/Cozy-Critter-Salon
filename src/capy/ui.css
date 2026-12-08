@@ -356,8 +356,22 @@
   font-size: 13px;
 }
 
-.btn-ui.icon-circle svg {
+.btn-ui.icon-circle svg,
+.btn-ui.icon-circle .ui-icon-img {
   filter: drop-shadow(0 1px 2px rgba(10, 6, 16, 0.45));
+}
+
+.ui-icon-img {
+  display: inline-block;
+  object-fit: contain;
+  vertical-align: middle;
+  flex-shrink: 0;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px rgba(32, 16, 20, 0.24));
+}
+
+.hud-heart-img.is-empty {
+  filter: grayscale(1) brightness(0.65) opacity(0.35);
 }
 
 .btn-key-hint {
@@ -411,7 +425,14 @@
   align-items: center;
   text-align: center;
   pointer-events: none;
-  margin-top: 6px;
+  margin-top: 2px;
+}
+
+.title-crest-img {
+  width: clamp(220px, 28vw, 340px);
+  height: auto;
+  margin-bottom: 2px;
+  filter: drop-shadow(0 4px 12px rgba(24, 14, 28, 0.44));
 }
 
 .title-kicker {

@@ -310,6 +310,11 @@ const ICONS = {
     <circle cx="9.2" cy="12.5" r="1.1" fill="${INK}"/><circle cx="14.8" cy="12.5" r="1.1" fill="${INK}"/>`
 };
 
+const PAINTED_ICONS = new Set([
+  'heart', 'pearl', 'token', 'key', 'yuzu', 'map', 'closet', 'waystone',
+  'trophy', 'chest', 'questBang', 'sparkles', 'fur', 'makeup', 'blush', 'hat'
+]);
+
 export function speciesIconName(species) {
   const s = String(species || 'capy');
   return ICONS[s] ? s : 'squishy';
@@ -317,6 +322,11 @@ export function speciesIconName(species) {
 
 export function iconSvg(name = 'sparkles', opts = {}) {
   const size = Math.max(10, Number(opts.size) || 20);
+  if (PAINTED_ICONS.has(name)) {
+    const px = Math.round(size * 1.12);
+    const cls = opts.className ? `ui-icon-img ${escapeAttr(opts.className)}` : 'ui-icon-img';
+    return `<img class="${cls}" src="./assets/capy/ui/icons/${escapeAttr(name)}.png" width="${px}" height="${px}" alt="" aria-hidden="true" draggable="false" data-icon="${escapeAttr(name)}">`;
+  }
   const cls = opts.className ? ` class="${escapeAttr(opts.className)}"` : '';
   const color = opts.color ? escapeAttr(opts.color) : '';
   const fn = ICONS[name] || ICONS.sparkles;
