@@ -221,10 +221,10 @@ const BIOME_PALETTES = {
     fogDensity: 0.00072, cavern: 0.0
   },
   cavern: {
-    zenith: '#140b2e', horizon: '#3a206b', glow: '#6d45a8', fog: '#2c1d4d',
+    zenith: '#100826', horizon: '#2a1654', glow: '#5a3696', fog: '#231542',
     cloudLit: '#9a7fd1', cloudShade: '#3e296e', beam: '#9cd8ff',
-    hemiSky: '#8a6fe0', hemiGround: '#3e2b6b',
-    fogDensity: 0.00105, cavern: 1.0
+    hemiSky: '#886ce0', hemiGround: '#36245e',
+    fogDensity: 0.0046, cavern: 1.0
   },
   forest: {
     zenith: '#1e6e64', horizon: '#b8dfc6', glow: '#d8f5ba', fog: '#a6d2ba',
@@ -239,10 +239,10 @@ const BIOME_PALETTES = {
     fogDensity: 0.00054, cavern: 0.0
   },
   grotto: {
-    zenith: '#10092a', horizon: '#3e2178', glow: '#7b4cd9', fog: '#291a4d',
+    zenith: '#0d0724', horizon: '#2e1760', glow: '#683cc4', fog: '#211342',
     cloudLit: '#a88de8', cloudShade: '#3d286e', beam: '#a3e8ff',
-    hemiSky: '#9f85f2', hemiGround: '#3d2c66',
-    fogDensity: 0.00095, cavern: 1.0
+    hemiSky: '#987ef0', hemiGround: '#34245a',
+    fogDensity: 0.0042, cavern: 1.0
   },
   peaks: {
     zenith: '#1866c2', horizon: '#d4eefc', glow: '#e6fbff', fog: '#c8e4f5',
@@ -1881,6 +1881,117 @@ export function createAtmosphere(scene, engine, App, heightTex) {
   scene.add(nightFireflies);
 
   // ============================================================================
+  // 6B. LIVING BIOME WEATHER PARTICLES (FALLING SNOW, SAKURA PETALS, FOREST MOTES, CAVE STARDUST, SPORES!)
+  // ============================================================================
+  const weatherCount = 920;
+  const weatherGeo = new THREE.BufferGeometry();
+  const wPos = new Float32Array(weatherCount * 3);
+  const wSeed = new Float32Array(weatherCount * 4);
+  for (let i = 0; i < weatherCount; i++) {
+    wPos[i * 3] = (ptRng() * 2 - 1) * 24;
+    wPos[i * 3 + 1] = ptRng() * 18;
+    wPos[i * 3 + 2] = (ptRng() * 2 - 1) * 24;
+    wSeed[i * 4] = ptRng() * 16.0;          // phase
+    wSeed[i * 4 + 1] = 0.72 + ptRng() * 1.0; // speed mul
+    wSeed[i * 4 + 2] = 0.75 + ptRng() * 1.1; // size mul
+    wSeed[i * 4 + 3] = ptRng();              // color variant
+  }
+  weatherGeo.setAttribute('position', new THREE.BufferAttribute(wPos, 3));
+  weatherGeo.setAttribute('aSeed', new THREE.BufferAttribute(wSeed, 4));
+  const weatherUniforms = {
+    uTime: { value: 0 },
+    uCamPos: { value: new THREE.Vector3() },
+    uSnow: { value: 0 },
+    uPetal: { value: 0 },
+    uForest: { value: 0 },
+    uCave: { value: 0 },
+    uSpore: { value: 0 }
+  };
+  const biomeWeather = new THREE.Points(
+    weatherGeo,
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+      uniforms: weatherUniforms,
+      vertexShader: `
+        uniform float uTime;
+        uniform vec3 uCamPos;
+        uniform float uSnow;
+        uniform float uPetal;
+        uniform float uForest;
+        uniform float uCave;
+        uniform float uSpore;
+        attribute vec4 aSeed;
+        varying vec3 vCol;
+        varying float vAlpha;
+        varying float vSnowMix;
+        varying float vSpin;
+        void main() {
+          float wActive = max(max(uSnow, uPetal), max(uForest, max(uCave, uSpore)));
+          vSnowMix = uSnow;
+          vSpin = uTime * (1.8 + aSeed.y) + aSeed.x;
+          float spanXZ = 48.0;
+          float spanY = 18.0;
+          // Snow falls briskly, petals drift diagonally, forest/cave/spores float dreamily!
+          float fallSpd = uSnow * 3.4 + uPetal * 1.65 - uSpore * 0.65 + uForest * 0.35 + uCave * 0.25;
+          float windX = uSnow * 1.8 + uPetal * 2.4 + uForest * 0.55;
+          float windZ = uSnow * 1.0 + uPetal * 1.3 + uSpore * 0.4;
+          vec3 p = position;
+          p.x += uTime * windX * aSeed.y + sin(uTime * (1.3 + aSeed.y * 0.5) + aSeed.x) * (1.4 + uPetal * 1.2);
+          p.z += uTime * windZ * aSeed.y + cos(uTime * (1.1 + aSeed.y * 0.4) + aSeed.x * 1.3) * (1.4 + uPetal * 1.1);
+          p.y -= uTime * fallSpd * aSeed.y;
+          p.x = mod(p.x - uCamPos.x + spanXZ * 0.5, spanXZ) - spanXZ * 0.5 + uCamPos.x;
+          p.z = mod(p.z - uCamPos.z + spanXZ * 0.5, spanXZ) - spanXZ * 0.5 + uCamPos.z;
+          p.y = mod(p.y - (uCamPos.y - 5.0), spanY) + (uCamPos.y - 5.0);
+
+          vec3 colSnow = mix(vec3(0.95, 0.985, 1.0), vec3(1.0, 1.0, 1.0), aSeed.w);
+          vec3 colPetal = mix(vec3(1.0, 0.72, 0.85), vec3(1.0, 0.93, 0.96), aSeed.w);
+          vec3 colForest = mix(vec3(0.84, 1.0, 0.62), vec3(1.0, 0.96, 0.65), aSeed.w);
+          vec3 colCave = mix(vec3(0.76, 0.58, 1.0), vec3(0.45, 0.96, 0.95), aSeed.w);
+          vec3 colSpore = mix(vec3(0.50, 1.0, 0.86), vec3(1.0, 0.72, 0.92), aSeed.w);
+          vec3 blended = colSnow * uSnow + colPetal * uPetal + colForest * uForest + colCave * uCave + colSpore * uSpore;
+          vCol = blended / max(uSnow + uPetal + uForest + uCave + uSpore, 0.001);
+
+          vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
+          float dist = length(p.xz - uCamPos.xz);
+          float fade = (1.0 - smoothstep(16.0, 23.5, dist)) * smoothstep(0.6, 2.0, -mvPosition.z);
+          float twinkle = 0.68 + 0.32 * sin(uTime * 3.2 + aSeed.x * 2.0);
+          vAlpha = wActive * fade * mix(twinkle, 0.98, uSnow);
+          float basePx = mix(84.0, 152.0, uSnow + uPetal * 0.65);
+          gl_PointSize = clamp(aSeed.z * (basePx / max(-mvPosition.z, 1.0)) * step(0.01, wActive), 0.0, 24.0);
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vCol;
+        varying float vAlpha;
+        varying float vSnowMix;
+        varying float vSpin;
+        void main() {
+          if (vAlpha < 0.015) discard;
+          vec2 p = gl_PointCoord * 2.0 - 1.0;
+          float cs = cos(vSpin), sn = sin(vSpin);
+          vec2 rp = vec2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
+          // Soft snowflake disc + subtle 6-spoke frost glimmer when snowing; oval petal/glow orb otherwise
+          float r = length(p);
+          float softOrb = smoothstep(1.0, 0.15, r);
+          float petalShape = smoothstep(0.95, 0.25, length(vec2(rp.x * 1.0, rp.y * 1.55)));
+          float flake = softOrb * (0.78 + 0.22 * cos(atan(rp.y, rp.x) * 6.0));
+          float shape = mix(petalShape, flake, vSnowMix);
+          float a = shape * vAlpha;
+          if (a < 0.02) discard;
+          gl_FragColor = vec4(vCol, a * 0.92);
+        }
+      `
+    })
+  );
+  biomeWeather.frustumCulled = false;
+  biomeWeather.renderOrder = 5;
+  biomeWeather.visible = false;
+  scene.add(biomeWeather);
+
+  // ============================================================================
   // 7. UPDATE & QUALITY SCALING
   // ============================================================================
   const cZenith = new THREE.Color();
@@ -2083,6 +2194,7 @@ export function createAtmosphere(scene, engine, App, heightTex) {
     steamUniforms.uTime.value = t;
     sparkleUniforms.uTime.value = t;
     nightFfUniforms.uTime.value = t;
+    weatherUniforms.uTime.value = t;
     hubWfUniforms.uTime.value = t;
 
     // Smooth Time-of-Day Transition (or optional slow natural sky drift)
@@ -2275,6 +2387,7 @@ export function createAtmosphere(scene, engine, App, heightTex) {
     skyDome.position.set(camX, 0, camZ);
     sparkleUniforms.uCamPos.value.copy(camera.position);
     nightFfUniforms.uCamPos.value.copy(camera.position);
+    weatherUniforms.uCamPos.value.copy(camera.position);
 
     const pArr = puffyInst.instanceMatrix.array;
     for (let i = 0; i < puffyCount; i++) {
@@ -2349,6 +2462,23 @@ export function createAtmosphere(scene, engine, App, heightTex) {
     skyUniforms.uGlow.value.lerp(cGlow, k);
     skyUniforms.uFogColor.value.lerp(cFog, k);
     skyUniforms.uCavern.value += (pal.cavern - skyUniforms.uCavern.value) * k;
+
+    // Hide daytime outdoor sky clouds when inside underground Cavern / Geode Grotto!
+    const hideCloudsInCave = skyUniforms.uCavern.value > 0.45;
+    puffyInst.visible = !hideCloudsInCave;
+    cirrusInst.visible = !hideCloudsInCave;
+
+    // Smoothly blend Live Biome Weather (Snow in Peaks, Petals in Meadow/Hills, Motes in Forest, Stardust in Caves, Spores in Marsh/Canyon!)
+    const wk = snapNow ? 1.0 : Math.min(1.0, dt * 2.8);
+    weatherUniforms.uSnow.value   += ((b === 'peaks' ? 1.0 : 0.0) - weatherUniforms.uSnow.value) * wk;
+    weatherUniforms.uPetal.value  += (((b === 'meadow' || b === 'hills') ? 1.0 : 0.0) - weatherUniforms.uPetal.value) * wk;
+    weatherUniforms.uForest.value += ((b === 'forest' ? 1.0 : 0.0) - weatherUniforms.uForest.value) * wk;
+    weatherUniforms.uCave.value   += (((b === 'cavern' || b === 'grotto') ? 1.0 : 0.0) - weatherUniforms.uCave.value) * wk;
+    weatherUniforms.uSpore.value  += (((b === 'marsh' || b === 'canyon') ? 1.0 : 0.0) - weatherUniforms.uSpore.value) * wk;
+    biomeWeather.visible = (
+      weatherUniforms.uSnow.value + weatherUniforms.uPetal.value +
+      weatherUniforms.uForest.value + weatherUniforms.uCave.value + weatherUniforms.uSpore.value
+    ) > 0.02;
 
     cloudUniforms.uLitCol.value.lerp(cCloudLit, k);
     cloudUniforms.uShadeCol.value.lerp(cCloudShade, k);

@@ -1240,9 +1240,20 @@ export function setupStaticWorld(scene, appRef, heightTex) {
          vec3 colPath  = uColPath * richTex(pathDiff);
          vec3 colRock  = rockTint * richTex(rockDiff);
 
-         // Lush velvety moss shoulders draping across upper rock ledges & waterfall cliffs!
+         // Make Caves rocky underground slate, Alpine Peaks crisp bright snow & Forest lush deep mossy floor!
+         float isCaveFloor = clamp(step(abs(bCode - 4.0), 0.4) + step(abs(bCode - 7.0), 0.4), 0.0, 1.0);
+         float isSnowPeak  = step(abs(bCode - 8.0), 0.4) * smoothstep(1.2, 4.2, vTerrainWPos.y);
+         float isForestFl  = step(abs(bCode - 5.0), 0.4);
+         vec3 caveSlateCol = vec3(0.28, 0.22, 0.40) * richTex(rockDiff) * (0.86 + 0.16 * macroVar);
+         vec3 alpineSnowCol = vec3(0.93, 0.965, 1.0) * (0.94 + 0.07 * macroVar + (sandDiff.r - 0.5) * 0.08);
+         colGrass = mix(colGrass, caveSlateCol, isCaveFloor * 0.90);
+         colGrass = mix(colGrass, alpineSnowCol, isSnowPeak * 0.94);
+         colGrass = mix(colGrass, colGrass * vec3(0.76, 0.90, 0.74), isForestFl * 0.65);
+
+         // Lush velvety moss shoulders draping across upper rock ledges & waterfall cliffs (snow caps on peaks!)
          float mossCap = smoothstep(0.40, 0.78, tNormW.y) * (0.48 + 0.52 * sin(vTerrainWPos.x * 0.14 + vTerrainWPos.z * 0.11));
-         colRock = mix(colRock, biomeGrassCol * 0.78, mossCap * 0.58);
+         vec3 capCol = mix(biomeGrassCol * 0.78, vec3(0.94, 0.97, 1.0), isSnowPeak);
+         colRock = mix(colRock, capCol, mossCap * mix(0.58, 0.78, isSnowPeak) * (1.0 - isCaveFloor * 0.75));
 
          // Wet sand & wet onsen stone darkening along waterlines
          float wetSandMask = wSand * (1.0 - smoothstep(${(WATER_Y + 0.02).toFixed(2)}, ${(WATER_Y + 0.38).toFixed(2)}, vTerrainWPos.y))
@@ -1492,7 +1503,7 @@ export function setupStaticWorld(scene, appRef, heightTex) {
     extraInnerLandmarks.push({ x: mc.x, z: mc.z, r: 7.2 });
   }
 
-  // Crystal Glow Cavern Towering Crystal Arches straddling the North Canyon Road to King Wobble's Citadel!
+  // Crystal Glow Cavern: REAL Underground Vaulted Cave Roof Canopy + Stalactites + Crystal Arches!
   const crystalArches = [
     { x: 22.0, z: -257.5, yaw: Math.atan2(-16, -70), s: 1.05 },
     { x: 15.0, z: -290.0, yaw: Math.atan2(-16, -70), s: 1.08 },
@@ -1514,6 +1525,31 @@ export function setupStaticWorld(scene, appRef, heightTex) {
       extraInnerLandmarks.push({ x: px, z: pz, r: 4.5 });
     }
   }
+  // Interlocking Sculpted Underground Cavern Vault Ceilings enclosing Crystal Glow Cavern!
+  const cavernVaults = [
+    { x: 23,  z: -242, yaw: -0.22, sx: 1.18, sy: 1.08, sz: 1.08 },
+    { x: 16,  z: -280, yaw: -0.22, sx: 1.28, sy: 1.16, sz: 1.15 },
+    { x: 7,   z: -320, yaw: -0.18, sx: 1.38, sy: 1.22, sz: 1.18 },
+    { x: 0,   z: -362, yaw: -0.05, sx: 1.62, sy: 1.38, sz: 1.35 },
+    { x: -72, z: -264, yaw:  0.72, sx: 1.60, sy: 1.32, sz: 1.32 }
+  ];
+  for (const cv of cavernVaults) {
+    const cy = terrainY(cv.x, cv.z);
+    mountHeroLandmark(scene, 'landmark_cavern_vault', [cv.x, cy - 1.6, cv.z], {
+      yaw: cv.yaw, scale: [cv.sx, cv.sy, cv.sz], castShadow: false, receiveShadow: true
+    });
+  }
+  // Framing Dark Cavern Wall Crags bordering the underground cavern edges so it never reads as a flat field!
+  const cavWallSpots = [];
+  for (const [wx, wz, s] of [
+    [-22, -245, 5.2], [58, -248, 5.6], [-28, -285, 6.0], [52, -292, 5.8],
+    [-36, -330, 6.2], [44, -336, 6.0], [-48, -372, 6.5], [48, -376, 6.4],
+    [-112, -255, 5.8], [-108, -298, 6.2], [-34, -220, 4.8], [62, -215, 5.2]
+  ]) {
+    const wy = terrainY(wx, wz);
+    cavWallSpots.push({ x: wx, y: wy - 1.0, z: wz, yaw: (wx * 0.13 + wz * 0.07) % TAU, s, tint: '#4a3d66' });
+  }
+  mountInstancedWorldProp(scene, 'prop_mossy_boulder_b', cavWallSpots, { castShadow: false });
 
   // Cozy Picnic Blanket Spots (Hub Park + Bubblegum Meadow Clearings + Sunset Lagoon Sand!)
   const picnicSpots = [
@@ -2831,7 +2867,8 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
          float inPavilion = length(worldXZ - vec2(${WORLD_LAYOUT.MIMI_PAVILION.x.toFixed(1)}, ${WORLD_LAYOUT.MIMI_PAVILION.z.toFixed(1)})) < 6.4 ? 1.0 : 0.0;
          float inRyokan = (abs(worldXZ.x) < 13.0 && abs(worldXZ.y - (${WORLD_LAYOUT.RYOKAN.z.toFixed(1)})) < 9.5) ? 1.0 : 0.0;
          float inPicnic = (length(worldXZ - vec2(10.0, 35.0)) < 2.4 || length(worldXZ - vec2(-35.0, 30.0)) < 2.4) ? 1.0 : 0.0;
-         float hide = (groundY < ${WATER_Y.toFixed(2)} + 0.35 || grassMask < 0.36 || pathMask > 0.24 || length(worldXZ) < 17.5 || inPavilion > 0.5 || inRyokan > 0.5 || inPicnic > 0.5 || edgeTaper <= 0.02) ? 0.0 : 1.0;
+         float inNoGrassBiome = (abs(vBiomeCode - 8.0) < 0.35 || abs(vBiomeCode - 4.0) < 0.35 || abs(vBiomeCode - 7.0) < 0.35 || abs(vBiomeCode - 9.0) < 0.35) ? 1.0 : 0.0;
+         float hide = (groundY < ${WATER_Y.toFixed(2)} + 0.35 || grassMask < 0.36 || pathMask > 0.24 || length(worldXZ) < 17.5 || inPavilion > 0.5 || inRyokan > 0.5 || inPicnic > 0.5 || inNoGrassBiome > 0.5 || edgeTaper <= 0.02) ? 0.0 : 1.0;
          float h = clamp(position.y / 0.64, 0.0, 1.0);
          vBladeH = h;
          transformed.y *= aSeed.y * (0.9 + 0.25 * fract(tuftHash * 7.13)) * edgeTaper;

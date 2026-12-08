@@ -336,7 +336,7 @@ function createVisualRig(scene, app) {
   const visObj = {
     slimeInst, pufferInst, crabInst, teleRingInst, teleFillInst,
     boardInst, bangInst, chestBaseInst, chestLidInst, chestGlbInst: null,
-    boardGlb: null, slimeGlb: null, pufferGlb: null, crabGlb: null,
+    boardGlb: null, portalGlb: null, slimeGlb: null, pufferGlb: null, crabGlb: null,
     portalInst, bubbleInst, bubbleHaloInst, pipInst, guideWispInst, guideArrow, keyAltar, storyStarInst,
     loreBaseInst, loreRuneInst, loreCoreInst, loreRingInst, questMeshes
   };
@@ -365,6 +365,7 @@ function createVisualRig(scene, app) {
     }).catch(() => {});
   };
   mountMultiGlb('prop_notice_board', QUEST_BOARDS.length, boardInst, 'boardGlb', true);
+  mountMultiGlb('landmark_cave_mouth', CAVE_DEFS.length, portalInst, 'portalGlb', true);
   mountMultiGlb('critter_slime', MAX_CRITTERS, slimeInst, 'slimeGlb', true);
   mountMultiGlb('critter_puffer', MAX_CRITTERS, pufferInst, 'pufferGlb', true);
   mountMultiGlb('critter_crab', MAX_CRITTERS, crabInst, 'crabGlb', true);
@@ -502,6 +503,7 @@ function syncStaticVisuals(vis, appRef) {
     _dummy.position.set(cv.x, gy, cv.z);
     _dummy.rotation.set(0, Math.atan2(-cv.x, -cv.z), 0);
     _dummy.scale.setScalar(1); _dummy.updateMatrix();
+    if (vis.portalGlb) vis.portalGlb.setMatrixAt(pCount, _dummy.matrix);
     vis.portalInst.setMatrixAt(pCount++, _dummy.matrix);
     if (G.cavesCleared?.[i]) {
       const rx = cv.x + 2.8, rz = cv.z + 2.8, ry = appRef.surfaceY(rx, rz);
@@ -512,7 +514,12 @@ function syncStaticVisuals(vis, appRef) {
       vis.chestLidInst.setMatrixAt(cCount++, _dummy.matrix);
     }
   });
-  vis.portalInst.count = pCount; vis.portalInst.visible = pCount > 0;
+  if (vis.portalGlb) {
+    vis.portalGlb.sync(pCount);
+  } else {
+    vis.portalInst.count = pCount; vis.portalInst.visible = pCount > 0;
+    if (pCount > 0) vis.portalInst.instanceMatrix.needsUpdate = true;
+  }
   if (vis.chestGlbInst) {
     vis.chestGlbInst.count = cCount;
     vis.chestGlbInst.visible = cCount > 0;
@@ -523,7 +530,6 @@ function syncStaticVisuals(vis, appRef) {
     vis.chestBaseInst.visible = vis.chestLidInst.visible = cCount > 0;
     if (cCount > 0) vis.chestBaseInst.instanceMatrix.needsUpdate = vis.chestLidInst.instanceMatrix.needsUpdate = true;
   }
-  if (pCount > 0) vis.portalInst.instanceMatrix.needsUpdate = true;
 
   // 11 Ancient "Spring Memory" Lore Stones / Lanterns
   const loreFound = ensureLoreFound(G);

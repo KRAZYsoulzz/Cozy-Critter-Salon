@@ -578,10 +578,109 @@ export function initWorldZones(scene, app, _heightTex) {
     });
     forestGroup.add(rwTrunks, rwCanopies);
     skipMeshes.push(rwTrunks, rwCanopies);
-    mountInstancedWorldProp(forestGroup, 'prop_pine_tree', redwoodItems, {
-      scaleMul: 1.55, yOffset: -0.32, windSway: 0.12, fallbackMeshes: [rwTrunks, rwCanopies],
+    // Split Whispering Emerald Forest into TOWERING 21m Giant Cathedral Canopy Trees + dense pine groves!
+    const canopyTrees = [];
+    // Curated Giant Cathedral Canopy Trees arching RIGHT OVER the forest road, Emerald River & glades!
+    const curatedCanopy = [
+      [-618, -142, 1.18], [-642, -145, 1.12], [-662, -148, 1.24], [-675, -172, 1.16],
+      [-652, -182, 1.22], [-692, -166, 1.20], [-702, -198, 1.18], [-728, -166, 1.25],
+      [-742, -198, 1.22], [-768, -142, 1.26], [-788, -178, 1.20], [-812, -146, 1.24],
+      [-636, -186, 1.15], [-604, -166, 1.18], [-680, -142, 1.22], [-724, -144, 1.20],
+      [-756, -210, 1.26], [-795, -206, 1.22], [-658, -122, 1.25], [-700, -126, 1.22],
+      [-622, -118, 1.18], [-668, -205, 1.24], [-718, -218, 1.20], [-610, -196, 1.16]
+    ];
+    for (const [cx, cz, cs] of curatedCanopy) {
+      const cy = app.terrainY(cx, cz);
+      if (cy > WATER_Y + 0.35 && samplePathMask(cx, cz) < 0.32) {
+        canopyTrees.push({ x: cx, y: cy, z: cz, s: cs, yaw: rng() * TAU });
+        regStatic({ kind: 'circle', x: cx, z: cz, r: 1.25 * cs, baseY: cy - 0.5, topY: cy + 9.0 * cs, jumpable: false, camBlock: true, tag: 'canopy_trunk' });
+      }
+    }
+    const regularPines = [];
+    for (let i = 0; i < redwoodItems.length; i++) {
+      const it = redwoodItems[i];
+      if (i % 2 === 0 && canopyTrees.length < 130) {
+        canopyTrees.push({ ...it, s: it.s * 0.86 });
+      } else {
+        regularPines.push(it);
+      }
+    }
+    mountInstancedWorldProp(forestGroup, 'prop_giant_canopy_tree', canopyTrees, {
+      scaleMul: 1.05, yOffset: -0.35, windSway: 0.08, fallbackMeshes: [rwTrunks, rwCanopies],
       skipBucket: skipMeshes, skipReflection: true
     });
+    if (regularPines.length) {
+      mountInstancedWorldProp(forestGroup, 'prop_pine_tree', regularPines, {
+        scaleMul: 1.75, yOffset: -0.32, windSway: 0.12,
+        skipBucket: skipMeshes, skipReflection: true
+      });
+    }
+
+    // Lush Woodland Fern Undergrowth Carpet (160 radial fern clusters under the giant canopy trees!)
+    const forestFerns = [];
+    for (const ct of canopyTrees) {
+      if (forestFerns.length >= 165) break;
+      for (let fk = 0; fk < 2 && forestFerns.length < 165; fk++) {
+        const fa = rng() * TAU, fr = 2.6 + rng() * 5.2;
+        const fx = ct.x + Math.cos(fa) * fr, fz = ct.z + Math.sin(fa) * fr;
+        const fy = app.terrainY(fx, fz);
+        if (fy < WATER_Y + 0.45 || samplePathMask(fx, fz) > 0.22) continue;
+        forestFerns.push({ x: fx, y: fy, z: fz, s: 0.85 + rng() * 0.65, yaw: rng() * TAU });
+      }
+    }
+    mountInstancedWorldProp(forestGroup, 'prop_forest_fern', forestFerns, {
+      castShadow: false, windSway: 0.04, skipBucket: skipMeshes, skipReflection: true
+    });
+
+    // Soft Fresnel-faded Dappled Golden-Green Sunbeam Shafts streaming gently through the Giant Forest Canopy (ZERO hard polygon edges!)
+    const beamGeo = new THREE.CylinderGeometry(1.1, 3.4, 22, 14, 1, true);
+    const beamMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewPos;
+        void main() {
+          vUv = uv;
+          vNormalV = normalize(normalMatrix * normal);
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          #ifdef USE_INSTANCING
+            mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+            vNormalV = normalize(normalMatrix * mat3(instanceMatrix) * normal);
+          #endif
+          vViewPos = -mv.xyz;
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewPos;
+        void main() {
+          float edge = pow(abs(dot(normalize(vNormalV), normalize(vViewPos))), 2.2);
+          float vFade = smoothstep(0.0, 0.32, vUv.y) * smoothstep(1.0, 0.68, vUv.y);
+          float a = edge * vFade * 0.16;
+          if (a < 0.004) discard;
+          gl_FragColor = vec4(vec3(0.86, 1.0, 0.68), a);
+        }
+      `
+    });
+    const fBeamSpots = [
+      [-634, -158], [-658, -162], [-684, -172], [-712, -182], [-746, -168],
+      [-776, -162], [-648, -138], [-696, -152], [-732, -196], [-620, -176]
+    ];
+    const fBeamInst = new THREE.InstancedMesh(beamGeo, beamMat, fBeamSpots.length);
+    setInstFromList(fBeamInst, fBeamSpots, (d, [bx, bz], i) => {
+      const by = app.terrainY(bx, bz);
+      d.position.set(bx, by + 11.2, bz);
+      d.rotation.set(0.24, i * 0.6, -0.22);
+      d.scale.setScalar(1.0 + (i % 3) * 0.15);
+    });
+    forestGroup.add(fBeamInst);
+    skipMeshes.push(fBeamInst);
   }
 
   if (forestBoulders.length) {
@@ -692,24 +791,31 @@ export function initWorldZones(scene, app, _heightTex) {
       extraClear.push([ca.x, ca.z, 13]);
     }
 
-    const ribSpots = [
-      [-135, -670, 0.3], [-110, -790, -0.35], [-30, -895, 0.1], [85, -855, -0.25], [145, -715, 0.55]
+    // COLOSSAL Sculpted Underground Geode Grotto Cavern Roof Vaults replacing the old purple torus tubes!
+    const grottoVaults = [
+      { x: 20,   z: -582, yaw: -0.08, sx: 1.35, sy: 1.25, sz: 1.30 },
+      { x: 14,   z: -650, yaw:  0.04, sx: 1.55, sy: 1.35, sz: 1.45 },
+      { x: -16,  z: -718, yaw:  0.15, sx: 2.05, sy: 1.55, sz: 1.65 },
+      { x: -96,  z: -746, yaw:  1.45, sx: 1.95, sy: 1.50, sz: 1.55 },
+      { x: 64,   z: -746, yaw: -1.45, sx: 1.95, sy: 1.50, sz: 1.55 },
+      { x: -24,  z: -792, yaw:  0.05, sx: 2.25, sy: 1.60, sz: 1.85 },
+      { x: -28,  z: -862, yaw:  0.02, sx: 2.55, sy: 1.75, sz: 1.95 },
+      { x: -120, z: -835, yaw:  0.72, sx: 2.05, sy: 1.55, sz: 1.65 },
+      { x: 78,   z: -835, yaw: -0.72, sx: 2.05, sy: 1.55, sz: 1.65 }
     ];
-    const ribGeo = mergeParts([
-      { geo: new THREE.TorusGeometry(24, 2.2, 6, 16, Math.PI), pos: [0, 0, 0], color: '#4a326e' },
-      { geo: new THREE.ConeGeometry(1.2, 4.8, 6), pos: [-7, 20.5, 0], rot: [Math.PI, 0, 0], color: '#9d4edd' },
-      { geo: new THREE.ConeGeometry(0.9, 3.8, 6), pos: [6, 21.0, 0.8], rot: [Math.PI, 0, 0], color: '#72efdd' },
-      { geo: new THREE.ConeGeometry(1.1, 4.4, 6), pos: [0, 22.0, -0.5], rot: [Math.PI, 0, 0], color: '#c77dff' }
-    ]);
-    const ribInst = new THREE.InstancedMesh(ribGeo, mats.matVCol, ribSpots.length);
-    ribInst.castShadow = ribInst.receiveShadow = true;
-    setInstFromList(ribInst, ribSpots, (d, [rx, rz, yaw]) => {
-      d.position.set(rx, app.terrainY(rx, rz) - 1.5, rz);
-      d.rotation.set(0, yaw, 0);
-      d.scale.setScalar(1);
-    });
-    grottoGroup.add(ribInst);
-    skipMeshes.push(ribInst);
+    for (const gv of grottoVaults) {
+      const gy = app.terrainY(gv.x, gv.z);
+      mountHeroLandmark(grottoGroup, 'landmark_cavern_vault', [gv.x, gy - 2.4, gv.z], {
+        yaw: gv.yaw, scale: [gv.sx, gv.sy, gv.sz], castShadow: false, receiveShadow: true
+      });
+    }
+    // Sculpted back-wall crystal cavern arch framing the far north geode vault!
+    for (const [ax, az, ayaw, as] of [[-26, -826, 0.04, 2.2], [-94, -812, 0.42, 1.85], [46, -810, -0.38, 1.85]]) {
+      const ay = app.terrainY(ax, az);
+      mountHeroLandmark(grottoGroup, 'landmark_crystal_arch', [ax, ay - 1.2, az], {
+        yaw: ayaw, scale: as, castShadow: false, receiveShadow: true
+      });
+    }
 
     const geodeSpots = [
       [-210, -685], [-195, -830], [-45, -915], [75, -840], [165, -650], [175, -775], [-98, -790], [45, -765],
@@ -846,14 +952,9 @@ export function initWorldZones(scene, app, _heightTex) {
     });
     neGroup.add(pineTrkInst, alpineCanopyInst);
     skipMeshes.push(pineTrkInst, alpineCanopyInst);
-    const alpinePines = alpineTrees.filter(t => !t.isSnowSakura);
-    const alpineSakuras = alpineTrees.filter(t => t.isSnowSakura);
-    mountInstancedWorldProp(neGroup, 'prop_pine_tree', alpinePines, {
-      scaleMul: 1.05, yOffset: -0.28, windSway: 0.10, fallbackMeshes: [pineTrkInst, alpineCanopyInst],
-      skipBucket: skipMeshes, skipReflection: true
-    });
-    mountInstancedWorldProp(neGroup, 'prop_sakura_tree', alpineSakuras, {
-      scaleMul: 1.05, yOffset: -0.28, windSway: 0.12,
+    // Replace ALL Cloudberry Alpine Peaks trees with sculpted Snow-Laden Alpine Evergreen Firs!
+    mountInstancedWorldProp(neGroup, 'prop_snow_pine', alpineTrees, {
+      scaleMul: 1.15, yOffset: -0.30, windSway: 0.08, fallbackMeshes: [pineTrkInst, alpineCanopyInst],
       skipBucket: skipMeshes, skipReflection: true
     });
   }
@@ -906,21 +1007,20 @@ export function initWorldZones(scene, app, _heightTex) {
       if (alpineTrees.some(t => dist2(t.x, t.z, bx, bz) < 5.5)) continue;
       if (alpineBoulders.some(b => dist2(b.x, b.z, bx, bz) < 9)) continue;
       const s = 1.05 + rng() * 0.8;
-      alpineBoulders.push({ x: bx, y: by, z: bz, s, yaw: rng() * TAU });
+      alpineBoulders.push({ x: bx, y: by, z: bz, s, yaw: rng() * TAU, tint: '#e4f0fb' });
       regStatic({ kind: 'circle', x: bx, z: bz, r: 1.15 * s, baseY: by - 0.4, topY: by + 1.2 * s, jumpable: true, camBlock: true, tag: 'moss_boulder' });
     }
     mountBoulderPair(neGroup, alpineBoulders);
 
-    const alpineBushes = [];
-    for (const [bx, bz, bs] of [
-      [680, -648, 1.15], [680, -664, 1.2], [716, -668, 1.15], [728, -654, 1.15],
-      [844, -572, 1.15], [844, -556, 1.2], [662, -556, 1.1], [674, -570, 1.15],
-      [627, -538, 1.15], [644, -552, 1.1]
-    ]) {
-      const by = app.terrainY(bx, bz);
-      if (by > 2.0) alpineBushes.push({ x: bx, y: by, z: bz, s: bs, yaw: rng() * TAU });
-    }
-    mountBushes(neGroup, alpineBushes);
+    // Replace summer hydrangeas in snowy peaks with frosty ice-blue crystal clusters framing the Alpine chalets!
+    const alpineIceCrystals = [
+      [680, -648, 0.72], [680, -664, 0.78], [716, -668, 0.70], [728, -654, 0.74],
+      [844, -572, 0.75], [844, -556, 0.72], [662, -556, 0.68], [674, -570, 0.72]
+    ].map(([bx, bz, bs]) => ({ x: bx, y: app.terrainY(bx, bz), z: bz, s: bs, yaw: rng() * TAU, tint: '#bfefff' }));
+    mountInstancedWorldProp(neGroup, 'prop_crystal_cluster', alpineIceCrystals, {
+      roughness: 0.24, emissive: '#88ddff', emissiveIntensity: 0.22,
+      yOffset: -0.14, skipBucket: skipMeshes, skipReflection: true
+    });
   }
 
   // Steaming Alpine Thermal Bath Tubs + Stone Rims + Timber Sky-Bridge
@@ -998,17 +1098,32 @@ export function initWorldZones(scene, app, _heightTex) {
     x: wm.x, y: wm.y, z: wm.z, yaw: wm.yaw, s: 1.05
   })), { fallbackMeshes: [wmTowers], skipBucket: skipMeshes, skipReflection: true });
 
-  const bladeParts = [{ geo: new THREE.CylinderGeometry(0.45, 0.45, 0.5, 10), rot: [Math.PI / 2, 0, 0], color: '#ffd166' }];
-  const petalBladeGeo = new THREE.BoxGeometry(1.3, 4.8, 0.14);
-  const bladeCols = ['#ff85a1', '#a0c4ff', '#ffd166', '#cdb4db'];
+  // Sculpted Cedar Lattice Windmill Sails with Pastel Linen Cloth Panels + Brushed Brass Hub!
+  const bladeParts = [
+    { geo: new THREE.CylinderGeometry(0.46, 0.52, 0.58, 14), rot: [Math.PI / 2, 0, 0], color: '#e3b668' },
+    { geo: new THREE.SphereGeometry(0.36, 12, 8), pos: [0, 0, 0.30], color: '#f4d07a' }
+  ];
+  const sparGeo = new THREE.BoxGeometry(0.18, 5.4, 0.16);
+  const rungGeo = new THREE.BoxGeometry(1.38, 0.09, 0.10);
+  const railGeo = new THREE.BoxGeometry(0.10, 4.35, 0.09);
+  const sailGeo = new THREE.BoxGeometry(1.14, 4.18, 0.045);
+  const bladeCols = ['#fff4e6', '#ffd1e0', '#d8f0ff', '#fff0b8'];
   for (let b = 0; b < 4; b++) {
     const ba = (b / 4) * TAU;
-    bladeParts.push({
-      geo: petalBladeGeo,
-      pos: [Math.sin(ba) * 2.9, Math.cos(ba) * 2.9, 0.15],
-      rot: [0, 0, -ba],
-      color: bladeCols[b]
-    });
+    const cB = Math.cos(ba), sB = Math.sin(ba);
+    const placeLocal = (geo, lx, ly, lz, col) => {
+      bladeParts.push({
+        geo,
+        pos: [lx * cB + ly * sB, -lx * sB + ly * cB, lz],
+        rot: [0, 0, -ba],
+        color: col
+      });
+    };
+    placeLocal(sparGeo, 0, 2.75, 0.14, '#7a4d2f');
+    placeLocal(railGeo, 0.68, 3.25, 0.14, '#9c6640');
+    placeLocal(railGeo, -0.68, 3.25, 0.14, '#9c6640');
+    for (let r = 0; r < 6; r++) placeLocal(rungGeo, 0, 1.35 + r * 0.76, 0.14, '#9c6640');
+    placeLocal(sailGeo, 0.04, 3.25, 0.19, bladeCols[b]);
   }
   const sharedRotorGeo = mergeParts(bladeParts);
   const windmillRotors = windmillDefs.map((wm, idx) => {
@@ -1462,36 +1577,58 @@ export function initWorldZones(scene, app, _heightTex) {
   seGroup.name = 'zone_quadrant_SE';
   scene.add(seGroup);
 
-  // Merged Walk-on Timber Boardwalk Pier Decks + Pilings + Rope Rail Posts
+  // Walk-on Hand-Painted Weathered Cedar Plank Boardwalk Pier Decks + Pilings + Rope Rail Posts!
   {
+    const bwLoader = new THREE.TextureLoader();
+    const bwDiff = bwLoader.load('./assets/capy/textures/wood_planks_diff.jpg');
+    bwDiff.colorSpace = THREE.SRGBColorSpace;
+    bwDiff.wrapS = bwDiff.wrapT = THREE.RepeatWrapping;
+    bwDiff.anisotropy = 4;
+    const bwNor = bwLoader.load('./assets/capy/textures/wood_planks_nor.jpg');
+    bwNor.colorSpace = THREE.NoColorSpace;
+    bwNor.wrapS = bwNor.wrapT = THREE.RepeatWrapping;
+    const makeBoardwalkDeckMat = (rx, rz) => {
+      const dT = bwDiff.clone(); dT.needsUpdate = true; dT.repeat.set(rx, rz);
+      const nT = bwNor.clone(); nT.needsUpdate = true; nT.repeat.set(rx, rz);
+      return new THREE.MeshStandardMaterial({
+        map: dT, normalMap: nT, normalScale: new THREE.Vector2(0.65, 0.65),
+        color: '#f2dcc2', roughness: 0.80, metalness: 0.02
+      });
+    };
+
     const pierParts = [];
-    const plankBox = new THREE.BoxGeometry(1, 0.28, 1);
     const pilingGeo = new THREE.CylinderGeometry(0.28, 0.34, 3.6, 7);
     const postGeo = new THREE.CylinderGeometry(0.14, 0.16, 1.1, 6);
     const bulbGeo = new THREE.SphereGeometry(0.18, 6, 5);
 
-    // Carnival Plaza Deck
+    // Textured Carnival Plaza Boardwalk Deck
     const pw = CARNIVAL_PLAZA.maxX - CARNIVAL_PLAZA.minX;
     const pd = CARNIVAL_PLAZA.maxZ - CARNIVAL_PLAZA.minZ;
-    pierParts.push({
-      geo: plankBox,
-      pos: [(CARNIVAL_PLAZA.minX + CARNIVAL_PLAZA.maxX) * 0.5, CARNIVAL_PLAZA.topY - 0.14, (CARNIVAL_PLAZA.minZ + CARNIVAL_PLAZA.maxZ) * 0.5],
-      scale: [pw, 1, pd],
-      color: '#d49a6a'
-    });
+    const plazaDeck = new THREE.Mesh(
+      new THREE.BoxGeometry(pw, 0.30, pd),
+      makeBoardwalkDeckMat(pw * 0.22, pd * 0.22)
+    );
+    plazaDeck.position.set(
+      (CARNIVAL_PLAZA.minX + CARNIVAL_PLAZA.maxX) * 0.5,
+      CARNIVAL_PLAZA.topY - 0.15,
+      (CARNIVAL_PLAZA.minZ + CARNIVAL_PLAZA.maxZ) * 0.5
+    );
+    plazaDeck.receiveShadow = true;
+    seGroup.add(plazaDeck);
 
     for (const seg of PIER_SEGMENTS) {
       const dx = seg.x2 - seg.x1, dz = seg.z2 - seg.z1;
       const len = Math.hypot(dx, dz);
       const yaw = Math.atan2(dx, dz);
       const mx = (seg.x1 + seg.x2) * 0.5, mz = (seg.z1 + seg.z2) * 0.5;
-      pierParts.push({
-        geo: plankBox,
-        pos: [mx, seg.topY - 0.14, mz],
-        rot: [0, yaw, 0],
-        scale: [seg.halfW * 2, 1, len],
-        color: '#c98a5b'
-      });
+      const segDeck = new THREE.Mesh(
+        new THREE.BoxGeometry(seg.halfW * 2, 0.30, len),
+        makeBoardwalkDeckMat(seg.halfW * 0.44, len * 0.22)
+      );
+      segDeck.position.set(mx, seg.topY - 0.15, mz);
+      segDeck.rotation.y = yaw;
+      segDeck.receiveShadow = true;
+      seGroup.add(segDeck);
 
       const ux = dx / len, uz = dz / len;
       const px = -uz, pz = ux;
@@ -1503,7 +1640,7 @@ export function initWorldZones(scene, app, _heightTex) {
           const rx = bx + px * (seg.halfW - 0.35) * side;
           const rz = bz + pz * (seg.halfW - 0.35) * side;
           pierParts.push({ geo: pilingGeo, pos: [rx, -0.95, rz], color: '#7a4f38' });
-          pierParts.push({ geo: postGeo, pos: [rx, seg.topY + 0.52, rz], color: '#e5b789' });
+          pierParts.push({ geo: postGeo, pos: [rx, seg.topY + 0.52, rz], color: '#c89262' });
           if (s % 2 === 0) pierParts.push({ geo: bulbGeo, pos: [rx, seg.topY + 1.15, rz], color: '#ffd166' });
         }
       }
