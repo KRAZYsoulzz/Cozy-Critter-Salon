@@ -13,6 +13,21 @@ import { Input } from './input.js';
 import { burst3D } from './world.js';
 import { applyCelRimShader } from './capybara3d-v2.js';
 
+const _actTexLoader = new THREE.TextureLoader();
+function loadActivityTex(file, isColor = true, repeat = null) {
+  const t = _actTexLoader.load(`./assets/capy/textures/${file}`);
+  t.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  if (repeat) {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(repeat[0], repeat[1]);
+  }
+  t.anisotropy = 4;
+  return t;
+}
+const _dockWoodDiff = loadActivityTex('wood_planks_diff.jpg', true, [1.5, 1.8]);
+const _dockWoodNor = loadActivityTex('wood_planks_nor.jpg', false, [1.5, 1.8]);
+const _fishingSignTex = loadActivityTex('fishing_sign.jpg', true);
+
 // ---------------------------------------------------------------------------
 // 1. DATA DEFINITIONS (VERIFIED AGAINST 2400x2200 CONTINENT HEIGHTMAP)
 // ---------------------------------------------------------------------------
@@ -312,29 +327,91 @@ function buildFishingDockMesh(spot, mats) {
   const g = new THREE.Group();
   const yaw = Math.atan2(spot.castX - spot.x, spot.castZ - spot.z);
   const parts = [
-    // Cozy cedar timber dock deck + 4 pilings
-    { geo: new THREE.BoxGeometry(3.2, 0.22, 3.8), pos: [0, 0.26, 0.8], color: '#c88c58' },
-    { geo: new THREE.BoxGeometry(3.32, 0.09, 0.34), pos: [0, 0.38, -0.6], color: '#e5b789' },
-    { geo: new THREE.BoxGeometry(3.32, 0.09, 0.34), pos: [0, 0.38, 0.6], color: '#e5b789' },
-    { geo: new THREE.BoxGeometry(3.32, 0.09, 0.34), pos: [0, 0.38, 1.8], color: '#e5b789' },
-    { geo: new THREE.CylinderGeometry(0.16, 0.20, 2.2, 8), pos: [-1.4, -0.45, -0.8], color: '#7f5539' },
-    { geo: new THREE.CylinderGeometry(0.16, 0.20, 2.2, 8), pos: [1.4, -0.45, -0.8], color: '#7f5539' },
-    { geo: new THREE.CylinderGeometry(0.16, 0.20, 2.2, 8), pos: [-1.4, -0.45, 2.4], color: '#7f5539' },
-    { geo: new THREE.CylinderGeometry(0.16, 0.20, 2.2, 8), pos: [1.4, -0.45, 2.4], color: '#7f5539' },
-    // Lantern post + warm pastel dock lantern
-    { geo: new THREE.CylinderGeometry(0.08, 0.11, 2.5, 8), pos: [-1.35, 1.5, 2.2], color: '#9c6644' },
-    { geo: new THREE.BoxGeometry(0.65, 0.10, 0.10), pos: [-1.05, 2.68, 2.2], color: '#9c6644' },
-    { geo: new THREE.CylinderGeometry(0.20, 0.16, 0.36, 8), pos: [-0.80, 2.42, 2.2], color: '#fff3b0' },
-    { geo: new THREE.ConeGeometry(0.26, 0.18, 8), pos: [-0.80, 2.68, 2.2], color: spot.col },
-    // Wooden tackle bucket + leaning resting bamboo fishing rod on right post
-    { geo: new THREE.CylinderGeometry(0.36, 0.28, 0.56, 10), pos: [1.18, 0.64, 1.45], color: '#e9c46a' },
-    { geo: new THREE.TorusGeometry(0.35, 0.04, 6, 14), pos: [1.18, 0.88, 1.45], rot: [Math.PI / 2, 0, 0], color: '#b07d4f' },
-    { geo: new THREE.CylinderGeometry(0.03, 0.06, 2.65, 7), pos: [1.28, 1.55, 1.75], rot: [0.24, 0, -0.14], color: '#d4a373' }
+    // Heavy cedar sub-frame stringers & side fascia beams
+    { geo: new THREE.BoxGeometry(3.16, 0.20, 3.74), pos: [0, 0.22, 0.80], color: '#8d5d3c' },
+    { geo: new THREE.BoxGeometry(0.14, 0.26, 3.92), pos: [-1.62, 0.30, 0.80], color: '#7a4e32' },
+    { geo: new THREE.BoxGeometry(0.14, 0.26, 3.92), pos: [1.62, 0.30, 0.80], color: '#7a4e32' },
+    // 4 heavy cedar pilings + brass post caps + coiled hemp mooring ropes
+    ...[-1.44, 1.44].flatMap((px) => [-0.84, 2.44].flatMap((pz) => [
+      { geo: new THREE.CylinderGeometry(0.17, 0.21, 2.55, 10), pos: [px, -0.32, pz], color: '#6e472f' },
+      { geo: new THREE.CylinderGeometry(0.20, 0.19, 0.08, 10), pos: [px, 0.96, pz], color: '#e2b55a' },
+      { geo: new THREE.TorusGeometry(0.20, 0.036, 6, 14), pos: [px, 0.72, pz], rot: [Math.PI / 2, 0, 0], color: '#dcc090' },
+      { geo: new THREE.TorusGeometry(0.205, 0.036, 6, 14), pos: [px, 0.65, pz], rot: [Math.PI / 2, 0, 0], color: '#cfa972' },
+      { geo: new THREE.TorusGeometry(0.20, 0.036, 6, 14), pos: [px, 0.58, pz], rot: [Math.PI / 2, 0, 0], color: '#dcc090' }
+    ])),
+    // Curved timber lantern post + wrought-iron bracket + painted pagoda lantern hood
+    { geo: new THREE.CylinderGeometry(0.085, 0.115, 2.65, 8), pos: [-1.42, 1.62, 2.38], color: '#7a4e32' },
+    { geo: new THREE.BoxGeometry(0.76, 0.11, 0.11), pos: [-1.08, 2.86, 2.38], color: '#7a4e32' },
+    { geo: new THREE.BoxGeometry(0.32, 0.07, 0.08), pos: [-1.26, 2.66, 2.38], rot: [0, 0, 0.72], color: '#6e472f' },
+    { geo: new THREE.ConeGeometry(0.30, 0.20, 8), pos: [-0.76, 2.74, 2.38], color: spot.col },
+    { geo: new THREE.SphereGeometry(0.07, 8, 6), pos: [-0.76, 2.86, 2.38], color: '#e2b55a' },
+    // Woven wicker tackle basket + lid + bamboo fishing rod with brass reel
+    { geo: new THREE.CylinderGeometry(0.36, 0.28, 0.56, 12), pos: [1.14, 0.69, 1.56], color: '#d8a962' },
+    { geo: new THREE.TorusGeometry(0.35, 0.045, 6, 16), pos: [1.14, 0.94, 1.56], rot: [Math.PI / 2, 0, 0], color: '#9c6838' },
+    { geo: new THREE.CylinderGeometry(0.37, 0.37, 0.06, 12), pos: [1.14, 0.98, 1.56], color: '#c48f4d' },
+    { geo: new THREE.CylinderGeometry(0.028, 0.058, 2.75, 7), pos: [1.26, 1.66, 1.84], rot: [0.24, 0, -0.14], color: '#d8ad78' },
+    { geo: new THREE.CylinderGeometry(0.09, 0.09, 0.08, 8), pos: [1.18, 0.94, 1.64], rot: [0, 0, Math.PI / 2], color: '#e8b954' }
   ];
   const dockMesh = new THREE.Mesh(mergeColoredParts(parts), mats.matteVCol);
   dockMesh.castShadow = true;
   dockMesh.receiveShadow = true;
-  g.add(dockMesh);
+
+  // Hand-painted weathered honey-cedar plank boardwalk deck (diffuse + normal map!)
+  const deckMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(3.26, 0.14, 3.88),
+    new THREE.MeshStandardMaterial({
+      map: _dockWoodDiff,
+      normalMap: _dockWoodNor,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      color: '#f4dfca',
+      roughness: 0.80,
+      metalness: 0.02
+    })
+  );
+  deckMesh.position.set(0, 0.36, 0.80);
+  deckMesh.castShadow = true;
+  deckMesh.receiveShadow = true;
+
+  // Warm glowing hanging dock lantern glass
+  const lanternGlow = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.19, 0.15, 0.36, 10),
+    new THREE.MeshStandardMaterial({
+      color: '#fff6cc',
+      emissive: '#ffbd4a',
+      emissiveIntensity: 0.68,
+      roughness: 0.35
+    })
+  );
+  lanternGlow.position.set(-0.76, 2.48, 2.38);
+
+  // Rustic twin-post cedar signboard with pitched eaves & hand-painted Calico Koi artwork on sunny beachside
+  const signGroup = new THREE.Group();
+  const signFrameParts = [
+    { geo: new THREE.CylinderGeometry(0.065, 0.078, 2.15, 8), pos: [-0.64, 1.18, 0], color: '#6e472f' },
+    { geo: new THREE.CylinderGeometry(0.065, 0.078, 2.15, 8), pos: [0.64, 1.18, 0], color: '#6e472f' },
+    { geo: new THREE.BoxGeometry(1.46, 1.10, 0.14), pos: [0, 1.66, 0], color: '#7a4e32' },
+    { geo: new THREE.BoxGeometry(1.66, 0.08, 0.32), pos: [0, 2.24, -0.08], rot: [-0.32, 0, 0], color: '#5b3924' },
+    { geo: new THREE.BoxGeometry(1.66, 0.08, 0.32), pos: [0, 2.24, 0.08], rot: [0.32, 0, 0], color: '#5b3924' }
+  ];
+  const signFrame = new THREE.Mesh(mergeColoredParts(signFrameParts), mats.matteVCol);
+  signFrame.castShadow = true;
+  signFrame.receiveShadow = true;
+  const signMat = new THREE.MeshStandardMaterial({
+    map: _fishingSignTex,
+    roughness: 0.72,
+    metalness: 0.04
+  });
+  const signGeo = new THREE.PlaneGeometry(1.34, 1.00);
+  const signFront = new THREE.Mesh(signGeo, signMat);
+  signFront.position.set(0, 1.66, 0.075);
+  const signBack = new THREE.Mesh(signGeo, signMat);
+  signBack.position.set(0, 1.66, -0.075);
+  signBack.rotation.y = Math.PI;
+  signGroup.add(signFrame, signFront, signBack);
+  signGroup.position.set(-1.76, 0.05, -0.56);
+  signGroup.rotation.y = -Math.PI * 0.56;
+
+  g.add(dockMesh, deckMesh, lanternGlow, signGroup);
   g.rotation.y = yaw;
 
   // Idle floating bobber marker on the water so the fishing spot is unmistakable

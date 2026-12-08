@@ -617,9 +617,30 @@ export function updateTrailPreview(t = 0, dt = 0.016, app = DefaultApp) {
 }
 
 export function createJuice(scene, appRef = DefaultApp) {
-  const sparkleGeo = new THREE.OctahedronGeometry(0.18, 0);
-  sparkleGeo.scale(0.85, 1.35, 0.85);
-  const sparkleInst = makeInstancedPool(scene, sparkleGeo, new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }), MAX_SPARKLES);
+  // Hand-painted glowing starburst sprite sparkle (3 intersecting cards -> crisp from every angle, 1 draw call!)
+  const spTex = new THREE.TextureLoader().load('./assets/capy/textures/vfx_sparkle.png');
+  spTex.colorSpace = THREE.SRGBColorSpace;
+  const spA = new THREE.PlaneGeometry(0.54, 0.54);
+  const spB = new THREE.PlaneGeometry(0.54, 0.54);
+  spB.rotateY(Math.PI / 2);
+  const spC = new THREE.PlaneGeometry(0.46, 0.46);
+  spC.rotateX(Math.PI / 2);
+  const sparkleGeo = BufferGeometryUtils.mergeGeometries([spA, spB, spC], false);
+  spA.dispose(); spB.dispose(); spC.dispose();
+  const sparkleInst = makeInstancedPool(
+    scene,
+    sparkleGeo,
+    new THREE.MeshBasicMaterial({
+      color: '#ffffff',
+      map: spTex,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      toneMapped: false
+    }),
+    MAX_SPARKLES
+  );
   const puffInst = makeInstancedPool(scene, new THREE.IcosahedronGeometry(0.28, 1), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9, metalness: 0.0, transparent: true, opacity: 0.78 }), MAX_PUFFS);
   const rippleGeo = new THREE.RingGeometry(0.55, 0.78, 24);
   rippleGeo.rotateX(-Math.PI / 2);

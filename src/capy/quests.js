@@ -158,19 +158,32 @@ function buildQuestWorldGeos() {
   const arrowGeo = new THREE.ExtrudeGeometry(arrowShape, { depth: 0.14, bevelEnabled: true, bevelSize: 0.04, bevelThickness: 0.04, bevelSegments: 2 });
   arrowGeo.rotateX(Math.PI / 2);
 
-  // Ancient matte-stone Spring Memory Stele / Lantern (1 batched draw call for all 11 biomes!)
+  // Carved Ancient "Spring Memory" Monolith Stele with moss collar, amethyst crystals & temple lantern eaves (1 batched draw call!)
   const loreBaseGeo = mergeVertexParts([
-    { geo: new THREE.CylinderGeometry(0.92, 1.14, 0.28, 8), pos: [0, 0.14, 0], color: '#8d8699', disposeGeo: true },
-    { geo: new THREE.TorusGeometry(0.90, 0.085, 6, 14), pos: [0, 0.28, 0], rot: [Math.PI / 2, 0, 0], color: '#78a878', disposeGeo: true },
-    { geo: new THREE.CylinderGeometry(0.46, 0.58, 1.48, 6), pos: [0, 1.02, 0], color: '#d8cfc4', disposeGeo: true },
-    { geo: new THREE.CylinderGeometry(0.50, 0.52, 0.12, 6), pos: [0, 1.66, 0], color: '#e8c56b', disposeGeo: true },
-    { geo: new THREE.CylinderGeometry(0.76, 0.56, 0.18, 6), pos: [0, 1.82, 0], color: '#a89fb4', disposeGeo: true },
-    { geo: new THREE.CylinderGeometry(0.062, 0.072, 0.62, 6), pos: [-0.40, 2.18, -0.40], color: '#cdc4bc', disposeGeo: true },
-    { geo: new THREE.CylinderGeometry(0.062, 0.072, 0.62, 6), pos: [0.40, 2.18, -0.40], color: '#cdc4bc', disposeGeo: true },
-    { geo: new THREE.CylinderGeometry(0.062, 0.072, 0.62, 6), pos: [-0.40, 2.18, 0.40], color: '#cdc4bc', disposeGeo: true },
-    { geo: new THREE.CylinderGeometry(0.062, 0.072, 0.62, 6), pos: [0.40, 2.18, 0.40], color: '#cdc4bc', disposeGeo: true },
-    { geo: new THREE.CylinderGeometry(0.20, 0.96, 0.44, 6), pos: [0, 2.66, 0], color: '#6d667c', disposeGeo: true },
-    { geo: new THREE.OctahedronGeometry(0.18, 0), pos: [0, 3.00, 0], color: '#ffd166', disposeGeo: true }
+    // Stepped octagonal carved granite plinth + soft moss cushion ring
+    { geo: new THREE.CylinderGeometry(1.06, 1.24, 0.24, 8), pos: [0, 0.12, 0], color: '#9c95a6', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.86, 0.98, 0.16, 8), pos: [0, 0.30, 0], color: '#b6aebc', disposeGeo: true },
+    { geo: new THREE.TorusGeometry(0.94, 0.09, 7, 16), pos: [0, 0.26, 0], rot: [Math.PI / 2, 0, 0], color: '#6ea46d', disposeGeo: true },
+    // 4 faceted amethyst & quartz crystal spires sprouting around the moss base
+    { geo: new THREE.CylinderGeometry(0.02, 0.14, 0.62, 5), pos: [-0.74, 0.50, 0.34], rot: [0.22, 0.4, 0.34], color: '#c48df2', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.015, 0.10, 0.42, 5), pos: [-0.56, 0.42, 0.52], rot: [0.35, 0.2, 0.16], color: '#e2c4ff', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.02, 0.13, 0.56, 5), pos: [0.76, 0.48, -0.26], rot: [-0.18, 0.6, -0.32], color: '#b07ee8', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.015, 0.09, 0.38, 5), pos: [0.64, 0.40, 0.42], rot: [0.28, -0.3, -0.26], color: '#90e0ef', disposeGeo: true },
+    // Carved stone monolith tablet shaft + side pilasters + gilded bronze frieze bands
+    { geo: new THREE.BoxGeometry(1.04, 1.54, 0.54), pos: [0, 1.10, 0], color: '#dbd4ca', disposeGeo: true },
+    { geo: new THREE.BoxGeometry(0.16, 1.50, 0.60), pos: [-0.52, 1.10, 0], color: '#c5beb4', disposeGeo: true },
+    { geo: new THREE.BoxGeometry(0.16, 1.50, 0.60), pos: [0.52, 1.10, 0], color: '#c5beb4', disposeGeo: true },
+    { geo: new THREE.BoxGeometry(1.24, 0.11, 0.68), pos: [0, 0.42, 0], color: '#e0b95d', disposeGeo: true },
+    { geo: new THREE.BoxGeometry(1.24, 0.11, 0.68), pos: [0, 1.84, 0], color: '#e0b95d', disposeGeo: true },
+    // Lantern gallery cornice, 4 corner stone pillars, tiered pagoda temple roof & golden lotus finial
+    { geo: new THREE.BoxGeometry(1.36, 0.16, 0.84), pos: [0, 1.96, 0], color: '#a89fb4', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.06, 0.072, 0.62, 6), pos: [-0.46, 2.34, -0.28], color: '#d0c8be', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.06, 0.072, 0.62, 6), pos: [0.46, 2.34, -0.28], color: '#d0c8be', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.06, 0.072, 0.62, 6), pos: [-0.46, 2.34, 0.28], color: '#d0c8be', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.06, 0.072, 0.62, 6), pos: [0.46, 2.34, 0.28], color: '#d0c8be', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.84, 1.22, 0.18, 6), pos: [0, 2.68, 0], color: '#787189', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.18, 0.94, 0.42, 6), pos: [0, 2.94, 0], color: '#686079', disposeGeo: true },
+    { geo: new THREE.OctahedronGeometry(0.20, 0), pos: [0, 3.26, 0], color: '#ffd166', disposeGeo: true }
   ]);
   return { boardGeo, bangGeo, chestBaseGeo, chestLidGeo, portalGeo, arrowGeo, loreBaseGeo };
 }
@@ -276,13 +289,61 @@ function createVisualRig(scene, app) {
     12, questMeshes
   );
 
-  // 11 Ancient "Spring Memory" Lore Lanterns / Steles (3 batched InstancedMeshes total!)
+  // 11 Ancient "Spring Memory" Carved Monolith Steles + Glowing Golden Rune Medallions
+  const loreTexLoader = new THREE.TextureLoader();
+  const loreRockDiff = loreTexLoader.load('./assets/capy/textures/rock_diff.jpg');
+  loreRockDiff.colorSpace = THREE.SRGBColorSpace;
+  loreRockDiff.wrapS = loreRockDiff.wrapT = THREE.RepeatWrapping;
+  loreRockDiff.repeat.set(1.5, 1.5);
+  const loreRockNor = loreTexLoader.load('./assets/capy/textures/rock_nor.jpg');
+  loreRockNor.colorSpace = THREE.NoColorSpace;
+  loreRockNor.wrapS = loreRockNor.wrapT = THREE.RepeatWrapping;
+  loreRockNor.repeat.set(1.5, 1.5);
+  const loreRuneTex = loreTexLoader.load('./assets/capy/textures/lore_rune_medallion.png');
+  loreRuneTex.colorSpace = THREE.SRGBColorSpace;
+  loreRuneTex.anisotropy = 4;
+
   const loreStoneMat = applyCelRimShader(
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.03 }),
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      map: loreRockDiff,
+      normalMap: loreRockNor,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughness: 0.86,
+      metalness: 0.04
+    }),
     { rimStrength: 0.18, celCrisp: 0.22 }
   );
   const loreBaseInst = makeInst(scene, qGeos.loreBaseGeo, loreStoneMat, LORE_STONES.length, questMeshes);
   loreBaseInst.receiveShadow = true;
+
+  // Front & back glowing carved golden spiral-wave rune crests flush on every Lore Stone tablet
+  const runeFront = new THREE.PlaneGeometry(0.92, 0.92);
+  runeFront.translate(0, 1.12, 0.285);
+  const runeBack = new THREE.PlaneGeometry(0.92, 0.92);
+  runeBack.rotateY(Math.PI);
+  runeBack.translate(0, 1.12, -0.285);
+  const loreRuneGeo = BufferGeometryUtils.mergeGeometries([runeFront, runeBack], false);
+  runeFront.dispose();
+  runeBack.dispose();
+  const loreRuneInst = makeInst(
+    scene,
+    loreRuneGeo,
+    new THREE.MeshStandardMaterial({
+      map: loreRuneTex,
+      emissiveMap: loreRuneTex,
+      emissive: '#ffd166',
+      emissiveIntensity: 0.85,
+      transparent: true,
+      alphaTest: 0.05,
+      roughness: 0.34,
+      metalness: 0.20,
+      depthWrite: false
+    }),
+    LORE_STONES.length,
+    questMeshes
+  );
+
   const loreCoreGeo = new THREE.OctahedronGeometry(0.28, 0);
   loreCoreGeo.scale(0.85, 1.25, 0.85);
   const loreCoreInst = makeInst(
@@ -304,7 +365,7 @@ function createVisualRig(scene, app) {
     boardInst, boardPosterInst, bangInst, chestBaseInst, chestLidInst, chestGlbInst: null,
     boardGlb: null, slimeGlb: null, pufferGlb: null, crabGlb: null,
     portalInst, bubbleInst, bubbleHaloInst, pipInst, guideWispInst, guideArrow, keyAltar, storyStarInst,
-    loreBaseInst, loreCoreInst, loreRingInst, questMeshes
+    loreBaseInst, loreRuneInst, loreCoreInst, loreRingInst, questMeshes
   };
   const mountMultiGlb = (id, maxCount, fallbackInst, assignKey, castSh = true) => {
     loadWorldAsset(id).then(({ parts }) => {
@@ -511,16 +572,18 @@ function syncStaticVisuals(vis, appRef) {
     _dummy.scale.setScalar(1);
     _dummy.updateMatrix();
     vis.loreBaseInst.setMatrixAt(lCount, _dummy.matrix);
+    vis.loreRuneInst.setMatrixAt(lCount, _dummy.matrix);
+    vis.loreRuneInst.setColorAt(lCount, _col.set(found ? '#fff4c2' : '#ffd878'));
 
     const bob = Math.sin(appRef.gTime * 2.6 + i * 0.9) * 0.06;
-    _dummy.position.set(st.x, gy + 2.18 + bob, st.z);
+    _dummy.position.set(st.x, gy + 2.34 + bob, st.z);
     _dummy.rotation.set(0, appRef.gTime * (found ? 0.9 : 1.7) + i, 0);
     _dummy.scale.setScalar(found ? 0.95 : (1.06 + Math.sin(appRef.gTime * 3.4 + i) * 0.08));
     _dummy.updateMatrix();
     vis.loreCoreInst.setMatrixAt(lCount, _dummy.matrix);
     vis.loreCoreInst.setColorAt(lCount, _col.set(found ? '#ffe89c' : st.col));
 
-    const ringY = found ? gy + 2.98 : gy + 2.28 + Math.sin(appRef.gTime * 2.2 + i) * 0.14;
+    const ringY = found ? gy + 3.20 : gy + 2.42 + Math.sin(appRef.gTime * 2.2 + i) * 0.14;
     _dummy.position.set(st.x, ringY, st.z);
     _dummy.rotation.set(found ? 0 : Math.sin(appRef.gTime * 1.5 + i) * 0.24, appRef.gTime * 1.15 + i, found ? 0 : Math.cos(appRef.gTime * 1.3 + i) * 0.20);
     _dummy.scale.setScalar(found ? 0.66 : (1.02 + Math.sin(appRef.gTime * 3.0 + i) * 0.08));
@@ -528,10 +591,12 @@ function syncStaticVisuals(vis, appRef) {
     vis.loreRingInst.setMatrixAt(lCount, _dummy.matrix);
     lCount++;
   }
-  vis.loreBaseInst.count = vis.loreCoreInst.count = vis.loreRingInst.count = lCount;
-  vis.loreBaseInst.visible = vis.loreCoreInst.visible = vis.loreRingInst.visible = lCount > 0;
+  vis.loreBaseInst.count = vis.loreRuneInst.count = vis.loreCoreInst.count = vis.loreRingInst.count = lCount;
+  vis.loreBaseInst.visible = vis.loreRuneInst.visible = vis.loreCoreInst.visible = vis.loreRingInst.visible = lCount > 0;
   if (lCount > 0) {
     vis.loreBaseInst.instanceMatrix.needsUpdate = true;
+    vis.loreRuneInst.instanceMatrix.needsUpdate = true;
+    if (vis.loreRuneInst.instanceColor) vis.loreRuneInst.instanceColor.needsUpdate = true;
     vis.loreCoreInst.instanceMatrix.needsUpdate = true;
     vis.loreRingInst.instanceMatrix.needsUpdate = true;
     if (vis.loreCoreInst.instanceColor) vis.loreCoreInst.instanceColor.needsUpdate = true;
