@@ -90,6 +90,15 @@ export const SFX = {
   step: 0,
   bar: 0,
   noiseBuf: null,
+  ambNoiseBuf: null,
+  ambGain: null,
+  ambWaterFilter: null,
+  ambWaterGain: null,
+  ambWindFilter: null,
+  ambWindGain: null,
+  ambTime: 0,
+  ambEventTimer: 2.2,
+  _lastStepAt: 0,
   jukeboxMode: null,
   arcadeTheme: null,
   currentTheme: 'hub',
@@ -129,6 +138,64 @@ export const SFX = {
     this.noiseBuf = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
     const d = this.noiseBuf.getChannelData(0);
     for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (n * 0.3));
+
+    // Seamless 2.5s warm pink-filtered noise buffer for gentle living biome ambience (waterfall/surf/wind)
+    const ambLen = Math.floor(this.ctx.sampleRate * 2.5);
+    this.ambNoiseBuf = this.ctx.createBuffer(1, ambLen, this.ctx.sampleRate);
+    const ad = this.ambNoiseBuf.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    for (let i = 0; i < ambLen; i++) {
+      const w = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + w * 0.0555179;
+      b1 = 0.99332 * b1 + w * 0.0750759;
+      b2 = 0.96900 * b2 + w * 0.1538520;
+      b3 = 0.86650 * b3 + w * 0.3104856;
+      b4 = 0.55000 * b4 + w * 0.5329522;
+      b5 = -0.7616 * b5 - w * 0.0168980;
+      ad[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.055;
+      b6 = w * 0.115926;
+    }
+    // Gentle crossfade at loop seam so looping is 100% click-free
+    const seam = Math.min(2048, Math.floor(ambLen * 0.05));
+    for (let i = 0; i < seam; i++) {
+      const f = i / seam;
+      ad[ambLen - seam + i] = ad[ambLen - seam + i] * (1 - f) + ad[i] * f;
+    }
+
+    this.ambGain = this.ctx.createGain();
+    this.ambGain.gain.value = this.muted ? 0 : 0.22;
+    this.ambGain.connect(this.master);
+
+    // Channel A: Waterfall / Ocean Surf bed
+    const waterSrc = this.ctx.createBufferSource();
+    waterSrc.buffer = this.ambNoiseBuf;
+    waterSrc.loop = true;
+    this.ambWaterFilter = this.ctx.createBiquadFilter();
+    this.ambWaterFilter.type = 'bandpass';
+    this.ambWaterFilter.frequency.value = 540;
+    this.ambWaterFilter.Q.value = 0.65;
+    this.ambWaterGain = this.ctx.createGain();
+    this.ambWaterGain.gain.value = 0;
+    waterSrc.connect(this.ambWaterFilter);
+    this.ambWaterFilter.connect(this.ambWaterGain);
+    this.ambWaterGain.connect(this.ambGain);
+    waterSrc.start();
+
+    // Channel B: Pine / Meadow / Alpine Breeze bed
+    const windSrc = this.ctx.createBufferSource();
+    windSrc.buffer = this.ambNoiseBuf;
+    windSrc.loop = true;
+    this.ambWindFilter = this.ctx.createBiquadFilter();
+    this.ambWindFilter.type = 'bandpass';
+    this.ambWindFilter.frequency.value = 740;
+    this.ambWindFilter.Q.value = 1.5;
+    this.ambWindGain = this.ctx.createGain();
+    this.ambWindGain.gain.value = 0;
+    windSrc.connect(this.ambWindFilter);
+    this.ambWindFilter.connect(this.ambWindGain);
+    this.ambWindGain.connect(this.ambGain);
+    windSrc.start();
+
     this.ready = true;
   },
 
@@ -136,6 +203,7 @@ export const SFX = {
     this.init();
     this.muted = !this.muted;
     if (this.master) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.65, this.ctx.currentTime, 0.04);
+    if (this.ambGain) this.ambGain.gain.setTargetAtTime(this.muted ? 0 : 0.22, this.ctx.currentTime, 0.06);
   },
 
   toggleMusic() {
@@ -351,6 +419,203 @@ export const SFX = {
     this.tone(f * 2, 0.34, 'triangle', 0.09, 0, true, 0.02);
   },
 
+  // Surface-aware cozy footsteps ('grass' | 'stone' | 'wood' | 'water')
+  footstep(surface = 'grass') {
+    this.lastSfx = `footstep:${surface}`;
+    if (!this.ready || this.muted) return;
+    const now = this.ctx.currentTime;
+    if (now - this._lastStepAt < 0.14) return;
+    this._lastStepAt = now;
+    const pitchVar = rand(0.92, 1.09);
+
+    if (surface === 'water') {
+      if (this.noiseBuf) {
+        const s = this.ctx.createBufferSource();
+        s.buffer = this.noiseBuf;
+        const flt = this.ctx.createBiquadFilter();
+        flt.type = 'bandpass';
+        flt.frequency.value = 1380 * pitchVar;
+        flt.Q.value = 1.2;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.085, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+        s.connect(flt); flt.connect(g); g.connect(this.sGain);
+        s.onended = () => { try { s.disconnect(); flt.disconnect(); g.disconnect(); } catch {} };
+        s.start(now); s.stop(now + 0.085);
+      }
+      this.tone(480 * pitchVar, 0.055, 'sine', 0.045, 760 * pitchVar, false, 0.01);
+      return;
+    }
+
+    if (surface === 'wood') {
+      this.tone(195 * pitchVar, 0.06, 'triangle', 0.08, 118 * pitchVar);
+      this.tone(410 * pitchVar, 0.032, 'sine', 0.032, 260 * pitchVar);
+      return;
+    }
+
+    if (surface === 'stone') {
+      this.tone(360 * pitchVar, 0.04, 'triangle', 0.062, 175 * pitchVar);
+      if (this.noiseBuf) {
+        const s = this.ctx.createBufferSource();
+        s.buffer = this.noiseBuf;
+        const flt = this.ctx.createBiquadFilter();
+        flt.type = 'highpass';
+        flt.frequency.value = 1900 * pitchVar;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.038, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+        s.connect(flt); flt.connect(g); g.connect(this.sGain);
+        s.onended = () => { try { s.disconnect(); flt.disconnect(); g.disconnect(); } catch {} };
+        s.start(now); s.stop(now + 0.035);
+      }
+      return;
+    }
+
+    // Default 'grass': gentle soft brush puff
+    if (this.noiseBuf) {
+      const s = this.ctx.createBufferSource();
+      s.buffer = this.noiseBuf;
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.frequency.value = 920 * pitchVar;
+      flt.Q.value = 0.9;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.052, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+      s.connect(flt); flt.connect(g); g.connect(this.sGain);
+      s.onended = () => { try { s.disconnect(); flt.disconnect(); g.disconnect(); } catch {} };
+      s.start(now); s.stop(now + 0.055);
+    }
+  },
+
+  // Signature 3D Sparkle Bubble Lasso & Harmony Catch chimes
+  captureCast() {
+    this.lastSfx = 'captureCast';
+    [440, 587.3, 784, 1174.7].forEach((f, i) => {
+      this.tone(f, 0.22, 'sine', 0.16, f * 1.12, true, i * 0.042);
+    });
+    this.tone(330, 0.18, 'triangle', 0.11, 660, true, 0.02);
+  },
+
+  captureBeat(step = 1) {
+    this.lastSfx = `captureBeat:${step}`;
+    const chords = [
+      [523.25, 783.99, 1046.5],
+      [659.25, 987.77, 1318.5],
+      [783.99, 1174.66, 1567.98]
+    ];
+    const idx = Math.max(0, Math.min(chords.length - 1, Math.floor(step) - 1));
+    const notes = chords[idx];
+    notes.forEach((f, i) => {
+      this.tone(f, 0.34 + idx * 0.06, i === 0 ? 'triangle' : 'sine', 0.19 - i * 0.035, 0, true, i * 0.035);
+    });
+  },
+
+  captureSuccess() {
+    this.lastSfx = 'captureSuccess';
+    // Bubbly rainbow pop + rising celebratory celesta arpeggio
+    this.tone(290, 0.09, 'sine', 0.24, 720);
+    [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.5, 1567.98].forEach((f, i) => {
+      this.tone(f, i === 6 ? 0.72 : 0.24, i % 2 === 0 ? 'sine' : 'triangle', 0.20, 0, true, 0.04 + i * 0.055);
+    });
+  },
+
+  _updateAmbient(dt, mode) {
+    if (!this.ready || !this.ambWaterGain || !this.ambWindGain) return;
+    const now = this.ctx.currentTime;
+    if (this.muted) {
+      this.ambWaterGain.gain.setTargetAtTime(0, now, 0.12);
+      this.ambWindGain.gain.setTargetAtTime(0, now, 0.12);
+      return;
+    }
+    this.ambTime += dt;
+    const t = this.ambTime;
+
+    // 1. Continuous gentle procedural nature beds (smooth biome crossfades)
+    let waterVol = 0, waterFreq = 540, waterQ = 0.7;
+    let windVol = 0, windFreq = 720, windQ = 1.4;
+
+    if (mode === 'hub' || mode === 'party') {
+      // Soft warm Ryokan waterfall & spring mist
+      waterVol = 0.19 + Math.sin(t * 0.42) * 0.025;
+      waterFreq = 520 + Math.sin(t * 0.31) * 45;
+      waterQ = 0.65;
+    } else if (mode === 'canyon') {
+      // Colossal misty canyon waterfall rush
+      waterVol = 0.27 + Math.sin(t * 0.38) * 0.035;
+      waterFreq = 460 + Math.sin(t * 0.28) * 50;
+      waterQ = 0.55;
+    } else if (mode === 'lagoon' || mode === 'boardwalk') {
+      // Gentle rhythmic ocean surf swell (~9.5s wave crest)
+      const swell = 0.5 + 0.5 * Math.sin(t * 0.66);
+      const crest = swell * swell;
+      waterVol = 0.10 + crest * 0.24;
+      waterFreq = 340 + crest * 460;
+      waterQ = 0.55;
+    }
+
+    if (mode === 'forest' || mode === 'meadow') {
+      // Soft breezy pine & blossom wind
+      const gust = 0.5 + 0.5 * Math.sin(t * 0.48 + Math.sin(t * 0.19));
+      windVol = 0.09 + gust * 0.12;
+      windFreq = (mode === 'forest' ? 620 : 760) + gust * 180;
+      windQ = 1.4;
+    } else if (mode === 'peaks') {
+      // Crisp frosty alpine ridge breeze
+      const gust = 0.5 + 0.5 * Math.sin(t * 0.55 + 1.1);
+      windVol = 0.12 + gust * 0.18;
+      windFreq = 1080 + gust * 380;
+      windQ = 2.1;
+    } else if (mode === 'hills') {
+      // Breezy pastel windmill hillside air
+      const gust = 0.5 + 0.5 * Math.sin(t * 0.52);
+      windVol = 0.08 + gust * 0.11;
+      windFreq = 820 + gust * 210;
+      windQ = 1.5;
+    }
+
+    this.ambWaterFilter.frequency.setTargetAtTime(waterFreq, now, 0.35);
+    this.ambWaterFilter.Q.setTargetAtTime(waterQ, now, 0.35);
+    this.ambWaterGain.gain.setTargetAtTime(waterVol, now, 0.35);
+
+    this.ambWindFilter.frequency.setTargetAtTime(windFreq, now, 0.35);
+    this.ambWindFilter.Q.setTargetAtTime(windQ, now, 0.35);
+    this.ambWindGain.gain.setTargetAtTime(windVol, now, 0.35);
+
+    // 2. Delicate periodic biome accents (bird chirps, wind chimes, crystal shimmers)
+    this.ambEventTimer -= dt;
+    if (this.ambEventTimer > 0) return;
+    this.ambEventTimer = rand(2.6, 5.4);
+
+    if (mode === 'forest' || mode === 'meadow') {
+      // Delicate high woodwind bird chirp (2-3 airy syllables)
+      const base = rand(1780, 2380);
+      this.tone(base, 0.075, 'sine', 0.032, base * rand(1.12, 1.24), true, 0);
+      this.tone(base * 1.18, 0.09, 'sine', 0.028, base * 0.96, true, 0.095);
+      if (Math.random() < 0.45) {
+        this.tone(base * 1.28, 0.11, 'sine', 0.024, base * 1.08, true, 0.21);
+      }
+    } else if (mode === 'hills') {
+      // Gentle warm pentatonic wind-chime pings
+      const chimes = [880, 1046.5, 1174.7, 1318.5, 1568, 1760];
+      const n = 2 + (Math.random() < 0.5 ? 1 : 0);
+      for (let i = 0; i < n; i++) {
+        const f = chimes[Math.floor(Math.random() * chimes.length)];
+        this.tone(f, 0.65, 'sine', 0.026, 0, true, i * rand(0.11, 0.22));
+      }
+    } else if (mode === 'cavern' || mode === 'grotto' || mode === 'boss') {
+      // Ethereal crystalline bell shimmer
+      const crystals = [1046.5, 1244.5, 1568, 1864.7, 2093, 2349.3];
+      const f = crystals[Math.floor(Math.random() * crystals.length)];
+      this.tone(f, 0.85, 'sine', 0.028, 0, true, 0);
+      this.tone(f * 1.5, 0.68, 'sine', 0.015, 0, true, 0.09);
+    } else if (mode === 'marsh') {
+      // Cozy nocturnal glow-marsh droplet chime
+      const f = rand(520, 740);
+      this.tone(f, 0.14, 'sine', 0.026, f * 1.32, true, 0);
+    }
+  },
+
   play(key, ...args) {
     const blocked = key === 'init' || key === 'toggle' || key === 'update' || key === 'play' || key === 'tone' || key === 'note' || key === 'shaker';
     if (!blocked && typeof this[key] === 'function') {
@@ -365,7 +630,9 @@ export const SFX = {
       ? 'arcade'
       : (this.arcadeTheme || ((biome === 'hub' || biome === 'party') && this.jukeboxMode ? this.jukeboxMode : biome));
     this.currentTheme = mode || 'hub';
-    if (!this.ready || this.muted || this.musicMuted) return;
+    if (!this.ready) return;
+    this._updateAmbient(dt, biome || this.currentTheme);
+    if (this.muted || this.musicMuted) return;
     this.timer -= dt;
     if (this.timer > 0) return;
 

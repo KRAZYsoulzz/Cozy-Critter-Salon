@@ -4,11 +4,14 @@
 import * as THREE from 'three';
 import {
   TAU, clamp, lerp, dist2, seeded,
-  WORLD_W, WORLD_D, WATER_Y, BIOME_DEFS, CAVE_DEFS, GOLDEN_CHEST_SPOTS, ARCADE_SPOTS
+  WORLD_W, WORLD_D, PLAY_LIMIT_X, PLAY_LIMIT_Z, WATER_Y,
+  BIOME_DEFS, CAVE_DEFS, GOLDEN_CHEST_SPOTS, ARCADE_SPOTS, WORLD_LAYOUT
 } from './config.js';
 import { SFX } from './audio.js';
 import { Input } from './input.js';
 import { applyCelRimShader } from './capybara3d-v2.js';
+import { mountInstancedWorldProp, mountHeroLandmark } from './world-glb.js';
+import { samplePathMask, sampleGrassMask } from './continent.js';
 
 function smoothstep(e0, e1, x) {
   const t = clamp((x - e0) / (e1 - e0), 0, 1);
@@ -40,27 +43,18 @@ function flattenEllipticalPad(h, x, z, px, pz, rxFlat, rzFlat, rxBlend, rzBlend,
 // SHARED OUTER TOPOLOGY CONSTANTS (READ BY WATER, HEIGHTMAP & PROPS)
 // ============================================================================
 export function forestStreamX(z) {
-  return -215 + Math.sin(z * 0.026) * 22;
+  return -635 + Math.sin(z * 0.011) * 52;
 }
 
-export const ALPINE_POOLS = [
-  { x: 275, z: -265, r: 10.5, rimH: 9.6, floorH: 7.9, waterY: 8.65 },
-  { x: 330, z: -225, r: 9.5, rimH: 15.6, floorH: 13.9, waterY: 14.65 }
-];
+export const ALPINE_POOLS = WORLD_LAYOUT.ALPINE_POOLS;
 
 // Walk-on timber boardwalk pier segments & Carnival Plaza deck
-export const PIER_SEGMENTS = [
-  { x1: 150, z1: 72,  x2: 255, z2: 130, halfW: 3.9, topY: 0.85 }, // Mainland East -> Waystone Isle
-  { x1: 255, z1: 130, x2: 294, z2: 145, halfW: 4.5, topY: 0.85 }, // Waystone Isle -> Carnival Plaza
-  { x1: 340, z1: 175, x2: 372, z2: 207, halfW: 3.4, topY: 0.85 }, // Carnival Plaza -> Kraken Isle
-  { x1: 346, z1: 138, x2: 408, z2: 118, halfW: 3.2, topY: 0.85 }, // Carnival Plaza -> Lighthouse Isle
-  { x1: 334, z1: 120, x2: 345, z2: 81,  halfW: 3.0, topY: 0.85 }  // Carnival Plaza -> Chest Isle
-];
-export const CARNIVAL_PLAZA = { minX: 288, maxX: 349, minZ: 118, maxZ: 184, topY: 0.85 };
+export const PIER_SEGMENTS = WORLD_LAYOUT.PIER_SEGMENTS;
+export const CARNIVAL_PLAZA = WORLD_LAYOUT.CARNIVAL_PLAZA;
 
 // Walkable Forest Hollow Log Bridge & Alpine Timber Sky-Bridge
-export const FOREST_LOG_BRIDGE = { x: -233.5, z: -40, hx: 15.0, hz: 2.35, yaw: 0.34, topY: 1.75 };
-export const ALPINE_SKY_BRIDGE = { x: 304, z: -246, hx: 20.0, hz: 2.4, yaw: 0.62, topY: 14.2 };
+export const FOREST_LOG_BRIDGE = WORLD_LAYOUT.FOREST_LOG_BRIDGE;
+export const ALPINE_SKY_BRIDGE = WORLD_LAYOUT.ALPINE_SKY_BRIDGE;
 
 function pointInSegment(x, z, seg, pad = 0) {
   const vx = seg.x2 - seg.x1;
@@ -260,61 +254,34 @@ export function outerSurfaceY(x, z, y = 0) {
   if (x >= CARNIVAL_PLAZA.minX && x <= CARNIVAL_PLAZA.maxX && z >= CARNIVAL_PLAZA.minZ && z <= CARNIVAL_PLAZA.maxZ) {
     out = Math.max(out, CARNIVAL_PLAZA.topY);
   }
-  if (x > 140 && z > 60 && z < 230) {
+  if (x > 450 && z > 200 && z < 520) {
     for (let i = 0; i < PIER_SEGMENTS.length; i++) {
       if (pointInSegment(x, z, PIER_SEGMENTS[i])) {
         out = Math.max(out, PIER_SEGMENTS[i].topY);
       }
     }
   }
-  if (x < -210 && x > -255 && z < -20 && z > -60 && pointInOBB(x, z, FOREST_LOG_BRIDGE)) {
+  if (Math.abs(x - FOREST_LOG_BRIDGE.x) < 26 && Math.abs(z - FOREST_LOG_BRIDGE.z) < 26 && pointInOBB(x, z, FOREST_LOG_BRIDGE)) {
     out = Math.max(out, FOREST_LOG_BRIDGE.topY);
   }
-  if (x > 280 && x < 330 && z < -220 && z > -275 && pointInOBB(x, z, ALPINE_SKY_BRIDGE)) {
+  if (Math.abs(x - ALPINE_SKY_BRIDGE.x) < 34 && Math.abs(z - ALPINE_SKY_BRIDGE.z) < 34 && pointInOBB(x, z, ALPINE_SKY_BRIDGE)) {
     out = Math.max(out, ALPINE_SKY_BRIDGE.topY);
   }
   return out;
 }
 
-export function outerPathMask(x, z, y) {
-  if (y < WATER_Y + 0.1) return 0;
-  // Inner roads & plaza
-  const rHub = Math.hypot(x, z);
-  if (rHub < 16.5) return 1;
-  if (Math.abs(z - 3) < 3.6 && x > -78 && x < 68) return 1;
-  if (Math.abs(x) < 3.6 && z > -96 && z < 72) return 1;
-
-  // Outer frontier walkways / glade trails
-  if (x < -150 && z < 110 && dist2(x, z, -267, -46) < 11) return 0.7;
-  if (x < -150 && z > 135 && dist2(x, z, -255, 226) < 10) return 0.7;
-  if (Math.abs(x) < 120 && z < -135 && dist2(x, z, -2, -225) < 12) return 0.85;
-  if (x > 160 && z < -110 && dist2(x, z, 252, -210) < 10) return 0.75;
-  if (Math.abs(x) < 130 && z > 135 && dist2(x, z, 45, 335) < 11) return 0.85;
-  return 0;
+export function outerPathMask(x, z) {
+  return samplePathMask(x, z);
 }
 
-export function outerGrassMask(x, z, y, biome) {
-  if (y < WATER_Y + 0.35) return 0;
-  if (Math.hypot(x, z) < 12.5) return 0;
-  if (Math.hypot(x + 18, z + 8) < 5.3) return 0;
-  if (outerPathMask(x, z, y) > 0.5) return 0;
-  if (biome === 'cavern' || biome === 'grotto' || biome === 'lagoon' || biome === 'boardwalk') return 0;
-  if (biome === 'peaks' && y > 10.5) return 0;
-  if (biome === 'canyon' && y > 8.2) return 0;
-  return 1;
+export function outerGrassMask(x, z) {
+  return sampleGrassMask(x, z);
 }
 
 // ============================================================================
-// LAUNCH HIGHWAY DEFINITIONS (6 BIDIRECTIONAL HUB <-> OUTER FRONTIERS)
+// LAUNCH HIGHWAY DEFINITIONS (10 BIDIRECTIONAL HUB <-> OUTER & INNER FRONTIERS)
 // ============================================================================
-const HIGHWAY_PAIRS = [
-  { id: 'forest',    hub: [-38, -20], out: [-242, -46], col: '#52b788', dur: 1.65 },
-  { id: 'hills',     hub: [-36, 26],  out: [-235, 206], col: '#ff85a1', dur: 1.75 },
-  { id: 'grotto',    hub: [22, -32],  out: [12, -206],  col: '#c77dff', dur: 1.55 },
-  { id: 'peaks',     hub: [34, -24],  out: [234, -196], col: '#70d6ff', dur: 1.70 },
-  { id: 'boardwalk', hub: [34, 24],   out: [244, 126],  col: '#ffd166', dur: 1.70 },
-  { id: 'canyon',    hub: [24, 34],   out: [-6, 212],   col: '#72efdd', dur: 1.60 }
-];
+const HIGHWAY_PAIRS = WORLD_LAYOUT.HIGHWAYS;
 
 // ============================================================================
 // QUADRANT GEOMETRY & SHARED HELPERS
@@ -381,21 +348,28 @@ function makeZoneMaterials() {
 }
 
 function keepClearOfLandmarks(x, z, extraPts) {
-  if (Math.abs(x) < 168 && Math.abs(z) < 148) return false;
+  if (samplePathMask(x, z) > 0.16) return false;
   for (const b of BIOME_DEFS) {
-    if (b.waystone && dist2(x, z, b.waystone[0], b.waystone[1]) < 8.5) return false;
-    if (b.questBoard && dist2(x, z, b.questBoard[0], b.questBoard[1]) < 8.5) return false;
+    if (b.waystone && dist2(x, z, b.waystone[0], b.waystone[1]) < 11) return false;
+    if (b.questBoard && dist2(x, z, b.questBoard[0], b.questBoard[1]) < 11) return false;
   }
-  for (const c of CAVE_DEFS) if (dist2(x, z, c.x, c.z) < 13) return false;
-  for (const ch of GOLDEN_CHEST_SPOTS) if (dist2(x, z, ch.x, ch.z) < 7.5) return false;
+  for (const c of CAVE_DEFS) if (dist2(x, z, c.x, c.z) < 16) return false;
+  for (const ch of GOLDEN_CHEST_SPOTS) if (dist2(x, z, ch.x, ch.z) < 9.5) return false;
   for (const mg of ARCADE_SPOTS.minigames) {
-    if (dist2(x, z, mg.x, mg.z) < 8 || dist2(x, z, mg.targetX, mg.targetZ) < 8) return false;
+    if (dist2(x, z, mg.x, mg.z) < 10 || dist2(x, z, mg.targetX, mg.targetZ) < 10) return false;
   }
-  for (const bp of ARCADE_SPOTS.puzzles.buried) if (dist2(x, z, bp.x, bp.z) < 6) return false;
-  if (dist2(x, z, ARCADE_SPOTS.puzzles.choir.x, ARCADE_SPOTS.puzzles.choir.z) < 12) return false;
-  if (dist2(x, z, ARCADE_SPOTS.puzzles.dewOrbs.x, ARCADE_SPOTS.puzzles.dewOrbs.z) < 12) return false;
-  if (dist2(x, z, 10, -255) < 10) return false;
-  for (const pt of extraPts) if (dist2(x, z, pt[0], pt[1]) < 9) return false;
+  for (const bp of ARCADE_SPOTS.puzzles.buried) if (dist2(x, z, bp.x, bp.z) < 7) return false;
+  for (const tt of (WORLD_LAYOUT.TOTEMS || [])) if (dist2(x, z, tt.x, tt.z) < 12) return false;
+  for (const sq of (WORLD_LAYOUT.SQUISHIES || [])) if (dist2(x, z, sq.x, sq.z) < 8) return false;
+  for (const sp of (WORLD_LAYOUT.SIGNPOSTS || [])) if (dist2(x, z, sp.x, sp.z) < 5.5) return false;
+  for (const npc of Object.values(WORLD_LAYOUT.NPCS || {})) if (dist2(x, z, npc.x, npc.z) < 10) return false;
+  if (dist2(x, z, ARCADE_SPOTS.puzzles.choir.x, ARCADE_SPOTS.puzzles.choir.z) < 16) return false;
+  if (dist2(x, z, ARCADE_SPOTS.puzzles.dewOrbs.x, ARCADE_SPOTS.puzzles.dewOrbs.z) < 14) return false;
+  if (dist2(x, z, WORLD_LAYOUT.KEY_ALTAR.x, WORLD_LAYOUT.KEY_ALTAR.z) < 12) return false;
+  for (const pt of extraPts) {
+    const minR = pt[2] ?? 12;
+    if (dist2(x, z, pt[0], pt[1]) < minR) return false;
+  }
   return true;
 }
 
@@ -435,9 +409,93 @@ export function initWorldZones(scene, app, _heightTex) {
   const regStatic = (c) => colApi?.registerStatic?.(c);
 
   const extraClear = [
-    [-275, 200], [-345, 235], [-255, 295], [-320, 330],
-    [275, -265], [330, -225], [415, 115], [-233.5, -40], [304, -246]
+    ...WORLD_LAYOUT.WINDMILLS.map(w => [w.x, w.z, 13]),
+    ...ALPINE_POOLS.map(p => [p.x, p.z, p.r + 6]),
+    [WORLD_LAYOUT.LIGHTHOUSE.x, WORLD_LAYOUT.LIGHTHOUSE.z, 14],
+    [FOREST_LOG_BRIDGE.x, FOREST_LOG_BRIDGE.z, 20],
+    [ALPINE_SKY_BRIDGE.x, ALPINE_SKY_BRIDGE.z, 24]
   ];
+  for (const hp of HIGHWAY_PAIRS) {
+    extraClear.push([hp.hub[0], hp.hub[1], 11], [hp.out[0], hp.out[1], 11]);
+    const dx = hp.out[0] - hp.hub[0], dz = hp.out[1] - hp.hub[1];
+    const len = Math.hypot(dx, dz) || 1;
+    extraClear.push(
+      [hp.out[0] + (dx / len) * 6.5, hp.out[1] + (dz / len) * 6.5, 8],
+      [hp.hub[0] - (dx / len) * 6.5, hp.hub[1] - (dz / len) * 6.5, 8]
+    );
+  }
+
+  const registerArchPillars = (x, y, z, yaw, offset, r, height, tag) => {
+    const cx = Math.cos(yaw) * offset;
+    const sz = Math.sin(yaw) * offset;
+    for (const side of [-1, 1]) {
+      const px = x + cx * side;
+      const pz = z - sz * side;
+      regStatic({
+        kind: 'circle', x: px, z: pz, r,
+        baseY: y - 0.5, topY: y + height,
+        jumpable: false, camBlock: true, tag
+      });
+    }
+  };
+
+  const mountLanterns = (group, spots) => {
+    if (!spots.length) return;
+    for (const l of spots) {
+      const s = l.s ?? 1.0;
+      regStatic({
+        kind: 'circle', x: l.x, z: l.z, r: 0.65 * s,
+        baseY: l.y - 0.3, topY: l.y + 3.4 * s,
+        jumpable: true, camBlock: false, tag: 'lantern'
+      });
+    }
+    mountInstancedWorldProp(group, 'prop_stone_lantern', spots, {
+      skipBucket: skipMeshes, skipReflection: true
+    });
+  };
+
+  const mountBushes = (group, spots) => {
+    if (!spots.length) return;
+    for (const b of spots) {
+      const s = b.s ?? 1.0;
+      regStatic({
+        kind: 'circle', x: b.x, z: b.z, r: 1.15 * s,
+        baseY: b.y - 0.3, topY: b.y + 1.45 * s,
+        jumpable: true, camBlock: false, tag: 'bush'
+      });
+    }
+    mountInstancedWorldProp(group, 'prop_flower_bush', spots, {
+      windSway: 0.05, skipBucket: skipMeshes, skipReflection: true
+    });
+  };
+
+  const mountPicnics = (group, spots) => {
+    if (!spots.length) return;
+    for (const p of spots) {
+      const s = p.s ?? 1.0;
+      regStatic({
+        kind: 'obb', x: p.x, z: p.z, hx: 1.55 * s, hz: 1.25 * s, yaw: p.yaw || 0,
+        baseY: p.y - 0.2, topY: p.y + 0.12,
+        jumpable: true, camBlock: false, tag: 'picnic_blanket'
+      });
+    }
+    mountInstancedWorldProp(group, 'prop_picnic_blanket', spots, {
+      yOffset: 0.02, castShadow: false, skipBucket: skipMeshes, skipReflection: true
+    });
+  };
+
+  const mountBoulderPair = (group, spots, fallbackMeshes = []) => {
+    if (!spots.length) return;
+    const half = Math.ceil(spots.length * 0.5);
+    mountInstancedWorldProp(group, 'prop_mossy_boulder_a', spots.slice(0, half), {
+      scaleMul: 1.08, yOffset: -0.16, fallbackMeshes, skipBucket: skipMeshes, skipReflection: true
+    });
+    if (spots.length > half) {
+      mountInstancedWorldProp(group, 'prop_mossy_boulder_b', spots.slice(half), {
+        scaleMul: 1.08, yOffset: -0.16, skipBucket: skipMeshes, skipReflection: true
+      });
+    }
+  };
 
   // ==========================================================================
   // QUADRANT NW: WHISPERING EMERALD FOREST + NORTH GEODE GROTTO
@@ -454,27 +512,43 @@ export function initWorldZones(scene, app, _heightTex) {
   grottoGroup.name = 'zone_grotto';
   nwGroup.add(grottoGroup);
 
+  // 3 Sculpted Woodland Gateways framing the Emerald River Log Bridge & Luna's Clearing
+  const forestArches = [
+    { x: -625, z: -154, yaw: Math.atan2(-68, -37), s: 1.05 }, // East Log Bridge entry
+    { x: -704, z: -183, yaw: Math.atan2(-57, -13), s: 1.05 }, // West Log Bridge / Waystone glade entry
+    { x: -774, z: -160, yaw: Math.atan2(-35, 10),  s: 1.05 }  // Luna's clearing -> Song Choir gateway
+  ];
+  for (const fa of forestArches) {
+    const fy = app.terrainY(fa.x, fa.z);
+    mountHeroLandmark(forestGroup, 'landmark_forest_arch', [fa.x, fy - 0.32, fa.z], {
+      yaw: fa.yaw, scale: fa.s
+    });
+    registerArchPillars(fa.x, fy, fa.z, fa.yaw, 3.8, 0.95, 6.8, 'forest_arch_pillar');
+    extraClear.push([fa.x, fa.z, 11]);
+  }
+
   const redwoodItems = [];
   const forestBoulders = [];
-  for (let i = 0; i < 420 && redwoodItems.length < 44; i++) {
-    const x = -450 + rng() * 275;
-    const z = -220 + rng() * 320;
+  for (let i = 0; i < 2600 && redwoodItems.length < 240; i++) {
+    const x = -1110 + rng() * 620;
+    const z = -540 + rng() * 740;
     const y = app.terrainY(x, z);
-    if (y < WATER_Y + 0.6 || Math.abs(x - forestStreamX(z)) < 13) continue;
+    if (y < WATER_Y + 0.65 || Math.abs(x - forestStreamX(z)) < 18) continue;
     if (!keepClearOfLandmarks(x, z, extraClear)) continue;
-    if (redwoodItems.some(t => dist2(t.x, t.z, x, z) < 11)) continue;
-    const s = 0.9 + rng() * 0.65;
+    if (redwoodItems.some(t => dist2(t.x, t.z, x, z) < 10.2)) continue;
+    const s = 1.05 + rng() * 0.80;
     redwoodItems.push({ x, y, z, s, yaw: rng() * TAU });
     regStatic({ kind: 'circle', x, z, r: 0.95 * s, baseY: y - 0.5, topY: y + 8.0 * s, jumpable: false, camBlock: true, tag: 'redwood_trunk' });
   }
-  for (let i = 0; i < 180 && forestBoulders.length < 22; i++) {
-    const x = -435 + rng() * 260;
-    const z = -210 + rng() * 305;
+  for (let i = 0; i < 480 && forestBoulders.length < 54; i++) {
+    const x = -1090 + rng() * 590;
+    const z = -510 + rng() * 700;
     const y = app.terrainY(x, z);
     if (y < WATER_Y + 0.45) continue;
     if (!keepClearOfLandmarks(x, z, extraClear)) continue;
-    if (redwoodItems.some(t => dist2(t.x, t.z, x, z) < 5)) continue;
-    const s = 1.0 + rng() * 0.8;
+    if (redwoodItems.some(t => dist2(t.x, t.z, x, z) < 5.5)) continue;
+    if (forestBoulders.some(b => dist2(b.x, b.z, x, z) < 7.5)) continue;
+    const s = 1.15 + rng() * 0.95;
     forestBoulders.push({ x, y, z, s, yaw: rng() * TAU });
     regStatic({ kind: 'circle', x, z, r: 1.15 * s, baseY: y - 0.4, topY: y + 1.15 * s, jumpable: true, camBlock: true, tag: 'moss_boulder' });
   }
@@ -504,6 +578,10 @@ export function initWorldZones(scene, app, _heightTex) {
     });
     forestGroup.add(rwTrunks, rwCanopies);
     skipMeshes.push(rwTrunks, rwCanopies);
+    mountInstancedWorldProp(forestGroup, 'prop_pine_tree', redwoodItems, {
+      scaleMul: 1.55, yOffset: -0.32, windSway: 0.12, fallbackMeshes: [rwTrunks, rwCanopies],
+      skipBucket: skipMeshes, skipReflection: true
+    });
   }
 
   if (forestBoulders.length) {
@@ -518,6 +596,63 @@ export function initWorldZones(scene, app, _heightTex) {
     });
     forestGroup.add(bInst);
     skipMeshes.push(bInst);
+    mountBoulderPair(forestGroup, forestBoulders, [bInst]);
+  }
+
+  // Lush Hydrangea Bushes & Glowing Stone Lanterns lining Emerald River Trail & Luna's Outpost
+  {
+    const forestBushes = [];
+    const curatedForestBushes = [
+      [-748, -155, 1.25], [-763, -156, 1.2], [-752, -176, 1.15], [-766, -174, 1.25],
+      [-710, -174, 1.15], [-724, -193, 1.2], [-742, -182, 1.2], [-706, -196, 1.25],
+      [-636, -165, 1.25], [-634, -148, 1.2], [-782, -144, 1.3], [-802, -148, 1.25],
+      [-785, -172, 1.2], [-805, -168, 1.25], [-758, -222, 1.2]
+    ];
+    for (const [bx, bz, bs] of curatedForestBushes) {
+      const by = app.terrainY(bx, bz);
+      if (by > WATER_Y + 0.45 && samplePathMask(bx, bz) <= 0.22) {
+        forestBushes.push({ x: bx, y: by, z: bz, s: bs, yaw: rng() * TAU });
+      }
+    }
+    for (let i = 0; i < 420 && forestBushes.length < 46; i++) {
+      const bx = -960 + rng() * 440;
+      const bz = -420 + rng() * 460;
+      const by = app.terrainY(bx, bz);
+      if (by < WATER_Y + 0.55 || Math.abs(bx - forestStreamX(bz)) < 14) continue;
+      if (!keepClearOfLandmarks(bx, bz, extraClear)) continue;
+      if (redwoodItems.some(t => dist2(t.x, t.z, bx, bz) < 4.5)) continue;
+      if (forestBushes.some(b => dist2(b.x, b.z, bx, bz) < 8)) continue;
+      forestBushes.push({ x: bx, y: by, z: bz, s: 1.0 + rng() * 0.52, yaw: rng() * TAU });
+    }
+    mountBushes(forestGroup, forestBushes);
+
+    const forestLanterns = [];
+    const addForestLantern = (lx, lz, yaw = 0, s = 1.0) => {
+      const ly = app.terrainY(lx, lz);
+      if (ly < WATER_Y + 0.45 || samplePathMask(lx, lz) > 0.26) return;
+      if (forestLanterns.some(l => dist2(l.x, l.z, lx, lz) < 6.5)) return;
+      forestLanterns.push({ x: lx, y: ly, z: lz, yaw, s });
+    };
+    const fRoad = WORLD_LAYOUT.ROADS[6]?.pts || [];
+    for (let i = 1; i < fRoad.length; i++) {
+      const [x0, z0] = fRoad[i - 1], [x1, z1] = fRoad[i];
+      const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz) || 1;
+      const px = -dz / len, pz = dx / len;
+      const steps = Math.max(1, Math.floor(len / 34));
+      for (let k = 1; k <= steps; k++) {
+        const f = k / (steps + 1);
+        const mx = lerp(x0, x1, f), mz = lerp(z0, z1, f);
+        if (Math.abs(mx - FOREST_LOG_BRIDGE.x) < 22 && Math.abs(mz - FOREST_LOG_BRIDGE.z) < 16) continue;
+        const side = (i + k) % 2 === 0 ? 1 : -1;
+        addForestLantern(mx + px * 7.2 * side, mz + pz * 7.2 * side, Math.atan2(-px * side, -pz * side), 1.02);
+      }
+    }
+    for (const [lx, lz] of [
+      [-636, -166], [-634, -152], [-706, -174], [-718, -195],
+      [-748, -160], [-762, -172], [-782, -148], [-798, -164],
+      [-762, -225], [-778, -242], [-864, -322], [-870, -346]
+    ]) addForestLantern(lx, lz, rng() * TAU, 1.05);
+    mountLanterns(forestGroup, forestLanterns);
   }
 
   // Walkable Hollow Log Bridge over Forest Stream
@@ -540,10 +675,25 @@ export function initWorldZones(scene, app, _heightTex) {
     });
   }
 
-  // Starlight Geode Grotto Overhead Stone Ribs, Hanging Stalactites & Split Amethyst Geodes
+  // Starlight Geode Grotto: 4 Towering Crystal Arches, Overhead Stone Ribs, Doubled Geodes & Crystal Clusters + Canyon Lanterns
   {
+    const crystalArches = [
+      { x: 24,   z: -568, yaw: Math.atan2(-10, -105), s: 1.02 }, // South Crater Entrance
+      { x: 18,   z: -674, yaw: 0,                     s: 1.02 }, // Golden Key Altar Gateway
+      { x: -102, z: -740, yaw: Math.PI * 0.5,         s: 1.02 }, // West Star Pool Overlook
+      { x: 56,   z: -740, yaw: -Math.PI * 0.5,        s: 1.02 }  // East Star Pool Overlook
+    ];
+    for (const ca of crystalArches) {
+      const cy = app.terrainY(ca.x, ca.z);
+      mountHeroLandmark(grottoGroup, 'landmark_crystal_arch', [ca.x, cy - 0.35, ca.z], {
+        yaw: ca.yaw, scale: ca.s
+      });
+      registerArchPillars(ca.x, cy, ca.z, ca.yaw, 4.8, 1.45, 9.8, 'crystal_arch_pillar');
+      extraClear.push([ca.x, ca.z, 13]);
+    }
+
     const ribSpots = [
-      [-55, -240, 0.3], [-48, -305, -0.35], [-15, -345, 0.1], [35, -330, -0.25], [60, -265, 0.55]
+      [-135, -670, 0.3], [-110, -790, -0.35], [-30, -895, 0.1], [85, -855, -0.25], [145, -715, 0.55]
     ];
     const ribGeo = mergeParts([
       { geo: new THREE.TorusGeometry(24, 2.2, 6, 16, Math.PI), pos: [0, 0, 0], color: '#4a326e' },
@@ -562,7 +712,8 @@ export function initWorldZones(scene, app, _heightTex) {
     skipMeshes.push(ribInst);
 
     const geodeSpots = [
-      [-92, -235], [-85, -310], [-20, -350], [28, -320], [68, -230], [72, -290], [-42, -295], [15, -285]
+      [-210, -685], [-195, -830], [-45, -915], [75, -840], [165, -650], [175, -775], [-98, -790], [45, -765],
+      [-180, -640], [-145, -895], [15, -895], [132, -885], [198, -710], [-75, -680], [92, -675], [-25, -818]
     ];
     const geodeShellGeo = mergeParts([
       { geo: new THREE.SphereGeometry(2.1, 10, 8, 0, Math.PI), rot: [0, 0.2, 0], color: '#3b2c54' },
@@ -589,6 +740,47 @@ export function initWorldZones(scene, app, _heightTex) {
     });
     grottoGroup.add(gShellInst, gCoreInst);
     skipMeshes.push(gShellInst, gCoreInst);
+
+    // Dense Glowing Amethyst & Aqua Crystal Clusters ringing the crater & Twin Star Pools
+    const grottoCrystals = [];
+    for (let i = 0; i < 650 && grottoCrystals.length < 64; i++) {
+      const cx = -235 + rng() * 445;
+      const cz = -945 + rng() * 385;
+      const cy = app.terrainY(cx, cz);
+      if (cy < WATER_Y + 0.45) continue;
+      if (!keepClearOfLandmarks(cx, cz, extraClear)) continue;
+      if (geodeSpots.some(([gx, gz]) => dist2(gx, gz, cx, cz) < 8.5)) continue;
+      if (grottoCrystals.some(c => dist2(c.x, c.z, cx, cz) < 10.5)) continue;
+      const s = 1.05 + rng() * 0.95;
+      grottoCrystals.push({ x: cx, y: cy, z: cz, s, yaw: rng() * TAU });
+      regStatic({
+        kind: 'circle', x: cx, z: cz, r: 1.35 * s,
+        baseY: cy - 0.4, topY: cy + 3.6 * s,
+        jumpable: false, camBlock: true, tag: 'crystal_cluster'
+      });
+    }
+    mountInstancedWorldProp(grottoGroup, 'prop_crystal_cluster', grottoCrystals, {
+      roughness: 0.28, metalness: 0.06, emissive: '#9d4edd', emissiveIntensity: 0.24,
+      yOffset: -0.18, skipBucket: skipMeshes, skipReflection: true
+    });
+
+    // Glowing Canyon Stone Lanterns lining the Crater Entrance, Altar & Twin Star Pools
+    const grottoLanterns = [];
+    const addGrottoLantern = (lx, lz, yaw = 0, s = 1.04) => {
+      const ly = app.terrainY(lx, lz);
+      if (ly < WATER_Y + 0.35 || samplePathMask(lx, lz) > 0.25) return;
+      if (grottoLanterns.some(l => dist2(l.x, l.z, lx, lz) < 6.5)) return;
+      grottoLanterns.push({ x: lx, y: ly, z: lz, yaw, s });
+    };
+    for (const [lx, lz] of [
+      [14, -552], [34, -552], [12, -592], [32, -592],
+      [6, -636], [30, -642], [-28, -644], [-8, -658],
+      [6, -690], [30, -690], [6, -714], [30, -714],
+      [-55, -730], [-88, -722], [-96, -764], [-148, -704],
+      [48, -722], [72, -708], [104, -702], [138, -738],
+      [-65, -792], [-100, -836], [148, -796], [-24, -782]
+    ]) addGrottoLantern(lx, lz, Math.atan2(-lx, -740 - lz), 1.05);
+    mountLanterns(grottoGroup, grottoLanterns);
   }
 
   // ==========================================================================
@@ -598,18 +790,36 @@ export function initWorldZones(scene, app, _heightTex) {
   neGroup.name = 'zone_quadrant_NE';
   scene.add(neGroup);
 
+  // 2 Warm-Lit Alpine Ski Chalet Lodges overlooking Lower & Upper Thermal Pools + Barnaby (local -Z faces front)
+  const alpineLodges = [
+    { x: 686, z: -656, yaw: Math.atan2(-(705 - 686), -(-648 - (-656))), s: 1.02 }, // Lower Thermal Pool & Barnaby chalet
+    { x: 838, z: -564, yaw: Math.atan2(-(820 - 838), -(-575 - (-564))), s: 1.02 }  // Upper Thermal Pool & Sky-Bridge chalet
+  ];
+  for (const al of alpineLodges) {
+    const ay = app.terrainY(al.x, al.z);
+    mountHeroLandmark(neGroup, 'landmark_alpine_lodge', [al.x, ay - 0.38, al.z], {
+      yaw: al.yaw, scale: al.s
+    });
+    regStatic({
+      kind: 'obb', x: al.x, z: al.z, hx: 3.6, hz: 3.9, yaw: al.yaw,
+      baseY: ay - 0.5, topY: ay + 8.5,
+      jumpable: false, camBlock: true, tag: 'alpine_lodge'
+    });
+    extraClear.push([al.x, al.z, 14]);
+  }
+
   const alpineTrees = [];
-  for (let i = 0; i < 360 && alpineTrees.length < 44; i++) {
-    const x = 185 + rng() * 255;
-    const z = -390 + rng() * 245;
+  for (let i = 0; i < 2200 && alpineTrees.length < 220; i++) {
+    const x = 480 + rng() * 620;
+    const z = -980 + rng() * 590;
     const y = app.terrainY(x, z);
-    if (y < 1.5 || ALPINE_POOLS.some(p => dist2(x, z, p.x, p.z) < p.r + 3.5)) continue;
-    // Keep slalom chute clear
-    const tC = clamp(((x - 225) * 125 + (z + 185) * -105) / 26650, 0, 1);
-    if (Math.hypot(x - (225 + 125 * tC), z - (-185 - 105 * tC)) < 11) continue;
+    if (y < 2.0 || ALPINE_POOLS.some(p => dist2(x, z, p.x, p.z) < p.r + 5.5)) continue;
+    // Keep toboggan slalom chute clear (590,-495 -> 845,-725)
+    const tC = clamp(((x - 590) * 255 + (z + 495) * -230) / (255 * 255 + 230 * 230), 0, 1);
+    if (Math.hypot(x - (590 + 255 * tC), z - (-495 - 230 * tC)) < 18) continue;
     if (!keepClearOfLandmarks(x, z, extraClear)) continue;
     if (alpineTrees.some(t => dist2(t.x, t.z, x, z) < 9.5)) continue;
-    const s = 0.85 + rng() * 0.55;
+    const s = 1.0 + rng() * 0.68;
     const isSnowSakura = i % 3 === 0;
     alpineTrees.push({ x, y, z, s, yaw: rng() * TAU, isSnowSakura });
     regStatic({ kind: 'circle', x, z, r: 0.65 * s, baseY: y - 0.5, topY: y + 5.5 * s, jumpable: false, camBlock: true, tag: 'alpine_tree' });
@@ -635,6 +845,82 @@ export function initWorldZones(scene, app, _heightTex) {
       return it.isSnowSakura ? '#ffc8dd' : '#589c8a';
     });
     neGroup.add(pineTrkInst, alpineCanopyInst);
+    skipMeshes.push(pineTrkInst, alpineCanopyInst);
+    const alpinePines = alpineTrees.filter(t => !t.isSnowSakura);
+    const alpineSakuras = alpineTrees.filter(t => t.isSnowSakura);
+    mountInstancedWorldProp(neGroup, 'prop_pine_tree', alpinePines, {
+      scaleMul: 1.05, yOffset: -0.28, windSway: 0.10, fallbackMeshes: [pineTrkInst, alpineCanopyInst],
+      skipBucket: skipMeshes, skipReflection: true
+    });
+    mountInstancedWorldProp(neGroup, 'prop_sakura_tree', alpineSakuras, {
+      scaleMul: 1.05, yOffset: -0.28, windSway: 0.12,
+      skipBucket: skipMeshes, skipReflection: true
+    });
+  }
+
+  // Warm Glowing Lanterns lining Alpine Slalom Run, Sky-Bridge Approaches & Chalet Courtyards + Alpine Boulders & Shrubs
+  {
+    const alpineLanterns = [];
+    const addAlpineLantern = (lx, lz, yaw = 0, s = 1.02) => {
+      const ly = app.terrainY(lx, lz);
+      if (ly < 1.5 || ALPINE_POOLS.some(p => dist2(lx, lz, p.x, p.z) < p.r + 1.5)) return;
+      if (alpineLanterns.some(l => dist2(l.x, l.z, lx, lz) < 6.0)) return;
+      alpineLanterns.push({ x: lx, y: ly, z: lz, yaw, s });
+    };
+    // Both edges of the Cloudberry Alpine Slalom chute (590,-495 -> 845,-725)
+    const slDx = 845 - 590, slDz = -725 - (-495), slLen = Math.hypot(slDx, slDz);
+    const slPx = -slDz / slLen, slPz = slDx / slLen;
+    for (let k = 0; k <= 6; k++) {
+      const f = k / 6;
+      const cx = lerp(590, 845, f), cz = lerp(-495, -725, f);
+      for (const side of [-1, 1]) {
+        addAlpineLantern(cx + slPx * 13.5 * side, cz + slPz * 13.5 * side, Math.atan2(-slPx * side, -slPz * side), 1.0);
+      }
+    }
+    // Flanking both ends of the Alpine Timber Sky-Bridge
+    const sbCos = Math.cos(ALPINE_SKY_BRIDGE.yaw), sbSin = Math.sin(ALPINE_SKY_BRIDGE.yaw);
+    for (const endSign of [-1, 1]) {
+      for (const sideSign of [-1, 1]) {
+        const lx = ALPINE_SKY_BRIDGE.x + (endSign * (ALPINE_SKY_BRIDGE.hx + 2.2)) * sbCos + (sideSign * 3.8) * sbSin;
+        const lz = ALPINE_SKY_BRIDGE.z - (endSign * (ALPINE_SKY_BRIDGE.hx + 2.2)) * sbSin + (sideSign * 3.8) * sbCos;
+        addAlpineLantern(lx, lz, ALPINE_SKY_BRIDGE.yaw, 1.04);
+      }
+    }
+    // Framing both Alpine Lodges, Barnaby, Waystone & Quest Board
+    for (const [lx, lz] of [
+      [693, -649], [692, -663], [716, -658], [728, -668],
+      [831, -571], [833, -557], [642, -536], [628, -554],
+      [656, -574], [670, -554]
+    ]) addAlpineLantern(lx, lz, rng() * TAU, 1.05);
+    mountLanterns(neGroup, alpineLanterns);
+
+    const alpineBoulders = [];
+    for (let i = 0; i < 240 && alpineBoulders.length < 24; i++) {
+      const bx = 540 + rng() * 480;
+      const bz = -900 + rng() * 430;
+      const by = app.terrainY(bx, bz);
+      if (by < 3.5 || ALPINE_POOLS.some(p => dist2(bx, bz, p.x, p.z) < p.r + 5)) continue;
+      const tC = clamp(((bx - 590) * 255 + (bz + 495) * -230) / (255 * 255 + 230 * 230), 0, 1);
+      if (Math.hypot(bx - (590 + 255 * tC), bz - (-495 - 230 * tC)) < 19) continue;
+      if (!keepClearOfLandmarks(bx, bz, extraClear)) continue;
+      if (alpineTrees.some(t => dist2(t.x, t.z, bx, bz) < 5.5)) continue;
+      if (alpineBoulders.some(b => dist2(b.x, b.z, bx, bz) < 9)) continue;
+      const s = 1.05 + rng() * 0.8;
+      alpineBoulders.push({ x: bx, y: by, z: bz, s, yaw: rng() * TAU });
+      regStatic({ kind: 'circle', x: bx, z: bz, r: 1.15 * s, baseY: by - 0.4, topY: by + 1.2 * s, jumpable: true, camBlock: true, tag: 'moss_boulder' });
+    }
+    mountBoulderPair(neGroup, alpineBoulders);
+
+    const alpineBushes = [];
+    for (const [bx, bz, bs] of [
+      [680, -648, 1.15], [680, -664, 1.2], [716, -668, 1.15], [728, -654, 1.15],
+      [844, -572, 1.15], [844, -556, 1.2], [662, -556, 1.1], [674, -570, 1.15],
+      [627, -538, 1.15], [644, -552, 1.1]
+    ]) {
+      const by = app.terrainY(bx, bz);
+      if (by > 2.0) alpineBushes.push({ x: bx, y: by, z: bz, s: bs, yaw: rng() * TAU });
+    }
+    mountBushes(neGroup, alpineBushes);
   }
 
   // Steaming Alpine Thermal Bath Tubs + Stone Rims + Timber Sky-Bridge
@@ -644,7 +930,7 @@ export function initWorldZones(scene, app, _heightTex) {
       { geo: new THREE.TorusGeometry(3.2, 0.24, 6, 16), pos: [0, 1.08, 0], rot: [Math.PI / 2, 0, 0], color: '#d89b68' },
       { geo: new THREE.CircleGeometry(3.0, 14), pos: [0, 0.85, 0], rot: [-Math.PI / 2, 0, 0], color: '#72efdd' }
     ]);
-    const tubSpots = [[262, -220], [318, -280]];
+    const tubSpots = [[668, -565], [785, -695]];
     const tubInst = new THREE.InstancedMesh(tubGeo, mats.matVCol, tubSpots.length);
     tubInst.castShadow = tubInst.receiveShadow = true;
     setInstFromList(tubInst, tubSpots, (d, [tx, tz]) => {
@@ -691,12 +977,7 @@ export function initWorldZones(scene, app, _heightTex) {
   canyonGroup.name = 'zone_canyon';
   swGroup.add(canyonGroup);
 
-  const windmillDefs = [
-    { x: -275, z: 200, yaw: 0.4 },
-    { x: -345, z: 235, yaw: 0.9 },
-    { x: -255, z: 295, yaw: -0.3 },
-    { x: -320, z: 330, yaw: 0.6 }
-  ];
+  const windmillDefs = WORLD_LAYOUT.WINDMILLS.map(w => ({ ...w }));
   const wmTowerGeo = mergeParts([
     { geo: new THREE.CylinderGeometry(1.9, 2.7, 8.2, 8), pos: [0, 4.1, 0], color: '#fff0f6' },
     { geo: new THREE.ConeGeometry(2.3, 2.8, 8), pos: [0, 9.6, 0], color: '#ff85a1' },
@@ -708,10 +989,14 @@ export function initWorldZones(scene, app, _heightTex) {
     const y = app.terrainY(wm.x, wm.z);
     wm.y = y;
     d.position.set(wm.x, y, wm.z); d.rotation.set(0, wm.yaw, 0); d.scale.setScalar(1);
-    regStatic({ kind: 'circle', x: wm.x, z: wm.z, r: 2.8, baseY: y - 0.5, topY: y + 11.0, jumpable: false, camBlock: true, tag: 'windmill_tower' });
+    regStatic({ kind: 'circle', x: wm.x, z: wm.z, r: 3.4, baseY: y - 0.5, topY: y + 12.0, jumpable: false, camBlock: true, tag: 'windmill' });
   });
   hillsGroup.add(wmTowers);
   skipMeshes.push(wmTowers);
+  // Mount Cycles-baked Storybook Timber & Plaster Windmill Cottages!
+  mountInstancedWorldProp(hillsGroup, 'landmark_windmill', windmillDefs.map(wm => ({
+    x: wm.x, y: wm.y, z: wm.z, yaw: wm.yaw, s: 1.05
+  })), { fallbackMeshes: [wmTowers], skipBucket: skipMeshes, skipReflection: true });
 
   const bladeParts = [{ geo: new THREE.CylinderGeometry(0.45, 0.45, 0.5, 10), rot: [Math.PI / 2, 0, 0], color: '#ffd166' }];
   const petalBladeGeo = new THREE.BoxGeometry(1.3, 4.8, 0.14);
@@ -740,10 +1025,10 @@ export function initWorldZones(scene, app, _heightTex) {
 
   // Animated Updraft Rings in Windmill Hills (4 updraft columns)
   const updraftDefs = [
-    { x: -242, z: 210, y: app.terrainY(-242, 210) },
-    { x: -308, z: 220, y: app.terrainY(-308, 220) },
-    { x: -288, z: 272, y: app.terrainY(-288, 272) },
-    { x: -332, z: 305, y: app.terrainY(-332, 305) }
+    { x: -640, z: 465, y: app.terrainY(-640, 465) },
+    { x: -760, z: 495, y: app.terrainY(-760, 495) },
+    { x: -725, z: 585, y: app.terrainY(-725, 585) },
+    { x: -815, z: 655, y: app.terrainY(-815, 655) }
   ];
   const updraftRingCount = updraftDefs.length * 3;
   const updraftInst = new THREE.InstancedMesh(
@@ -755,15 +1040,88 @@ export function initWorldZones(scene, app, _heightTex) {
   hillsGroup.add(updraftInst);
   skipMeshes.push(updraftInst);
 
-  // Pastel Hill Lollipop Trees (NW/SW of Hills)
+  // Cotton-Candy Windmill Village: 2 Cozy Bakery Tea Stalls, 5 Picnic Overlooks, ~44 Curved Wood Fences, 180 Pastel Sakuras, 55 Bushes & 26 Crest Lanterns!
+  {
+    // 2 Cozy Bakery Tea Stalls framing the Waystone Plaza (-665, 480)
+    const hillStalls = [
+      { x: -662, z: 462, yaw: 0.15, s: 1.12 },
+      { x: -682, z: 468, yaw: 0.72, s: 1.12 }
+    ].map(st => ({ ...st, y: app.terrainY(st.x, st.z) }));
+    for (const st of hillStalls) {
+      regStatic({
+        kind: 'obb', x: st.x, z: st.z, hx: 2.3, hz: 1.2, yaw: st.yaw,
+        baseY: st.y - 0.3, topY: st.y + 3.6, jumpable: false, camBlock: true, tag: 'tea_stall'
+      });
+      extraClear.push([st.x, st.z, 9]);
+    }
+    mountInstancedWorldProp(hillsGroup, 'prop_tea_stall', hillStalls, {
+      skipBucket: skipMeshes, skipReflection: true
+    });
+
+    // 5 Scenic Pastel Picnic Blanket Overlooks
+    const hillPicnics = [
+      { x: -652, z: 514, yaw: 0.4,  s: 1.08 },
+      { x: -724, z: 472, yaw: 1.1,  s: 1.05 },
+      { x: -822, z: 512, yaw: -0.6, s: 1.05 },
+      { x: -686, z: 616, yaw: 0.8,  s: 1.08 },
+      { x: -780, z: 686, yaw: -0.3, s: 1.05 }
+    ].map(p => ({ ...p, y: app.terrainY(p.x, p.z) }));
+    for (const p of hillPicnics) extraClear.push([p.x, p.z, 6.5]);
+    mountPicnics(hillsGroup, hillPicnics);
+
+    // Curved Wood Pasture Fence Runs wrapping the 4 Windmills & Village Hillsides (~44 segments with OBB colliders)
+    const hillFences = [];
+    const addFenceSeg = (fx, fz, yaw) => {
+      const fy = app.terrainY(fx, fz);
+      if (fy < WATER_Y + 0.5 || samplePathMask(fx, fz) > 0.18) return;
+      if (updraftDefs.some(u => dist2(u.x, u.z, fx, fz) < 7.5)) return;
+      if (BIOME_DEFS.some(b => (b.waystone && dist2(fx, fz, b.waystone[0], b.waystone[1]) < 9) || (b.questBoard && dist2(fx, fz, b.questBoard[0], b.questBoard[1]) < 9))) return;
+      if (hillFences.some(f => dist2(f.x, f.z, fx, fz) < 3.6)) return;
+      hillFences.push({ x: fx, y: fy, z: fz, yaw, s: 1.0 });
+      regStatic({
+        kind: 'obb', x: fx, z: fz, hx: 2.18, hz: 0.30, yaw,
+        baseY: fy - 0.4, topY: fy + 1.55, jumpable: true, camBlock: false, tag: 'fence'
+      });
+      extraClear.push([fx, fz, 4.5]);
+    };
+    const addCurvedArcFence = (cx, cz, radius, startAng, segCount, stepAng) => {
+      for (let k = 0; k < segCount; k++) {
+        const a0 = startAng + k * stepAng;
+        const a1 = a0 + stepAng;
+        const x0 = cx + Math.cos(a0) * radius, z0 = cz + Math.sin(a0) * radius;
+        const x1 = cx + Math.cos(a1) * radius, z1 = cz + Math.sin(a1) * radius;
+        const mx = (x0 + x1) * 0.5, mz = (z0 + z1) * 0.5;
+        const yaw = Math.atan2(-(z1 - z0), x1 - x0);
+        addFenceSeg(mx, mz, yaw);
+      }
+    };
+    // 7-segment curved pasture fence arc wrapping behind each of the 4 Windmills (28 segments)
+    for (const wm of windmillDefs) {
+      const backAng = Math.atan2(-Math.cos(wm.yaw), -Math.sin(wm.yaw));
+      const rad = 13.5;
+      const stepA = 4.25 / rad;
+      addCurvedArcFence(wm.x, wm.z, rad, backAng - stepA * 3.5, 7, stepA);
+    }
+    // 2 charming curved hillside pasture runs flanking the Waystone Village plaza & overlook (~16 segments)
+    addCurvedArcFence(-686, 488, 38, -0.52, 8, 4.35 / 38);
+    addCurvedArcFence(-710, 560, 42, -2.55, 8, 4.35 / 42);
+
+    mountInstancedWorldProp(hillsGroup, 'prop_wood_fence', hillFences, {
+      yOffset: -0.12, skipBucket: skipMeshes, skipReflection: true
+    });
+  }
+
+  // Pastel Hill Sakura Groves (SW Hills — 180 lush cotton-candy cherry blossoms!)
   const hillTrees = [];
-  for (let i = 0; i < 200 && hillTrees.length < 28; i++) {
-    const x = -435 + rng() * 255;
-    const z = 160 + rng() * 225;
+  for (let i = 0; i < 1900 && hillTrees.length < 180; i++) {
+    const x = -1080 + rng() * 600;
+    const z = 340 + rng() * 580;
     const y = app.terrainY(x, z);
+    if (y < WATER_Y + 0.5) continue;
+    if (updraftDefs.some(u => dist2(u.x, u.z, x, z) < 9.5)) continue;
     if (!keepClearOfLandmarks(x, z, extraClear)) continue;
-    if (hillTrees.some(t => dist2(t.x, t.z, x, z) < 11)) continue;
-    const s = 0.9 + rng() * 0.5;
+    if (hillTrees.some(t => dist2(t.x, t.z, x, z) < 9.8)) continue;
+    const s = 1.0 + rng() * 0.65;
     hillTrees.push({ x, y, z, s, yaw: rng() * TAU });
     regStatic({ kind: 'circle', x, z, r: 0.55 * s, baseY: y - 0.5, topY: y + 4.8 * s, jumpable: false, camBlock: true, tag: 'pastel_tree' });
   }
@@ -783,18 +1141,109 @@ export function initWorldZones(scene, app, _heightTex) {
     });
     hillsGroup.add(hTreeInst);
     skipMeshes.push(hTreeInst);
+    mountInstancedWorldProp(hillsGroup, 'prop_sakura_tree', hillTrees, {
+      scaleMul: 0.95, yOffset: -0.26, windSway: 0.15, fallbackMeshes: [hTreeInst], skipBucket: skipMeshes, skipReflection: true
+    });
   }
 
-  // Multi-Story Climbable Glowing Shelf Mushrooms (Canyon tiers, jumpable: true, bounceVy: 15.5)
+  // 55 Pastel Hydrangea Bushes & 26 Warm Hill-Crest Lanterns across Windmill Hills
+  {
+    const hillBushes = [];
+    for (const wm of windmillDefs) {
+      for (const aOff of [0.9, 2.3, 3.9, 5.2]) {
+        const bx = wm.x + Math.cos(wm.yaw + aOff) * 6.8;
+        const bz = wm.z + Math.sin(wm.yaw + aOff) * 6.8;
+        const by = app.terrainY(bx, bz);
+        if (by > WATER_Y + 0.5 && samplePathMask(bx, bz) <= 0.2) {
+          hillBushes.push({ x: bx, y: by, z: bz, s: 1.05 + rng() * 0.4, yaw: rng() * TAU });
+        }
+      }
+    }
+    for (const [bx, bz, bs] of [
+      [-656, 464, 1.2], [-669, 460, 1.15], [-688, 465, 1.2], [-677, 474, 1.15],
+      [-655, 488, 1.2], [-676, 492, 1.2], [-648, 510, 1.15], [-658, 518, 1.15]
+    ]) {
+      const by = app.terrainY(bx, bz);
+      if (by > WATER_Y + 0.5 && samplePathMask(bx, bz) <= 0.22) {
+        hillBushes.push({ x: bx, y: by, z: bz, s: bs, yaw: rng() * TAU });
+      }
+    }
+    for (let i = 0; i < 450 && hillBushes.length < 56; i++) {
+      const bx = -960 + rng() * 440;
+      const bz = 380 + rng() * 440;
+      const by = app.terrainY(bx, bz);
+      if (by < WATER_Y + 0.55) continue;
+      if (updraftDefs.some(u => dist2(u.x, u.z, bx, bz) < 8)) continue;
+      if (!keepClearOfLandmarks(bx, bz, extraClear)) continue;
+      if (hillTrees.some(t => dist2(t.x, t.z, bx, bz) < 4.5)) continue;
+      if (hillBushes.some(b => dist2(b.x, b.z, bx, bz) < 8)) continue;
+      hillBushes.push({ x: bx, y: by, z: bz, s: 1.0 + rng() * 0.55, yaw: rng() * TAU });
+    }
+    mountBushes(hillsGroup, hillBushes);
+
+    const hillLanterns = [];
+    const addHillLantern = (lx, lz, yaw = 0, s = 1.02) => {
+      const ly = app.terrainY(lx, lz);
+      if (ly < WATER_Y + 0.5 || samplePathMask(lx, lz) > 0.26) return;
+      if (hillLanterns.some(l => dist2(l.x, l.z, lx, lz) < 6.5)) return;
+      hillLanterns.push({ x: lx, y: ly, z: lz, yaw, s });
+    };
+    const hRoad = WORLD_LAYOUT.ROADS[7]?.pts || [];
+    for (let i = 1; i < hRoad.length; i++) {
+      const [x0, z0] = hRoad[i - 1], [x1, z1] = hRoad[i];
+      const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz) || 1;
+      const px = -dz / len, pz = dx / len;
+      const steps = Math.max(1, Math.floor(len / 42));
+      for (let k = 1; k <= steps; k++) {
+        const f = k / (steps + 1);
+        const mx = lerp(x0, x1, f), mz = lerp(z0, z1, f);
+        if (mx > -480) continue;
+        const side = (i + k) % 2 === 0 ? 1 : -1;
+        addHillLantern(mx + px * 7.2 * side, mz + pz * 7.2 * side, Math.atan2(-px * side, -pz * side), 1.04);
+      }
+    }
+    for (const wm of windmillDefs) {
+      const fx = Math.sin(wm.yaw), fz = Math.cos(wm.yaw);
+      const rx = fz, rz = -fx;
+      addHillLantern(wm.x + fx * 6.5 + rx * 4.5, wm.z + fz * 6.5 + rz * 4.5, wm.yaw, 1.04);
+      addHillLantern(wm.x + fx * 6.5 - rx * 4.5, wm.z + fz * 6.5 - rz * 4.5, wm.yaw, 1.04);
+    }
+    for (const [lx, lz] of [
+      [-655, 470], [-675, 476], [-660, 492], [-692, 494], [-642, 466], [-710, 524]
+    ]) addHillLantern(lx, lz, rng() * TAU, 1.05);
+    mountLanterns(hillsGroup, hillLanterns);
+  }
+
+  // 4 Fairy-Tale Mushroom Cottages perched around the Terraced Canyon Amphitheater overlooking the 22m Waterfall Lagoon (local -Z faces front)
+  const canyonCottages = [
+    { x: -96,  z: 745, yaw: Math.atan2(-96, -95),   s: 1.05 }, // West Amphitheater Terrace
+    { x: -116, z: 868, yaw: Math.atan2(-116, 28),   s: 1.05 }, // High SW Waterfall Overlook
+    { x: 102,  z: 708, yaw: Math.atan2(102, -132),  s: 1.05 }, // NE Amphitheater Terrace
+    { x: 126,  z: 762, yaw: Math.atan2(126, -78),   s: 1.05 }  // East Amphitheater Terrace
+  ];
+  for (const mc of canyonCottages) {
+    const my = app.terrainY(mc.x, mc.z);
+    mountHeroLandmark(canyonGroup, 'landmark_mushroom_cottage', [mc.x, my - 0.32, mc.z], {
+      yaw: mc.yaw, scale: mc.s
+    });
+    regStatic({
+      kind: 'circle', x: mc.x, z: mc.z, r: 2.7,
+      baseY: my - 0.5, topY: my + 7.2,
+      jumpable: false, camBlock: true, tag: 'mushroom_cottage'
+    });
+    extraClear.push([mc.x, mc.z, 12]);
+  }
+
+  // Multi-Story Climbable Glowing Shelf Mushrooms (Canyon tiers, jumpable: true, bounceVy: 16.5)
   const shelfShrooms = [
-    { x: -38, z: 288, topOffset: 2.2, s: 1.0 },
-    { x: -46, z: 298, topOffset: 2.6, s: 1.05 },
-    { x: -53, z: 305, topOffset: 2.6, s: 1.1 },
-    { x: -25, z: 315, topOffset: 2.4, s: 1.05 },
-    { x: -12, z: 325, topOffset: 2.5, s: 1.1 },
-    { x: 18,  z: 318, topOffset: 2.5, s: 1.05 },
-    { x: 30,  z: 326, topOffset: 2.6, s: 1.1 },
-    { x: 56,  z: 304, topOffset: 2.4, s: 1.0 }
+    { x: -85, z: 775, topOffset: 2.2, s: 1.15 },
+    { x: -108, z: 805, topOffset: 2.6, s: 1.2 },
+    { x: -128, z: 822, topOffset: 2.6, s: 1.25 },
+    { x: -58, z: 845, topOffset: 2.4, s: 1.18 },
+    { x: -24, z: 868, topOffset: 2.5, s: 1.22 },
+    { x: 48,  z: 845, topOffset: 2.5, s: 1.18 },
+    { x: 82,  z: 862, topOffset: 2.6, s: 1.22 },
+    { x: 132, z: 810, topOffset: 2.4, s: 1.15 }
   ];
   {
     const shelfGeo = mergeParts([
@@ -814,12 +1263,17 @@ export function initWorldZones(scene, app, _heightTex) {
     });
     canyonGroup.add(shelfInst);
     skipMeshes.push(shelfInst);
+    mountInstancedWorldProp(canyonGroup, 'prop_mushroom', shelfShrooms.map(sh => ({
+      x: sh.x, y: app.terrainY(sh.x, sh.z), z: sh.z, s: sh.s * 0.92, yaw: (sh.x * 0.7) % TAU
+    })), {
+      emissive: '#ff9ebb', emissiveIntensity: 0.10, fallbackMeshes: [shelfInst], skipBucket: skipMeshes, skipReflection: true
+    });
   }
 
   // Canyon Sandstone Cliff Pillars (SW/SE rim)
   const cliffSpots = [
-    [-88, 255, 1.2], [-96, 310, 1.4], [-72, 355, 1.5], [-38, 365, 1.6],
-    [20, 368, 1.6], [68, 355, 1.4], [92, 315, 1.3], [96, 260, 1.1]
+    [-210, 725, 1.8], [-225, 835, 2.0], [-165, 925, 2.1], [-85, 945, 2.2],
+    [75, 945, 2.2], [165, 925, 2.0], [215, 835, 1.9], [220, 725, 1.7]
   ];
   {
     const cliffGeo = mergeParts([
@@ -837,15 +1291,32 @@ export function initWorldZones(scene, app, _heightTex) {
     skipMeshes.push(cliffInst);
   }
 
-  // Misty Mushroom Canyon Animated Scrolling UV Waterfall Ribbon + Splash Foam
-  const waterfallUniforms = { uTime: { value: 0 } };
+  // Misty Mushroom Canyon Colossal 22m Animated Waterfall Ribbon + Splash Foam
+  const canyonWfCv = document.createElement('canvas'); canyonWfCv.width = canyonWfCv.height = 2;
+  const canyonWfCx = canyonWfCv.getContext('2d'); canyonWfCx.fillStyle = '#52d2df'; canyonWfCx.fillRect(0, 0, 2, 2);
+  const canyonWfPh = new THREE.CanvasTexture(canyonWfCv);
+  canyonWfPh.colorSpace = THREE.SRGBColorSpace;
+  canyonWfPh.wrapS = canyonWfPh.wrapT = THREE.RepeatWrapping;
+  const waterfallUniforms = { uTime: { value: 0 }, uWfTex: { value: canyonWfPh } };
+  const canyonWfImg = new Image();
+  canyonWfImg.onload = () => {
+    const loaded = new THREE.Texture(canyonWfImg);
+    loaded.colorSpace = THREE.SRGBColorSpace;
+    loaded.wrapS = loaded.wrapT = THREE.RepeatWrapping;
+    loaded.needsUpdate = true;
+    waterfallUniforms.uWfTex.value = loaded;
+    canyonWfPh.dispose();
+  };
+  canyonWfImg.src = './assets/capy/textures/waterfall_foam.jpg';
   {
-    const wfGeo = new THREE.PlaneGeometry(24, 16.5, 6, 10);
+    const cwf = WORLD_LAYOUT.CANYON_WATERFALL;
+    const wfH = cwf.topY - cwf.botY;
+    const wfGeo = new THREE.PlaneGeometry(cwf.w, wfH, 8, 14);
     const pos = wfGeo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       const y = pos.getY(i);
-      const t = (8.25 - y) / 16.5;
-      pos.setZ(i, Math.sin(t * Math.PI * 0.5) * 4.5);
+      const t = (wfH * 0.5 - y) / wfH;
+      pos.setZ(i, Math.sin(t * Math.PI * 0.52) * 7.2);
     }
     wfGeo.computeVertexNormals();
     const wfMat = new THREE.ShaderMaterial({
@@ -862,32 +1333,126 @@ export function initWorldZones(scene, app, _heightTex) {
       `,
       fragmentShader: `
         uniform float uTime;
+        uniform sampler2D uWfTex;
         varying vec2 vUv;
         void main() {
-          float flow = fract(vUv.y * 2.5 + uTime * 1.35);
-          float streakA = sin(vUv.x * 28.0 + sin(vUv.y * 12.0 + uTime * 3.0)) * 0.5 + 0.5;
-          float streakB = sin(vUv.x * 46.0 - uTime * 2.0 + vUv.y * 18.0) * 0.5 + 0.5;
-          float foam = smoothstep(0.62, 0.95, streakA * 0.6 + streakB * 0.4 + smoothstep(0.18, 0.0, vUv.y) * 0.55);
-          vec3 waterCol = mix(vec3(0.30, 0.86, 0.92), vec3(0.92, 0.98, 1.0), foam);
-          float edgeX = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
-          float alpha = (0.68 + 0.25 * foam) * edgeX;
-          gl_FragColor = vec4(waterCol, alpha);
+          vec2 uvA = vec2(vUv.x * 1.4, vUv.y * 1.8 + uTime * 0.72);
+          vec2 uvB = vec2(vUv.x * 2.1 + 0.41, vUv.y * 2.6 + uTime * 1.08);
+          vec3 painted = mix(texture2D(uWfTex, uvA).rgb, texture2D(uWfTex, uvB).rgb, 0.35);
+          float foam = smoothstep(0.62, 0.94, dot(painted, vec3(0.30, 0.50, 0.20)));
+          vec3 waterCol = mix(painted, vec3(0.95, 0.995, 1.0), smoothstep(0.22, 0.0, vUv.y) * 0.62);
+          float edgeX = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
+          float edgeY = smoothstep(0.0, 0.10, vUv.y) * smoothstep(1.0, 0.92, vUv.y);
+          gl_FragColor = vec4(waterCol, (0.76 + 0.22 * foam) * edgeX * edgeY);
         }
       `
     });
     const wfMesh = new THREE.Mesh(wfGeo, wfMat);
-    wfMesh.position.set(-10, 6.2, 344);
-    wfMesh.rotation.y = Math.PI;
+    wfMesh.position.set(cwf.x, cwf.botY + wfH * 0.5, cwf.z);
+    wfMesh.rotation.y = cwf.yaw;
     canyonGroup.add(wfMesh);
     skipMeshes.push(wfMesh);
 
     const splashMesh = new THREE.Mesh(
-      new THREE.RingGeometry(4.5, 11.5, 24).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: '#dffbff', transparent: true, opacity: 0.45, depthWrite: false })
+      new THREE.RingGeometry(6.5, 16.5, 28).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: '#dffbff', transparent: true, opacity: 0.48, depthWrite: false })
     );
-    splashMesh.position.set(-10, WATER_Y + 0.08, 337);
+    splashMesh.position.set(cwf.x, WATER_Y + 0.10, cwf.z - 8.5);
     canyonGroup.add(splashMesh);
     skipMeshes.push(splashMesh);
+  }
+
+  // Dense Giant Bioluminescent Canyon Mushrooms, Mossy Boulders, Hydrangeas & Amphitheater Lanterns
+  {
+    const canyonShrooms = [];
+    for (let i = 0; i < 640 && canyonShrooms.length < 62; i++) {
+      const mx = -215 + rng() * 430;
+      const mz = 605 + rng() * 340;
+      const my = app.terrainY(mx, mz);
+      if (my < WATER_Y + 0.55) continue;
+      if (!keepClearOfLandmarks(mx, mz, extraClear)) continue;
+      if (shelfShrooms.some(sh => dist2(sh.x, sh.z, mx, mz) < 9.5)) continue;
+      if (cliffSpots.some(([cx, cz]) => dist2(cx, cz, mx, mz) < 12.5)) continue;
+      if (canyonShrooms.some(sh => dist2(sh.x, sh.z, mx, mz) < 10.5)) continue;
+      const s = 1.25 + rng() * 1.05;
+      canyonShrooms.push({ x: mx, y: my, z: mz, s, yaw: rng() * TAU });
+      regStatic({
+        kind: 'circle', x: mx, z: mz, r: 0.48 * s,
+        baseY: my - 0.4, topY: my + 2.55 * s,
+        jumpable: false, camBlock: true, tag: 'canyon_shroom'
+      });
+      regStatic({
+        kind: 'circle', x: mx, z: mz, r: 0.92 * s,
+        baseY: my + 2.35 * s, topY: my + 2.95 * s,
+        jumpable: true, camBlock: false, tag: 'canyon_shroom_cap'
+      });
+    }
+    mountInstancedWorldProp(canyonGroup, 'prop_mushroom', canyonShrooms, {
+      emissive: '#ff9ebb', emissiveIntensity: 0.16, yOffset: -0.14,
+      skipBucket: skipMeshes, skipReflection: true
+    });
+
+    const canyonBoulders = [];
+    for (let i = 0; i < 360 && canyonBoulders.length < 38; i++) {
+      const bx = -205 + rng() * 410;
+      const bz = 610 + rng() * 320;
+      const by = app.terrainY(bx, bz);
+      if (by < WATER_Y + 0.45) continue;
+      if (!keepClearOfLandmarks(bx, bz, extraClear)) continue;
+      if (shelfShrooms.some(sh => dist2(sh.x, sh.z, bx, bz) < 7.5)) continue;
+      if (canyonShrooms.some(sh => dist2(sh.x, sh.z, bx, bz) < 6.0)) continue;
+      if (canyonBoulders.some(b => dist2(b.x, b.z, bx, bz) < 8.5)) continue;
+      const s = 1.1 + rng() * 0.9;
+      canyonBoulders.push({ x: bx, y: by, z: bz, s, yaw: rng() * TAU });
+      regStatic({
+        kind: 'circle', x: bx, z: bz, r: 1.15 * s,
+        baseY: by - 0.4, topY: by + 1.2 * s,
+        jumpable: true, camBlock: true, tag: 'moss_boulder'
+      });
+    }
+    mountBoulderPair(canyonGroup, canyonBoulders);
+
+    const canyonLanterns = [];
+    const addCanyonLantern = (lx, lz, yaw = 0, s = 1.04) => {
+      const ly = app.terrainY(lx, lz);
+      if (ly < WATER_Y + 0.45 || samplePathMask(lx, lz) > 0.25) return;
+      if (canyonLanterns.some(l => dist2(l.x, l.z, lx, lz) < 6.5)) return;
+      canyonLanterns.push({ x: lx, y: ly, z: lz, yaw, s });
+    };
+    for (const mc of canyonCottages) {
+      const fx = -Math.sin(mc.yaw), fz = -Math.cos(mc.yaw);
+      const rx = fz, rz = -fx;
+      addCanyonLantern(mc.x + fx * 6.2 + rx * 3.8, mc.z + fz * 6.2 + rz * 3.8, mc.yaw, 1.05);
+      addCanyonLantern(mc.x + fx * 6.2 - rx * 3.8, mc.z + fz * 6.2 - rz * 3.8, mc.yaw, 1.05);
+    }
+    for (const [lx, lz] of [
+      [-24, 608], [0, 608], [-44, 636], [-24, 654], [28, 646], [48, 664],
+      [-48, 712], [-22, 714], [-68, 738], [58, 718], [76, 742],
+      [-74, 804], [88, 810], [104, 858], [126, 862], [-132, 824], [-104, 852], [0, 682]
+    ]) addCanyonLantern(lx, lz, Math.atan2(-lx, 840 - lz), 1.04);
+    mountLanterns(canyonGroup, canyonLanterns);
+
+    const canyonBushes = [];
+    for (const mc of canyonCottages) {
+      for (const aOff of [1.1, 2.4, 3.8, 5.1]) {
+        const bx = mc.x + Math.cos(mc.yaw + aOff) * 6.2;
+        const bz = mc.z + Math.sin(mc.yaw + aOff) * 6.2;
+        const by = app.terrainY(bx, bz);
+        if (by > WATER_Y + 0.5 && samplePathMask(bx, bz) <= 0.22) {
+          canyonBushes.push({ x: bx, y: by, z: bz, s: 1.05 + rng() * 0.4, yaw: rng() * TAU });
+        }
+      }
+    }
+    for (const [bx, bz, bs] of [
+      [-46, 652, 1.2], [-22, 640, 1.15], [30, 666, 1.2], [48, 646, 1.15],
+      [-54, 728, 1.2], [52, 734, 1.2], [-80, 690, 1.25], [80, 694, 1.2]
+    ]) {
+      const by = app.terrainY(bx, bz);
+      if (by > WATER_Y + 0.5 && samplePathMask(bx, bz) <= 0.22) {
+        canyonBushes.push({ x: bx, y: by, z: bz, s: bs, yaw: rng() * TAU });
+      }
+    }
+    mountBushes(canyonGroup, canyonBushes);
   }
 
   // ==========================================================================
@@ -957,23 +1522,26 @@ export function initWorldZones(scene, app, _heightTex) {
       { geo: new THREE.BoxGeometry(4.8, 0.85, 3.1), pos: [0, 3.3, 0], color: '#ff70a6' }
     ]);
     const stallSpots = [
-      [304, 174, Math.PI], [340, 128, -Math.PI * 0.5], [298, 128, 0], [342, 160, -Math.PI * 0.5]
+      [748, 404, Math.PI], [804, 346, -Math.PI * 0.5], [744, 346, 0], [806, 386, -Math.PI * 0.5]
     ];
     const stallInst = new THREE.InstancedMesh(stallGeo, mats.matVCol, stallSpots.length);
     stallInst.castShadow = false;
     stallInst.receiveShadow = true;
     setInstFromList(stallInst, stallSpots, (d, [sx, sz, yaw]) => {
       d.position.set(sx, 0.85, sz); d.rotation.set(0, yaw, 0); d.scale.setScalar(1);
-      regStatic({ kind: 'obb', x: sx, z: sz, hx: 2.3, hz: 1.4, yaw, baseY: 0.5, topY: 4.4, jumpable: false, camBlock: true, tag: 'pier_stall' });
+      regStatic({ kind: 'obb', x: sx, z: sz, hx: 2.3, hz: 1.2, yaw, baseY: 0.55, topY: 0.85 + 3.6, jumpable: false, camBlock: true, tag: 'tea_stall' });
     });
     seGroup.add(stallInst);
     skipMeshes.push(stallInst);
+    mountInstancedWorldProp(seGroup, 'prop_tea_stall', stallSpots.map(([sx, sz, yaw]) => ({
+      x: sx, y: 0.85, z: sz, yaw, s: 1.15
+    })), { fallbackMeshes: [stallInst], skipBucket: skipMeshes, skipReflection: true });
   }
 
-  // Striped Lighthouse Tower + Rotating Beam on Lighthouse Isle (415, 115)
+  // Cycles-Baked Coastal Painted-Stone Harbor Lighthouse + Rotating Beam on Lighthouse Isle!
   let lighthouseBeam = null;
   {
-    const lhX = 415, lhZ = 115, lhY = app.terrainY(lhX, lhZ);
+    const lhX = WORLD_LAYOUT.LIGHTHOUSE.x, lhZ = WORLD_LAYOUT.LIGHTHOUSE.z, lhY = app.terrainY(lhX, lhZ);
     const lhParts = [
       { geo: new THREE.CylinderGeometry(2.6, 3.2, 2.4, 12), pos: [0, 1.2, 0], color: '#f3d8c7' },
       { geo: new THREE.CylinderGeometry(2.2, 2.55, 3.2, 12), pos: [0, 4.0, 0], color: '#ff70a6' },
@@ -986,11 +1554,14 @@ export function initWorldZones(scene, app, _heightTex) {
     lhMesh.position.set(lhX, lhY, lhZ);
     lhMesh.castShadow = lhMesh.receiveShadow = true;
     seGroup.add(lhMesh);
-    regStatic({ kind: 'circle', x: lhX, z: lhZ, r: 3.1, baseY: lhY - 0.5, topY: lhY + 15.0, jumpable: false, camBlock: true, tag: 'lighthouse' });
+    mountHeroLandmark(seGroup, 'landmark_lighthouse', [lhX, lhY, lhZ], {
+      scale: 1.05, fallbackMeshes: [lhMesh]
+    });
+    regStatic({ kind: 'circle', x: lhX, z: lhZ, r: 3.6, baseY: lhY - 0.5, topY: lhY + 16.0, jumpable: false, camBlock: true, tag: 'lighthouse' });
 
-    const beamGeo = new THREE.ConeGeometry(6.5, 42, 16, 1, true);
+    const beamGeo = new THREE.ConeGeometry(7.5, 58, 16, 1, true);
     beamGeo.rotateX(Math.PI / 2);
-    beamGeo.translate(0, 0, 21);
+    beamGeo.translate(0, 0, 29);
     lighthouseBeam = new THREE.Mesh(
       beamGeo,
       new THREE.MeshBasicMaterial({
@@ -998,14 +1569,14 @@ export function initWorldZones(scene, app, _heightTex) {
         blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
       })
     );
-    lighthouseBeam.position.set(lhX, lhY + 12.8, lhZ);
+    lighthouseBeam.position.set(lhX, lhY + 15.6, lhZ);
     seGroup.add(lighthouseBeam);
     skipMeshes.push(lighthouseBeam);
   }
 
   // Coral Arches on SE Archipelago Sandbars
   {
-    const coralSpots = [[276, 162, 0.3], [362, 92, 1.1], [392, 185, -0.5], [220, 80, 0.7]];
+    const coralSpots = [[695, 385, 0.3], [848, 255, 1.1], [920, 445, -0.5], [565, 255, 0.7]];
     const coralGeo = mergeParts([
       { geo: new THREE.TorusGeometry(3.4, 0.65, 7, 14, Math.PI), pos: [0, 0, 0], color: '#ff8fab' },
       { geo: new THREE.SphereGeometry(0.9, 8, 6), pos: [-3.4, 0.4, 0], color: '#72efdd' },
@@ -1020,6 +1591,84 @@ export function initWorldZones(scene, app, _heightTex) {
     });
     seGroup.add(coralInst);
     skipMeshes.push(coralInst);
+  }
+
+  // Festive Carnival Pier & Outer Sandy Islands: 2 Beach Cabanas, Full Pier & Plaza Lanterns, Picnic Mats & Hydrangea Planters!
+  {
+    const pierCabanas = [
+      { x: 656, z: 308, yaw: Math.atan2(-(774 - 656), -(376 - 308)), s: 1.0 }, // Waystone Sandy Island Cabana facing Carnival Plaza & Pier
+      { x: 898, z: 520, yaw: Math.atan2(-(808 - 898), -(410 - 520)), s: 1.0 }  // Outer Kraken Sandy Island Cabana facing Kraken Pier & Plaza
+    ];
+    for (const cb of pierCabanas) {
+      const cy = app.terrainY(cb.x, cb.z);
+      mountHeroLandmark(seGroup, 'landmark_beach_cabana', [cb.x, cy - 0.25, cb.z], {
+        yaw: cb.yaw, scale: cb.s
+      });
+      regStatic({
+        kind: 'obb', x: cb.x, z: cb.z, hx: 4.3, hz: 3.6, yaw: cb.yaw,
+        baseY: cy - 0.5, topY: cy + 5.8, jumpable: false, camBlock: true, tag: 'beach_cabana'
+      });
+    }
+
+    // Warm Glowing Stone Lanterns spaced along EVERY pier segment + framing CARNIVAL_PLAZA & islands
+    const pierLanterns = [];
+    const addPierLantern = (lx, ly, lz, yaw = 0, s = 0.82) => {
+      if (pierLanterns.some(l => dist2(l.x, l.z, lx, lz) < 5.2)) return;
+      pierLanterns.push({ x: lx, y: ly, z: lz, yaw, s });
+    };
+    for (const seg of PIER_SEGMENTS) {
+      const dx = seg.x2 - seg.x1, dz = seg.z2 - seg.z1;
+      const len = Math.hypot(dx, dz) || 1;
+      const px = -dz / len, pz = dx / len;
+      const steps = Math.max(2, Math.floor(len / 28));
+      for (let k = 1; k < steps; k++) {
+        const f = k / steps;
+        const bx = seg.x1 + dx * f, bz = seg.z1 + dz * f;
+        const side = k % 2 === 0 ? 1 : -1;
+        const edgeOff = Math.max(1.2, seg.halfW - 0.65);
+        addPierLantern(bx + px * edgeOff * side, seg.topY, bz + pz * edgeOff * side, Math.atan2(-px * side, -pz * side), 0.78);
+      }
+    }
+    const cp = CARNIVAL_PLAZA;
+    for (const [lx, lz] of [
+      [cp.minX + 3, cp.minZ + 3], [cp.maxX - 3, cp.minZ + 3], [cp.minX + 3, cp.maxZ - 3], [cp.maxX - 3, cp.maxZ - 3],
+      [cp.minX + 3, 360], [cp.minX + 3, 386], [cp.maxX - 3, 360], [cp.maxX - 3, 398],
+      [764, cp.minZ + 3], [790, cp.minZ + 3], [768, cp.maxZ - 3], [796, cp.maxZ - 3]
+    ]) addPierLantern(lx, cp.topY, lz, Math.atan2(774 - lx, 376 - lz), 0.88);
+    for (const [lx, lz] of [
+      [636, 316], [654, 326], [882, 496], [904, 502], [936, 298], [954, 300]
+    ]) {
+      const ly = app.terrainY(lx, lz);
+      if (ly > WATER_Y + 0.3) addPierLantern(lx, ly, lz, rng() * TAU, 0.95);
+    }
+    mountLanterns(seGroup, pierLanterns);
+
+    // 4 Festive Picnic Blanket Mats on the Sandy Islands & Plaza Sunset Corner
+    const pierPicnics = [
+      { x: 636, z: 332, y: app.terrainY(636, 332), yaw: 0.3, s: 1.05 },
+      { x: 878, z: 520, y: app.terrainY(878, 520), yaw: -0.5, s: 1.05 },
+      { x: 954, z: 314, y: app.terrainY(954, 314), yaw: 0.9, s: 1.0 },
+      { x: 740, z: 384, y: cp.topY,                yaw: 0.0, s: 1.05 }
+    ];
+    mountPicnics(seGroup, pierPicnics);
+
+    // Colorful Hydrangea Planters framing Carnival Plaza Corners, Stalls & Sandy Islands
+    const pierBushes = [];
+    for (const [bx, bz, onDeck, bs] of [
+      [cp.minX + 5, cp.minZ + 7, true, 1.1], [cp.minX + 8, cp.minZ + 4, true, 1.05],
+      [cp.maxX - 5, cp.minZ + 7, true, 1.1], [cp.maxX - 8, cp.minZ + 4, true, 1.05],
+      [cp.minX + 5, cp.maxZ - 7, true, 1.1], [cp.minX + 8, cp.maxZ - 4, true, 1.05],
+      [cp.maxX - 5, cp.maxZ - 7, true, 1.1], [cp.maxX - 8, cp.maxZ - 4, true, 1.05],
+      [755, 405, true, 1.0], [740, 404, true, 1.0], [738, 346, true, 1.0], [808, 355, true, 1.0],
+      [808, 377, true, 1.0], [762, 338, true, 1.05], [782, 414, true, 1.05], [736, 372, true, 1.0],
+      [646, 304, false, 1.15], [666, 318, false, 1.15], [662, 338, false, 1.1], [630, 326, false, 1.1],
+      [874, 502, false, 1.15], [886, 522, false, 1.15], [906, 512, false, 1.15], [902, 492, false, 1.1],
+      [938, 294, false, 1.1], [956, 306, false, 1.1]
+    ]) {
+      const by = onDeck ? cp.topY : app.terrainY(bx, bz);
+      if (by > WATER_Y + 0.25) pierBushes.push({ x: bx, y: by, z: bz, s: bs, yaw: rng() * TAU });
+    }
+    mountBushes(seGroup, pierBushes);
   }
 
   // ==========================================================================
@@ -1074,7 +1723,7 @@ export function initWorldZones(scene, app, _heightTex) {
   const waystoneMeta = BIOME_DEFS.map((b, i) => {
     const [wx, wz] = b.waystone;
     const wy = app.surfaceY(wx, wz);
-    regStatic({ kind: 'circle', x: wx, z: wz, r: 0.78, baseY: wy - 0.3, topY: wy + 3.6, jumpable: false, camBlock: false, tag: `waystone_${b.id}` });
+    regStatic({ kind: 'circle', x: wx, z: wz, r: 1.15, baseY: wy - 0.3, topY: wy + 3.4, jumpable: true, camBlock: false, tag: 'waystone' });
     return { wx, wy, wz, idx: i };
   });
   setInstFromList(waystoneBaseInst, waystoneMeta, (d, m) => {
@@ -1082,6 +1731,12 @@ export function initWorldZones(scene, app, _heightTex) {
   });
   scene.add(waystoneBaseInst, waystoneCrystalInst, waystoneAuraInst);
   skipMeshes.push(waystoneBaseInst, waystoneCrystalInst);
+  mountInstancedWorldProp(scene, 'prop_waystone', waystoneMeta.map(m => ({
+    x: m.wx, y: m.wy, z: m.wz, s: 0.85, yaw: 0
+  })), {
+    emissive: '#72efdd', emissiveIntensity: 0.12, fallbackMeshes: [waystoneBaseInst],
+    skipBucket: skipMeshes, skipReflection: true
+  });
 
   // ==========================================================================
   // 6 BIDIRECTIONAL RAINBOW SLIME LAUNCH HIGHWAYS (2 INSTANCED MESHES TOTAL)
@@ -1120,17 +1775,58 @@ export function initWorldZones(scene, app, _heightTex) {
     }
   }
 
-  const padGeo = mergeParts([
-    { geo: new THREE.CylinderGeometry(2.5, 2.8, 0.35, 16), pos: [0, 0.17, 0], color: '#fff5f8' },
-    { geo: new THREE.SphereGeometry(2.2, 16, 10, 0, TAU, 0, Math.PI * 0.45), pos: [0, 0.15, 0], scale: [1, 0.45, 1] },
-    { geo: new THREE.TorusGeometry(2.55, 0.16, 8, 24), pos: [0, 0.38, 0], rot: [Math.PI / 2, 0, 0], color: '#ffd166' }
-  ]);
+  // Sculpted Multi-Tiered Layered Sakura Waterlily Launch Blossom (replaces flat prop_launch_pad bathmat!)
+  const makeLotusPetal = (len, wid, thick) => {
+    const g = new THREE.SphereGeometry(1, 14, 10);
+    const pAttr = g.attributes.position;
+    for (let vi = 0; vi < pAttr.count; vi++) {
+      const px = pAttr.getX(vi), py = pAttr.getY(vi), pz = pAttr.getZ(vi);
+      const u = (pz + 1) * 0.5;
+      const taper = Math.sin(Math.pow(u, 0.58) * Math.PI);
+      const cup = (px * px) * 0.22 * taper + u * u * 0.48;
+      pAttr.setXYZ(vi, px * wid * taper, py * thick * (1 - u * 0.35) + cup, u * len);
+    }
+    g.computeVertexNormals();
+    return g;
+  };
+  const lotusParts = [
+    { geo: new THREE.CylinderGeometry(2.85, 2.95, 0.18, 24), pos: [0, 0.09, 0], color: '#4c9a5e' },
+    { geo: new THREE.TorusGeometry(2.72, 0.11, 7, 24), pos: [0, 0.18, 0], rot: [Math.PI / 2, 0, 0], color: '#3b7d4c' }
+  ];
+  const outerLotusPetal = makeLotusPetal(2.38, 1.18, 0.24);
+  const innerLotusPetal = makeLotusPetal(1.82, 0.92, 0.22);
+  for (let p = 0; p < 10; p++) {
+    const a = (p / 10) * TAU;
+    lotusParts.push({
+      geo: outerLotusPetal,
+      pos: [Math.cos(a) * 0.62, 0.22, Math.sin(a) * 0.62],
+      rot: [0.14, -a + Math.PI / 2, 0],
+      color: p % 2 === 0 ? '#f7a4be' : '#f089ac'
+    });
+  }
+  for (let p = 0; p < 8; p++) {
+    const a = ((p + 0.5) / 8) * TAU;
+    lotusParts.push({
+      geo: innerLotusPetal,
+      pos: [Math.cos(a) * 0.54, 0.36, Math.sin(a) * 0.54],
+      rot: [-0.28, -a + Math.PI / 2, 0],
+      color: '#ffc6d8'
+    });
+  }
+  lotusParts.push({ geo: new THREE.SphereGeometry(1.26, 18, 12), pos: [0, 0.46, 0], scale: [1.0, 0.68, 1.0], color: '#ffd166' });
+  const lotusBudGeo = new THREE.SphereGeometry(0.22, 8, 6);
+  for (let b = 0; b < 9; b++) {
+    const a = (b / 9) * TAU;
+    const rad = b === 0 ? 0 : 0.72;
+    lotusParts.push({ geo: lotusBudGeo, pos: [Math.cos(a) * rad, 1.12 - (b === 0 ? -0.06 : 0.10), Math.sin(a) * rad], color: '#fff3b0' });
+  }
+  const padGeo = mergeParts(lotusParts);
   const launchPadInst = new THREE.InstancedMesh(padGeo, mats.matVCol, launchNodes.length);
-  launchPadInst.castShadow = false;
+  launchPadInst.castShadow = true;
   launchPadInst.receiveShadow = true;
   setInstFromList(launchPadInst, launchNodes, (d, ln) => {
-    d.position.set(ln.x, ln.y, ln.z); d.rotation.set(0, 0, 0); d.scale.setScalar(1);
-    return ln.col;
+    d.position.set(ln.x, ln.y - 0.04, ln.z); d.rotation.set(0, 0, 0); d.scale.setScalar(1);
+    return '#ffffff';
   });
 
   const arcRingInst = new THREE.InstancedMesh(
@@ -1152,25 +1848,78 @@ export function initWorldZones(scene, app, _heightTex) {
   // ==========================================================================
   // STATE & PER-FRAME UPDATE
   // ==========================================================================
-  const ZONE_VIS_DIST = 148;
+  const ZONE_VIS_DIST = 520;
   function aabbDistXZ(px, pz, minX, maxX, minZ, maxZ) {
     const dx = px < minX ? minX - px : (px > maxX ? px - maxX : 0);
     const dz = pz < minZ ? minZ - pz : (pz > maxZ ? pz - maxZ : 0);
     return Math.hypot(dx, dz);
   }
   function syncZoneClusterVisibility(px, pz) {
-    forestGroup.visible = aabbDistXZ(px, pz, -455, -172, -225, 108) <= ZONE_VIS_DIST;
-    grottoGroup.visible = aabbDistXZ(px, pz, -120, 96, -372, -215) <= ZONE_VIS_DIST;
-    neGroup.visible = aabbDistXZ(px, pz, 180, 445, -395, -140) <= ZONE_VIS_DIST;
-    hillsGroup.visible = aabbDistXZ(px, pz, -445, -172, 155, 390) <= ZONE_VIS_DIST;
-    canyonGroup.visible = aabbDistXZ(px, pz, -108, 108, 250, 380) <= ZONE_VIS_DIST;
-    seGroup.visible = aabbDistXZ(px, pz, 148, 448, 68, 235) <= ZONE_VIS_DIST;
+    forestGroup.visible = aabbDistXZ(px, pz, -1140, -460, -560, 220) <= ZONE_VIS_DIST;
+    grottoGroup.visible = aabbDistXZ(px, pz, -280, 240, -1000, -540) <= ZONE_VIS_DIST;
+    neGroup.visible = aabbDistXZ(px, pz, 460, 1140, -1040, -340) <= ZONE_VIS_DIST;
+    hillsGroup.visible = aabbDistXZ(px, pz, -1120, -450, 320, 980) <= ZONE_VIS_DIST;
+    canyonGroup.visible = aabbDistXZ(px, pz, -260, 260, 560, 1020) <= ZONE_VIS_DIST;
+    seGroup.visible = aabbDistXZ(px, pz, 440, 1080, 180, 620) <= ZONE_VIS_DIST;
   }
   syncZoneClusterVisibility(app.P?.x ?? 0, app.P?.z ?? 5);
 
-  const launchState = { active: false, vx: 0, vz: 0, t: 0, dur: 0, cooldown: 0 };
+  const launchState = {
+    active: false,
+    startX: 0, startY: 0, startZ: 0,
+    landX: 0, landY: 0, landZ: 0,
+    vx: 0, vy0: 0, vz: 0,
+    t: 0, dur: 0,
+    cooldown: 0,
+    destPadIdx: -1,
+    lockedPadIdx: -1
+  };
   const uDummy = new THREE.Object3D();
   const uCol = new THREE.Color();
+
+  function computeLaunchLanding(ln, appRef) {
+    const rawDx = ln.toX - ln.x;
+    const rawDz = ln.toZ - ln.z;
+    const rawLen = Math.hypot(rawDx, rawDz) || 1;
+    const ux = rawDx / rawLen;
+    const uz = rawDz / rawLen;
+    const maxX = PLAY_LIMIT_X - 8;
+    const maxZ = PLAY_LIMIT_Z - 8;
+
+    const tryCandidate = (cx, cz) => {
+      const lx = clamp(cx, -maxX, maxX);
+      const lz = clamp(cz, -maxZ, maxZ);
+      const ly = appRef.surfaceY(lx, lz);
+      return ly >= WATER_Y ? { x: lx, y: ly, z: lz } : null;
+    };
+
+    let best = tryCandidate(ln.toX + ux * 6.5, ln.toZ + uz * 6.5);
+    if (best) return best;
+
+    const baseAng = Math.atan2(uz, ux);
+    for (const dAng of [0.55, -0.55, 1.1, -1.1, 1.65, -1.65, 2.2, -2.2]) {
+      best = tryCandidate(ln.toX + Math.cos(baseAng + dAng) * 6.5, ln.toZ + Math.sin(baseAng + dAng) * 6.5);
+      if (best) return best;
+    }
+
+    let nearBiome = null, nearD = Infinity;
+    for (const b of BIOME_DEFS) {
+      const pt = b.waystone || b.center;
+      const d = dist2(ln.toX, ln.toZ, pt[0], pt[1]);
+      if (d < nearD) { nearD = d; nearBiome = b; }
+    }
+    if (nearBiome) {
+      const tgt = nearBiome.waystone || nearBiome.center;
+      const bx = tgt[0] - ln.toX, bz = tgt[1] - ln.toZ;
+      const bLen = Math.hypot(bx, bz) || 1;
+      best = tryCandidate(ln.toX + (bx / bLen) * 5.5, ln.toZ + (bz / bLen) * 5.5);
+      if (best) return best;
+    }
+
+    const fx = clamp(ln.toX + ux * 5.5, -maxX, maxX);
+    const fz = clamp(ln.toZ + uz * 5.5, -maxZ, maxZ);
+    return { x: fx, y: appRef.surfaceY(fx, fz), z: fz };
+  }
 
   function update(t, dt, appRef) {
     const { P, G } = appRef;
@@ -1232,40 +1981,92 @@ export function initWorldZones(scene, app, _heightTex) {
     if (waystoneCrystalInst.instanceColor) waystoneCrystalInst.instanceColor.needsUpdate = true;
     waystoneAuraInst.instanceMatrix.needsUpdate = true;
 
-    // 4. Rainbow Slime Launch Highways
-    if (launchState.cooldown > 0) launchState.cooldown -= stepDt;
+    // 4. Rainbow Slime Launch Highways (6.5m dry overshoot + post-landing cooldown + destination pad lock)
     if (launchState.active) {
       launchState.t += stepDt;
+      const u = clamp(launchState.t / launchState.dur, 0, 1);
+      const tx = lerp(launchState.startX, launchState.landX, u);
+      const tz = lerp(launchState.startZ, launchState.landZ, u);
+      const arcY = lerp(launchState.startY, launchState.landY, u)
+        + 0.5 * 36 * launchState.dur * launchState.dur * u * (1 - u);
+      const surfY = appRef.surfaceY(tx, tz);
+      P.x = clamp(tx, -PLAY_LIMIT_X, PLAY_LIMIT_X);
+      P.z = clamp(tz, -PLAY_LIMIT_Z, PLAY_LIMIT_Z);
+      P.y = Math.max(arcY, surfY);
       P.vx = launchState.vx;
       P.vz = launchState.vz;
+      P.vy = launchState.vy0 - 36 * launchState.t;
+      P.ang = Math.atan2(launchState.vz, launchState.vx);
+      P.grounded = false;
       P.iFrames = Math.max(P.iFrames || 0, 0.25);
-      if (launchState.t >= launchState.dur || (launchState.t > 0.25 && P.grounded)) {
+
+      if (launchState.t >= launchState.dur || (u > 0.84 && arcY <= surfY + 0.14)) {
         launchState.active = false;
-        P.vx *= 0.35;
-        P.vz *= 0.35;
+        launchState.cooldown = 2.4;
+        let lockIdx = launchState.destPadIdx;
+        let bestPadD = Infinity;
+        for (let k = 0; k < launchNodes.length; k++) {
+          const d = dist2(P.x, P.z, launchNodes[k].x, launchNodes[k].z);
+          if (d < bestPadD) { bestPadD = d; lockIdx = k; }
+        }
+        launchState.lockedPadIdx = bestPadD < 14 ? lockIdx : launchState.destPadIdx;
+        P.y = Math.max(P.y, surfY);
+        P.grounded = true;
+        P.vy = 0;
+        P.vx *= 0.25;
+        P.vz *= 0.25;
+        P.sx = 1.2;
+        P.sy = 0.82;
+        appRef.Juice?.landPuff?.(P.x, P.y, P.z);
       }
-    } else if (appRef.state === 'play' && launchState.cooldown <= 0 && !appRef.Dialog) {
-      for (let i = 0; i < launchNodes.length; i++) {
-        const ln = launchNodes[i];
-        if (dist2(P.x, P.z, ln.x, ln.z) < 3.1 && Math.abs(P.y - ln.y) < 2.2) {
-          const dx = ln.toX - ln.x, dz = ln.toZ - ln.z, dy = ln.toY - ln.y;
-          launchState.vx = dx / ln.dur;
-          launchState.vz = dz / ln.dur;
-          launchState.dur = ln.dur;
-          launchState.t = 0;
-          launchState.active = true;
-          launchState.cooldown = 0.9;
-          P.vx = launchState.vx;
-          P.vz = launchState.vz;
-          P.vy = dy / ln.dur + 0.5 * 36 * ln.dur;
-          P.grounded = false;
-          P.ang = Math.atan2(P.vz, P.vx);
-          P.sx = 0.72;
-          P.sy = 1.35;
-          SFX.boing(1.3);
-          Input.rumble(0.3, 0.55, 180);
-          appRef.Juice?.boingPuff?.(ln.x, ln.y + 0.5, ln.z, ln.col);
-          break;
+    } else {
+      if (launchState.cooldown > 0) launchState.cooldown = Math.max(0, launchState.cooldown - stepDt);
+      if (launchState.lockedPadIdx >= 0) {
+        const lp = launchNodes[launchState.lockedPadIdx];
+        if (!lp || (launchState.cooldown <= 0 && dist2(P.x, P.z, lp.x, lp.z) > 5.8)) {
+          launchState.lockedPadIdx = -1;
+        }
+      }
+      if (appRef.state === 'play' && launchState.cooldown <= 0 && !appRef.Dialog) {
+        for (let i = 0; i < launchNodes.length; i++) {
+          if (i === launchState.lockedPadIdx) continue;
+          const ln = launchNodes[i];
+          if (dist2(P.x, P.z, ln.x, ln.z) < 3.1 && Math.abs(P.y - ln.y) < 2.2) {
+            const land = computeLaunchLanding(ln, appRef);
+            const dx = land.x - P.x;
+            const dz = land.z - P.z;
+            const dy = land.y - P.y;
+            let destIdx = i ^ 1;
+            let bestDestD = Infinity;
+            for (let k = 0; k < launchNodes.length; k++) {
+              const d = dist2(ln.toX, ln.toZ, launchNodes[k].x, launchNodes[k].z);
+              if (d < bestDestD) { bestDestD = d; destIdx = k; }
+            }
+            launchState.startX = P.x;
+            launchState.startY = P.y;
+            launchState.startZ = P.z;
+            launchState.landX = land.x;
+            launchState.landY = land.y;
+            launchState.landZ = land.z;
+            launchState.vx = dx / ln.dur;
+            launchState.vz = dz / ln.dur;
+            launchState.vy0 = dy / ln.dur + 0.5 * 36 * ln.dur;
+            launchState.dur = ln.dur;
+            launchState.t = 0;
+            launchState.destPadIdx = destIdx;
+            launchState.active = true;
+            P.vx = launchState.vx;
+            P.vz = launchState.vz;
+            P.vy = launchState.vy0;
+            P.grounded = false;
+            P.ang = Math.atan2(P.vz, P.vx);
+            P.sx = 0.72;
+            P.sy = 1.35;
+            SFX.boing(1.3);
+            Input.rumble(0.3, 0.55, 180);
+            appRef.Juice?.boingPuff?.(ln.x, ln.y + 0.5, ln.z, ln.col);
+            break;
+          }
         }
       }
     }
@@ -1275,7 +2076,8 @@ export function initWorldZones(scene, app, _heightTex) {
     update,
     reflectionSkipMeshes: skipMeshes,
     waystoneMeta,
-    launchNodes
+    launchNodes,
+    launchState
   };
   zoneState = { api };
   app.WorldZones = api;

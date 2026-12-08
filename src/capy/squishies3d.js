@@ -4,8 +4,15 @@
 //   face decals & native topper. Rigs expose limbs (2–8), tail wag, blink, sing.
 // ============================================================================
 import * as THREE from 'three';
-import { clamp, lerp, dist2, TAU, WATER_Y, SQUISHIES, CHAR_SPECS, COSMETICS } from './config.js';
-import { buildRigHats, updateRigHats } from './capybara3d-hats.js';
+import { clamp, lerp, dist2, TAU, WATER_Y, SQUISHIES, CHAR_SPECS, COSMETICS, WORLD_LAYOUT } from './config.js';
+import { buildRigHats, updateRigHats, makePixarHatMat } from './capybara3d-hats.js';
+import { loadGlbCharacter, SPECIES_COSMETIC_RIGS } from './glb-models.js';
+
+const SQUISHY_GLB_IDS = [
+  'sq_0_mochi', 'sq_1_peaches', 'sq_2_puddles', 'sq_3_gummy',
+  'sq_4_boba', 'sq_5_jiggly', 'sq_6_fizz', 'sq_7_sunnybun',
+  'sq_8_starla', 'sq_9_twinkle', 'sq_10_glimmer', 'sq_11_lumi'
+];
 import {
   makeBlob, blobGeo, tubeGeo, mergeParts, bakeShade, prim, starShapeGeo, heartShapeGeo,
   tone, mixHex, mixC, dir, yawPitch, patch, smooth, markTile, blushTile, layers, edge, spotW,
@@ -20,7 +27,7 @@ EMPTY_GEO.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9)
 EMPTY_GEO.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3));
 
 function getHatMat() {
-  return critterMats().body;
+  return makePixarHatMat();
 }
 
 // ---------------------------------------------------------------------------
@@ -705,16 +712,62 @@ function assembleSquishyRig(sqIndex, playable = false) {
     for (const m of Object.values(hatMeshes)) { m.visible = false; m.castShadow = false; }
   }
 
+  const glbSlot = new THREE.Group();
+  squashPivot.add(glbSlot);
   const rig = {
-    group, sp: group, squashPivot, bodyMesh, mesh: bodyMesh, faceMesh,
+    group, sp: group, squashPivot, glbSlot, bodyMesh, mesh: bodyMesh, faceMesh,
     eyesOpen, eyesClosed, singMouth, nativeTopper, hatAnchor, hatMeshes, axolotlGills,
     limbSlots, tailSlot, limbs: [], tail: null, sq: null, playable, activeIndex: -1,
-    feetL: null, feetR: null
+    feetL: null, feetR: null, _glb: null, _glbReqId: 0, _lastEq: null, _lastFurId: null
   };
   populateRig(rig, sqIndex);
   const outlines = [bodyMesh, tailSlot, nativeTopper, ...limbSlots].filter(Boolean).map(m => m.userData.outline);
   rig._skipMeshes = [faceMesh, eyesOpen, eyesClosed, singMouth, nativeTopper, tailSlot, ...limbSlots, ...axolotlGills, ...outlines].filter(Boolean);
   return rig;
+}
+
+function hideProceduralSquishy(rig) {
+  const list = [rig.bodyMesh, rig.faceMesh, rig.eyesOpen, rig.eyesClosed, rig.singMouth, rig.nativeTopper, rig.tailSlot, ...rig.limbSlots];
+  for (const m of list) {
+    if (!m) continue;
+    m.visible = false;
+    if (m.userData?.outline) m.userData.outline.visible = false;
+  }
+}
+
+function applySquishyGlbCosmetics(rig, eq, t = 0) {
+  if (!rig._glb || !rig.playable || !eq) return;
+  const fur = COSMETICS.fur.find(f => f.id === eq.fur) || COSMETICS.fur[0];
+  // Preserve each Squishy's iconic native coat on 'cocoa'; apply any custom fur smoothly!
+  rig._glb.applyFur(fur, t);
+  rig._glb.cosmetics?.apply(eq);
+}
+
+function attachSquishyGlb(rig, sqIndex) {
+  const glbId = SQUISHY_GLB_IDS[sqIndex];
+  if (!glbId) return;
+  const reqId = ++rig._glbReqId;
+  rig._glb = null;
+  if (rig.hatAnchor.parent !== rig.squashPivot) {
+    rig.squashPivot.add(rig.hatAnchor);
+    rig.hatAnchor.scale.setScalar(1);
+    rig.hatAnchor.rotation.set(0, 0, 0);
+  }
+  while (rig.glbSlot.children.length) rig.glbSlot.remove(rig.glbSlot.children[0]);
+  loadGlbCharacter(glbId, { castShadow: rig.playable, withCosmetics: rig.playable }).then(ctrl => {
+    if (rig._glbReqId !== reqId) return;
+    rig._glb = ctrl;
+    rig.glbSlot.add(ctrl.root);
+    hideProceduralSquishy(rig);
+    if (rig.playable && ctrl.rigSpec) {
+      // Mount hatAnchor directly on the animated Head/Top bone mount with per-species calibrated crown fit!
+      (ctrl.hatMount || ctrl.root).add(rig.hatAnchor);
+      rig.hatAnchor.position.set(...ctrl.rigSpec.hatPos);
+      rig.hatAnchor.scale.setScalar(ctrl.rigSpec.hatScale);
+      rig.hatAnchor.rotation.set(ctrl.rigSpec.hatRotX || 0, 0, 0);
+      if (rig._lastEq) applySquishyGlbCosmetics(rig, rig._lastEq, 0);
+    }
+  }).catch(() => {});
 }
 
 function populateRig(rig, sqIndex) {
@@ -748,6 +801,7 @@ function populateRig(rig, sqIndex) {
     rig.feetR = rig.limbs[1]?.obj || null;
   }
   rig.hatAnchor.position.set(...hatOffsetFor(sqIndex));
+  attachSquishyGlb(rig, sqIndex);
 }
 
 function makeContactShadow() {
@@ -768,8 +822,9 @@ function makeContactShadow() {
 }
 
 function applyHatToRig(rig, hatId) {
-  const showUniversal = Boolean(hatId && COSMETICS.hat.some(h => h.id === hatId));
-  if (rig.nativeTopper) rig.nativeTopper.visible = !showUniversal && rig.nativeTopper.geometry !== EMPTY_GEO;
+  const isNone = hatId === 'none';
+  const showUniversal = !isNone && Boolean(hatId && COSMETICS.hat.some(h => h.id === hatId));
+  if (rig.nativeTopper) rig.nativeTopper.visible = !rig._glb && !showUniversal && !isNone && rig.nativeTopper.geometry !== EMPTY_GEO;
   for (const [id, mesh] of Object.entries(rig.hatMeshes)) mesh.visible = showUniversal && (id === hatId);
   for (const gm of rig.axolotlGills) gm.visible = showUniversal && (hatId === 'axolotl');
 }
@@ -836,10 +891,17 @@ export function createPlayableSquishy3D(scene, app) {
       if (i === playable.activeIndex) return;
       populateRig(playable, i);
     },
-    setCosmetics(eq) {
-      const hatId = eq?.hat || app.P?.eq?.hat || 'yuzu';
-      if (hatId !== playable._lastHat) { playable._lastHat = hatId; playable._popT = 0.24; }
+    setCosmetics(eq, t = 0) {
+      const eff = eq || app.P?.eq || { fur: 'cocoa', makeup: 'none', blush: 'none', hat: 'yuzu' };
+      const hatId = eff.hat !== undefined ? eff.hat : 'yuzu';
+      const cosKey = `${eff.fur || ''}|${eff.makeup || ''}|${eff.blush || ''}|${hatId}`;
+      if (cosKey !== playable._lastCosKey) {
+        playable._lastCosKey = cosKey;
+        if (hatId !== playable._lastHat) { playable._lastHat = hatId; playable._popT = 0.24; }
+      }
+      playable._lastEq = eff;
       applyHatToRig(playable, hatId);
+      applySquishyGlbCosmetics(playable, eff, t);
     }
   });
   playable.meshes = [rig.bodyMesh, rig.faceMesh, rig.eyesOpen, rig.eyesClosed, rig.singMouth, rig.nativeTopper, rig.tailSlot, ...rig.limbSlots];
@@ -857,14 +919,22 @@ function updatePlayableFaceAndShadow(rig, spec, P, app, t, showcase, inFloat, vi
   const singing = !showcase && P.singT > 0;
   const blink = (((t + 1.1) % 3.9) + 3.9) % 3.9 > 3.76;
   const closed = (!showcase && Boolean(P.zen)) || singing || blink;
-  rig.eyesOpen.visible = !closed;
-  rig.eyesClosed.visible = closed;
-  rig.singMouth.visible = singing;
-  if (singing) rig.singMouth.scale.setScalar(1 + Math.sin(t * 24) * 0.04);
+  if (rig._glb) {
+    rig.eyesOpen.visible = false;
+    rig.eyesClosed.visible = false;
+    rig.singMouth.visible = false;
+  } else {
+    rig.eyesOpen.visible = !closed;
+    rig.eyesClosed.visible = closed;
+    rig.singMouth.visible = singing;
+    if (singing) rig.singMouth.scale.setScalar(1 + Math.sin(t * 24) * 0.04);
+  }
 
-  const hatOff = hatOffsetFor(rig.activeIndex);
-  rig.hatAnchor.position.y = hatOff[1] + clamp((P.hatBob || 0) * 0.02, -0.02, 0.12);
-  rig.hatAnchor.rotation.z = clamp((P.hatTilt || 0) * 0.6, -0.22, 0.22);
+  const glbSpec = rig._glb?.rigSpec;
+  const hatOff = glbSpec ? glbSpec.hatPos : hatOffsetFor(rig.activeIndex);
+  const baseRotX = glbSpec ? (glbSpec.hatRotX || 0) : 0;
+  rig.hatAnchor.position.set(hatOff[0], hatOff[1] + (showcase ? 0 : clamp((P.hatBob || 0) * 0.018, -0.015, 0.10)), hatOff[2]);
+  rig.hatAnchor.rotation.set(baseRotX, 0, showcase ? 0 : clamp((P.hatTilt || 0) * 0.55, -0.20, 0.20));
 
   const isGlam = app.state === 'glam';
   const shY = isGlam ? 180.365 : (Math.max(baseFloor, P.inSpa ? 0.42 : WATER_Y) + 0.036);
@@ -886,7 +956,7 @@ export function updatePlayableSquishy3D(t, app) {
     return;
   }
   rig.setSpecies(idx);
-  rig.setCosmetics(app.UI?.previewEq || P.eq);
+  rig.setCosmetics(app.UI?.previewEq || P.eq, t);
   rig.group.visible = rig.shadow.visible = true;
 
   const spec = CHAR_SPECS[active] || CHAR_SPECS.sq_0;
@@ -911,13 +981,28 @@ export function updatePlayableSquishy3D(t, app) {
   const chonkyOn = P.chonkyT > 0 || G?.chonkyT > 0 || app.Arcade?.buffs?.chonkyT > 0;
   const chonky = chonkyOn ? 1.55 : (app.Player3D?.group?.scale?.x || 1);
   rig.group.scale.setScalar(chonky);
-  applyGaitPose(rig, spec, P, t, inSpaFloat || inWaterFloat);
+  if (rig._glb) {
+    // Let Blender-authored skeletal animation drive locomotion & idle cleanly (no code-gen double-wobble!)
+    rig.squashPivot.position.y = 0;
+    rig.squashPivot.rotation.set(P.slideT > 0 ? 0.14 : 0, 0, 0);
+    rig.squashPivot.scale.set(P.sx || 1, P.sy || 1, P.sx || 1);
+  } else {
+    applyGaitPose(rig, spec, P, t, inSpaFloat || inWaterFloat);
+  }
   if (rig._popT > 0) {
     rig._popT = Math.max(0, rig._popT - dt);
-    rig.squashPivot.scale.multiplyScalar(1 + Math.sin((rig._popT / 0.24) * Math.PI) * 0.14);
+    rig.squashPivot.scale.multiplyScalar(1 + Math.sin((rig._popT / 0.24) * Math.PI) * 0.12);
   }
   updatePlayableFaceAndShadow(rig, spec, P, app, t, showcase, inSpaFloat || inWaterFloat, visualY, chonky, baseFloor);
   updateRigHats(rig.hatMeshes, rig._lastHat, t);
+  if (rig._glb) {
+    const wAmp = P.slideT > 0 ? 0 : clamp((P.spd || 0) / 10, 0, 1);
+    const anim = (!showcase && !P.grounded && !(inSpaFloat || inWaterFloat))
+      ? 'jump'
+      : (P.singT > 0 ? 'happy' : (wAmp > 0.12 ? 'walk' : 'idle'));
+    rig._glb.play(anim);
+    rig._glb.update(dt);
+  }
 }
 
 export function createSquishies3D(parentGroup, App) {
@@ -929,11 +1014,12 @@ export function createSquishies3D(parentGroup, App) {
     const isPlayingThis = G.activeChar === `sq_${i}`;
     let gx, gz;
     if (rescued) {
-      const a = (i / 12) * TAU; gx = Math.cos(a) * 14; gz = Math.sin(a) * 14;
+      const spaRingR = WORLD_LAYOUT.SPA_RADIUS + 3.0;
+      const a = (i / 12) * TAU; gx = Math.cos(a) * spaRingR; gz = Math.sin(a) * spaRingR;
       rig.group.position.set(gx, App.surfaceY(gx, gz), gz);
       rig.group.rotation.y = Math.atan2(-gx, -gz);
     } else {
-      gx = sq.x; gz = i === 11 ? -113 : sq.z;
+      gx = sq.x; gz = i === 11 ? sq.z - 12 : sq.z;
       rig.group.position.set(gx, Math.max(App.surfaceY(gx, gz), WATER_Y - 0.12), gz);
     }
     rig.group.visible = !isPlayingThis && dist2(P.x, P.z, gx, gz) <= 165;
@@ -959,10 +1045,11 @@ export function updateSquishies3D(t, App) {
 
     let gx, gz, gy;
     if (G.squishies[i]) {
-      const a = (i / 12) * TAU; gx = Math.cos(a) * 14; gz = Math.sin(a) * 14;
+      const spaRingR = WORLD_LAYOUT.SPA_RADIUS + 3.0;
+      const a = (i / 12) * TAU; gx = Math.cos(a) * spaRingR; gz = Math.sin(a) * spaRingR;
       gy = App.surfaceY(gx, gz);
     } else {
-      gx = sq.x; gz = i === 11 ? -113 : sq.z;
+      gx = sq.x; gz = i === 11 ? sq.z - 12 : sq.z;
       gy = Math.max(App.surfaceY(gx, gz), WATER_Y - 0.12);
     }
     if (dist2(P.x, P.z, gx, gz) > 165) { sqObj.group.visible = false; continue; }
@@ -979,16 +1066,26 @@ export function updateSquishies3D(t, App) {
     sqObj._yaw = snap ? targetYaw : sqObj._yaw + diff * clamp(dt * 7, 0, 1);
     sqObj.group.rotation.y = sqObj._yaw;
 
-    const hop = G.squishies[i] ? Math.abs(Math.sin(t * 3.8 + i)) * 0.2 : Math.sin(t * 2.4 + i) * 0.06 + 0.1;
-    const sqW = Math.sin(t * 7.6 + i * 2) * (G.squishies[i] ? 0.07 : 0.035);
-    sqObj.squashPivot.position.y = hop;
-    sqObj.squashPivot.scale.set(1 + sqW, 1 - sqW * 0.85, 1 + sqW);
-    sqObj.squashPivot.rotation.z = Math.sin(t * 1.9 + i) * 0.05;
-
-    const blink = (((t + 0.9 + i * 0.77) % 4.2) + 4.2) % 4.2 > 4.06;
-    const sleepy = !G.squishies[i] && Math.sin(t * 1.4 + i) > 0.35;
-    sqObj.eyesOpen.visible = !(blink || sleepy);
-    sqObj.eyesClosed.visible = blink || sleepy;
+    if (sqObj._glb) {
+      // Pure Blender skeletal animation — grounded cleanly without code-gen sine wobble!
+      sqObj.squashPivot.position.y = 0;
+      sqObj.squashPivot.scale.set(1, 1, 1);
+      sqObj.squashPivot.rotation.set(0, 0, 0);
+      sqObj.eyesOpen.visible = false;
+      sqObj.eyesClosed.visible = false;
+      sqObj._glb.play(G.squishies[i] ? 'happy' : 'idle');
+      sqObj._glb.update(dt);
+    } else {
+      const hop = G.squishies[i] ? Math.abs(Math.sin(t * 3.8 + i)) * 0.2 : Math.sin(t * 2.4 + i) * 0.06 + 0.1;
+      const sqW = Math.sin(t * 7.6 + i * 2) * (G.squishies[i] ? 0.07 : 0.035);
+      sqObj.squashPivot.position.y = hop;
+      sqObj.squashPivot.scale.set(1 + sqW, 1 - sqW * 0.85, 1 + sqW);
+      sqObj.squashPivot.rotation.z = Math.sin(t * 1.9 + i) * 0.05;
+      const blink = (((t + 0.9 + i * 0.77) % 4.2) + 4.2) % 4.2 > 4.06;
+      const sleepy = !G.squishies[i] && Math.sin(t * 1.4 + i) > 0.35;
+      sqObj.eyesOpen.visible = !(blink || sleepy);
+      sqObj.eyesClosed.visible = blink || sleepy;
+    }
   }
 }
 

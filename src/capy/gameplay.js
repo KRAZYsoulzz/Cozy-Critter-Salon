@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   TAU, clamp, lerp, dist2, rand, WATER_Y, PLAY_LIMIT_X, PLAY_LIMIT_Z,
-  SQUISHIES, CHAR_SPECS, GOLDEN_CHEST_SPOTS
+  SQUISHIES, CHAR_SPECS, GOLDEN_CHEST_SPOTS, WORLD_LAYOUT
 } from './config.js';
 import { App } from './state.js';
 import { SFX } from './audio.js';
@@ -9,6 +9,7 @@ import { Input } from './input.js';
 import { spawnParticle3D, burst3D } from './world.js';
 import { getNpcDialogue } from './npcs3d.js';
 import { triggerCameraBeat, toggleCameraLock, updateCamera } from './camera.js';
+import { samplePathMask } from './continent.js';
 
 export { updateCamera, toggleCameraLock };
 
@@ -20,13 +21,56 @@ const TRAIL_COLS = {
 };
 let wakeCd = 0;
 let slideCd = 0;
+let sprintVfxCd = 0;
+let stepSoundCd = 0;
+let lastStepTick = 0;
 let harmonyCd = 0;
 let waterRescueCd = 0;
 let needHealTimer = 0;
-let needDrainTimer = 0;
-let needWarnCd = 0;
-let prevEatKey = false;
-let prevDrinkKey = false;
+
+const _EB = WORLD_LAYOUT.EAST_BRIDGE;
+const _RS = WORLD_LAYOUT.RYOKAN_STAIRS;
+const _MS = WORLD_LAYOUT.MIMI_STAIRS;
+const _FLB = WORLD_LAYOUT.FOREST_LOG_BRIDGE;
+const _ASB = WORLD_LAYOUT.ALPINE_SKY_BRIDGE;
+const _CP = WORLD_LAYOUT.CARNIVAL_PLAZA;
+const _PIERS = WORLD_LAYOUT.PIER_SEGMENTS || [];
+
+function inOBB2D(x, z, box) {
+  if (!box) return false;
+  const dx = x - box.x, dz = z - box.z;
+  const c = Math.cos(box.yaw || 0), s = Math.sin(box.yaw || 0);
+  const lx = dx * c - dz * s, lz = dx * s + dz * c;
+  return Math.abs(lx) <= box.hx && Math.abs(lz) <= box.hz;
+}
+
+function onWoodSurface(x, z) {
+  if (_EB && Math.abs(x - _EB.x) <= _EB.halfLen && Math.abs(z - _EB.z) <= _EB.halfW) return true;
+  if (_CP && x >= _CP.minX && x <= _CP.maxX && z >= _CP.minZ && z <= _CP.maxZ) return true;
+  if (inOBB2D(x, z, _FLB) || inOBB2D(x, z, _ASB)) return true;
+  for (let i = 0; i < _PIERS.length; i++) {
+    const seg = _PIERS[i];
+    const vx = seg.x2 - seg.x1, vz = seg.z2 - seg.z1;
+    const len2 = vx * vx + vz * vz;
+    if (len2 < 1e-4) continue;
+    const len = Math.sqrt(len2);
+    const ux = vx / len, uz = vz / len;
+    const dx = x - seg.x1, dz = z - seg.z1;
+    const along = dx * ux + dz * uz;
+    if (along >= 0 && along <= len && Math.abs(-dx * uz + dz * ux) <= seg.halfW) return true;
+  }
+  return false;
+}
+
+function detectFootstepSurface(P) {
+  if (P.inWater || P.inSpa) return 'water';
+  if (onWoodSurface(P.x, P.z)) return 'wood';
+  if (_RS && Math.abs(P.x - _RS.x) <= 4.5 && Math.abs(P.z - _RS.z) <= 8.5) return 'stone';
+  if (_MS && dist2(P.x, P.z, _MS.x, _MS.z) <= 5.2) return 'stone';
+  if (Math.hypot(P.x, P.z) < WORLD_LAYOUT.SPA_RADIUS + 6.5) return 'stone';
+  if (samplePathMask(P.x, P.z) > 0.35) return 'stone';
+  return 'grass';
+}
 
 export function eatSnack(appRef) {
   const { G, P } = appRef;
@@ -75,50 +119,23 @@ export function drinkBeverage(appRef) {
 }
 
 function updateNeeds(dt, appRef) {
-  const { G, P } = appRef;
+  const { G } = appRef;
   if (!G || appRef.Dialog || appRef.Arcade?.isModalOpen?.()) return;
-  const k1 = Boolean(Input.keys.Digit1);
-  const k2 = Boolean(Input.keys.Digit2);
-  if ((k1 && !prevEatKey) || Input.LT()) eatSnack(appRef);
-  if ((k2 && !prevDrinkKey) || Input.RT()) drinkBeverage(appRef);
-  prevEatKey = k1;
-  prevDrinkKey = k2;
+  if (Input.kj('Digit1') || Input.LT()) eatSnack(appRef);
+  if (Input.kj('Digit2') || Input.gj(7) || Input.vj('RT')) drinkBeverage(appRef);
 
-  const moving = P.spd > 1.2 || P.slideT > 0;
-  const hRate = moving ? 0.52 : 0.28;
-  G.hunger = clamp((Number(G.hunger ?? 100)) - hRate * dt, 0, 100);
-  if (P.inWater || P.inSpa) {
-    G.thirst = clamp((Number(G.thirst ?? 100)) + 16 * dt, 0, 100);
-  } else {
-    const tRate = P.slideT > 0 ? 0.95 : (moving ? 0.65 : 0.34);
-    G.thirst = clamp((Number(G.thirst ?? 100)) - tRate * dt, 0, 100);
-  }
+  // Keep hunger & thirst gently topped up for cozy exploration — never drain hearts or spam warning toasts
+  G.hunger = clamp(Math.max(85, Number(G.hunger ?? 100)) + 2.5 * dt, 85, 100);
+  G.thirst = clamp(Math.max(85, Number(G.thirst ?? 100)) + 2.5 * dt, 85, 100);
 
   const maxH = Math.max(1, Number(G.maxHearts) || 5);
-  if (G.hunger >= 45 && G.thirst >= 45 && (G.hearts ?? maxH) < maxH) {
+  if ((G.hearts ?? maxH) < maxH) {
     needHealTimer += dt;
-    if (needHealTimer >= 9.0) {
+    if (needHealTimer >= 12.0) {
       needHealTimer = 0;
       G.hearts = Math.min(maxH, (G.hearts ?? maxH) + 1);
     }
   } else needHealTimer = 0;
-
-  if (needWarnCd > 0) needWarnCd = Math.max(0, needWarnCd - dt);
-  if (G.hunger <= 15 || G.thirst <= 15) {
-    if (needWarnCd <= 0) {
-      needWarnCd = 22;
-      const what = G.hunger <= 15 && G.thirst <= 15 ? 'hungry & thirsty' : (G.hunger <= 15 ? 'getting hungry' : 'getting thirsty');
-      appRef.Quests?.pushToast?.(`Your friend is ${what}!`, 'Press [1] to Eat a Snack or [2] to Drink!', '#ffd166', 3.0);
-    }
-    if (G.hunger <= 0 || G.thirst <= 0) {
-      needDrainTimer += dt;
-      if (needDrainTimer >= 12.0) {
-        needDrainTimer = 0;
-        const floorH = G.cozy ? 1 : 0;
-        G.hearts = Math.max(floorH, (G.hearts ?? maxH) - 1);
-      }
-    } else needDrainTimer = 0;
-  } else needDrainTimer = 0;
 }
 
 function activeSpec(appRef) {
@@ -129,9 +146,9 @@ function levelBoost(G) {
   return 1 + Math.max(0, (Number(G.level) || 1) - 1) * 0.03;
 }
 
-export function rescueSquishy(id, appRef = App) {
+export function completeRescue(id, appRef = App) {
   const { G, P, Boss, World } = appRef;
-  if (G.squishies[id]) return;
+  if (!G || G.squishies[id]) return;
   G.squishies[id] = true;
   G.pearls += 12;
   appRef.Quests?.awardXp?.(40, 'rescue');
@@ -145,12 +162,24 @@ export function rescueSquishy(id, appRef = App) {
   if (id === 11) { G.party = true; Boss.cured = true; }
   const sqObj = World.squishes3D[id];
   if (sqObj) {
-    const a = (id / 12) * TAU, hx = Math.cos(a) * 14, hz = Math.sin(a) * 14;
+    const spaRingR = WORLD_LAYOUT.SPA_RADIUS + 3.0;
+    const a = (id / 12) * TAU, hx = Math.cos(a) * spaRingR, hz = Math.sin(a) * spaRingR;
     sqObj.sp.visible = G.activeChar !== `sq_${id}`;
     sqObj.sp.position.set(hx, appRef.surfaceY(hx, hz), hz);
   }
   appRef.saveGame();
   appRef.state = 'rescue';
+}
+
+export function rescueSquishy(id, appRef = App) {
+  const { G } = appRef;
+  if (!G || G.squishies[id]) return;
+  if (appRef._forceInstantRescue || !appRef.Capture) {
+    completeRescue(id, appRef);
+    return;
+  }
+  if (appRef.Capture.isActive?.()) return;
+  appRef.Capture.startCatch(id, appRef);
 }
 
 export function checkPostRescueMilestones(appRef = App) {
@@ -274,6 +303,7 @@ function findNearestNpc(appRef) {
 }
 
 function syncNpcInteractPrompt(appRef) {
+  if (appRef.Capture?.isActive?.()) return;
   const { P, World } = appRef;
   const hit = findNearestNpc(appRef);
   const spaProxy = World.spaCapyProxy;
@@ -285,11 +315,11 @@ function syncNpcInteractPrompt(appRef) {
     const { n, d } = hit;
     if (!cur || cur._owner === 'npc' || d < (cur.dist ?? 999)) {
       const label = n.id === 'mimi' ? 'Open Glam & Friends Closet' : `Talk to ${n.name}`;
-      appRef.InteractPrompt = { text: label, key: 'A', x: n.x, y: appRef.surfaceY(n.x, n.z) + 2.2, z: n.z, dist: d, _owner: 'npc' };
+      appRef.InteractPrompt = { text: label, key: Input.usingGP ? 'A' : 'F', x: n.x, y: appRef.surfaceY(n.x, n.z) + 2.2, z: n.z, dist: d, _owner: 'npc' };
     }
   } else if (dSpa < 5.5 && spPos) {
     if (!cur || cur._owner === 'npc' || dSpa < (cur.dist ?? 999)) {
-      appRef.InteractPrompt = { text: 'Chat with Relaxing Mochi', key: 'A', x: spPos.x, y: 2.0, z: spPos.z, dist: dSpa, _owner: 'npc' };
+      appRef.InteractPrompt = { text: 'Chat with Relaxing Mochi', key: Input.usingGP ? 'A' : 'F', x: spPos.x, y: 2.0, z: spPos.z, dist: dSpa, _owner: 'npc' };
     }
   } else if (cur?._owner === 'npc' || cur?._owner === 'totem') {
     appRef.InteractPrompt = appRef.Challenges?.getNearbyPrompt?.(appRef) || null;
@@ -326,34 +356,54 @@ function performJump(appRef) {
   SFX.jump(); appRef.Juice?.hopPuff?.(P.x, P.y, P.z); Input.rumble(0.1, 0.15, 60);
 }
 
-export function interactOrJump(appRef = App) {
-  const { G, P, World } = appRef;
-  if (appRef.Challenges?.interactNearby?.(appRef)) return;
-  if (appRef.Quests?.interactNearby?.(appRef)) return;
-  if (appRef.Arcade?.interactNearby?.(appRef)) return;
-  if (P.grounded) {
-    const hit = findNearestNpc(appRef);
-    if (hit) {
-      SFX.ui(true);
-      if (hit.n.id === 'mimi') { appRef.state = 'glam'; return; }
-      appRef.say(hit.n.name, hit.n.role, hit.n.col, hit.n.gill, getNpcDialogue(hit.n, appRef), hit.n.pitch);
-      return;
-    }
-    const spa = World.spaCapyProxy;
-    const spaVis = Boolean(spa?.group?.visible ?? spa?.visible);
-    const spPos = spa?.group?.position || spa?.position;
-    if (spaVis && spPos && dist2(P.x, P.z, spPos.x, spPos.z) < 5.5) {
-      SFX.ui(true);
-      appRef.say(G.name, 'Hot Spring Lounger', '#ffd166', '#ff9ebb', `These warm yuzu bubbles are pure bliss! Enjoy exploring Sparkle Springs, ${activeSpec(appRef).name}!`, 520);
-      return;
-    }
-  }
+function performJumpOrBuffer(appRef) {
+  const { G, P } = appRef;
   if (!P.grounded && (P.coyoteT || 0) <= 0) {
     if (G.activeChar === 'sq_9' && !P._airDashUsed) performCometDash(appRef);
-    else P.jumpBufT = 0.14;
+    else P.jumpBufT = 0.16;
     return;
   }
   performJump(appRef);
+}
+
+export function tryInteract(appRef = App) {
+  const { G, P, World } = appRef;
+  if (!appRef || appRef.state !== 'play' || appRef.Dialog || appRef.Quests?.boardModal || appRef.Arcade?.overlay) return false;
+  if (appRef.Capture?.isActive?.()) return Boolean(appRef.Capture.handleInteract(appRef));
+  if (appRef.Cozy?.handlePriorityInteract?.(appRef)) return true;
+  if (appRef.Challenges?.interactNearby?.(appRef)) return true;
+  if (appRef.Quests?.interactNearby?.(appRef)) {
+    if (appRef.Quests?.boardModal || appRef.state !== 'play') Input.end();
+    return true;
+  }
+  if (appRef.Arcade?.interactNearby?.(appRef)) {
+    if (appRef.Arcade?.overlay || appRef.state !== 'play') Input.end();
+    return true;
+  }
+  const hit = findNearestNpc(appRef);
+  if (hit) {
+    SFX.ui(true);
+    if (hit.n.id === 'mimi') { Input.end(); appRef.state = 'glam'; return true; }
+    appRef.say(hit.n.name, hit.n.role, hit.n.col, hit.n.gill, getNpcDialogue(hit.n, appRef), hit.n.pitch);
+    return true;
+  }
+  const spa = World.spaCapyProxy;
+  const spaVis = Boolean(spa?.group?.visible ?? spa?.visible);
+  const spPos = spa?.group?.position || spa?.position;
+  if (spaVis && spPos && dist2(P.x, P.z, spPos.x, spPos.z) < 5.5) {
+    SFX.ui(true);
+    appRef.say(G.name, 'Hot Spring Lounger', '#ffd166', '#ff9ebb', `These warm yuzu bubbles are pure bliss! Enjoy exploring Sparkle Springs, ${activeSpec(appRef).name}!`, 520);
+    return true;
+  }
+  if (appRef.Cozy?.handleFallbackInteract?.(appRef)) return true;
+  return false;
+}
+App.tryInteract = (appRef = App) => tryInteract(appRef);
+App.toggleFloatie = () => App.Cozy?.toggleFloatie?.(App);
+
+export function interactOrJump(appRef = App) {
+  if (tryInteract(appRef)) return;
+  performJumpOrBuffer(appRef);
 }
 
 function advanceDialog(dt, appRef) {
@@ -362,7 +412,7 @@ function advanceDialog(dt, appRef) {
   const prev = Math.floor(dlg.shown);
   dlg.shown = Math.min(dlg.text.length, dlg.shown + dt * 42);
   if (Math.floor(dlg.shown) > prev && Math.floor(dlg.shown) % 3 === 0) SFX.blip(dlg.pitch);
-  if (!Input.A() && !Input.B() && !Input.pointer.clicked) return;
+  if (!Input.A() && !Input.B() && !Input.Interact() && !Input.pointer.clicked) return;
   if (dlg.shown < dlg.text.length) { dlg.shown = dlg.text.length; return; }
   const cb = dlg.onDone;
   appRef.Dialog = null; SFX.ui(true);
@@ -404,13 +454,22 @@ function updatePlayerVelocity(dt, appRef) {
   const backMul = (fwdLock && Input.my > 0.1) ? 0.76 : 1.0;
   const moveX = Input.mx * strafeMul * rgtX - Input.my * backMul * fwdX;
   const moveZ = Input.mx * strafeMul * rgtZ - Input.my * backMul * fwdZ;
-  const spaMul = (P.spaBuffT || 0) > 0 ? 1.12 : 1.0;
-  const slideSpd = (spec.slideSpd || 28) * boost;
-  const swimSpd = 16 * (spec.swimSpdMul || 1) * boost * spaMul;
-  const walkSpd = 18 * (spec.speedMul || 1) * boost * spaMul;
+  const spaMul = (P.spaBuffT || 0) > 0 ? 1.14 : 1.0;
+  const moveInputMag = Math.hypot(Input.mx, Input.my);
+  const touchStickMag = Math.hypot(Input.touchMoveX || 0, Input.touchMoveY || 0);
+  const heldSprint = Boolean(Input.SprintHeld() && P.slideT <= 0 && moveInputMag > 0.12);
+  const touchAutoSprint = Boolean(!heldSprint && Input.touchMode && P.slideT <= 0 && touchStickMag > 0.85);
+  const sprinting = heldSprint || touchAutoSprint;
+  P.sprinting = sprinting;
+  const sprintMul = heldSprint ? 1.36 : (touchAutoSprint ? 1.32 : 1.0);
+  const floatieMul = (P.floatieOn && (P.inWater || P.inSpa)) ? 1.38 : 1.0;
+  const waterMul = floatieMul > 1 ? floatieMul * (heldSprint ? 1.06 : 1.0) : sprintMul;
+  const slideSpd = (spec.slideSpd || 28) * 1.18 * boost;
+  const swimSpd = 19.5 * (spec.swimSpdMul || 1) * boost * spaMul * waterMul;
+  const walkSpd = 21.5 * (spec.speedMul || 1) * boost * spaMul * sprintMul;
   const maxSpd = P.slideT > 0 ? slideSpd : (P.inWater ? swimSpd : walkSpd);
   let tx = moveX * maxSpd, tz = moveZ * maxSpd;
-  if (P.slideT > 0 && Math.hypot(Input.mx, Input.my) < 0.2) {
+  if (P.slideT > 0 && moveInputMag < 0.2) {
     const dashAng = fwdLock ? (-cam.yaw - Math.PI / 2) : P.ang;
     tx = Math.cos(dashAng) * maxSpd; tz = Math.sin(dashAng) * maxSpd;
   }
@@ -426,7 +485,7 @@ function updatePlayerVelocity(dt, appRef) {
       appRef.Juice?.slidePuff?.(P.x, P.y, P.z); Input.rumble(0.08, 0.14, 45);
     }
   }
-  const accel = P.grounded ? (tMag > 0.4 ? 16.5 : 19.0) : 7.8;
+  const accel = P.grounded ? (tMag > 0.4 ? 17.5 : 20.0) : 9.5;
   P.vx = lerp(P.vx, tx, clamp(dt * accel, 0, 1));
   P.vz = lerp(P.vz, tz, clamp(dt * accel, 0, 1));
   P.spd = Math.hypot(P.vx, P.vz);
@@ -435,10 +494,31 @@ function updatePlayerVelocity(dt, appRef) {
     if (P.spd > 1.0) { P.wPh += dt * (P.spd * 0.9) * (Input.my > 0.2 ? -1 : 1); P.idleT = 0; }
     else P.idleT += dt;
   } else if (P.spd > 1.2) {
-    P.ang = Math.atan2(P.vz, P.vx);
+    const targetAng = Math.atan2(P.vz, P.vx);
+    const diff = Math.atan2(Math.sin(targetAng - P.ang), Math.cos(targetAng - P.ang));
+    P.ang += diff * clamp(dt * 15, 0, 1);
     P.wPh += dt * (P.spd * 0.9);
     P.idleT = 0;
   } else P.idleT += dt;
+  sprintVfxCd = Math.max(0, sprintVfxCd - dt);
+  if (sprinting && P.spd > 10 && sprintVfxCd <= 0) {
+    sprintVfxCd = 0.10;
+    const col = P.inWater ? '#9bf6ff' : (Math.random() < 0.5 ? '#ffd166' : '#ffafcc');
+    spawnParticle3D(
+      P.x + rand(-0.42, 0.42), P.y + 0.22, P.z + rand(-0.42, 0.42),
+      -P.vx * 0.06 + rand(-0.7, 0.7), rand(0.9, 2.2), -P.vz * 0.06 + rand(-0.7, 0.7),
+      col, 0.42
+    );
+  }
+  stepSoundCd = Math.max(0, stepSoundCd - dt);
+  const stepTick = Math.floor(P.wPh / Math.PI);
+  if (stepTick !== lastStepTick) {
+    lastStepTick = stepTick;
+    if (stepSoundCd <= 0 && P.slideT <= 0 && (P.grounded || P.inWater || P.inSpa) && P.spd > 2.0) {
+      stepSoundCd = 0.17;
+      SFX.footstep?.(detectFootstepSurface(P));
+    }
+  }
   emitSpeciesAndTrailVfx(dt, appRef);
 }
 
@@ -448,7 +528,8 @@ function applyPreSwimWaterRescue(appRef, rawSurface) {
   if (appRef.hasSwim() || P.y > WATER_Y + 0.05 || biome === 'hub' || rawSurface >= WATER_Y - 0.05) return false;
   SFX.splash();
   burst3D(P.x, WATER_Y + 0.3, P.z, '#9bf6ff', 14);
-  const safe = P.lastSafePos || { x: 0, y: appRef.surfaceY(0, 22), z: 22 };
+  const [sx, sz] = WORLD_LAYOUT.PLAYER_SPAWN;
+  const safe = P.lastSafePos || { x: sx, y: appRef.surfaceY(sx, sz), z: sz };
   P.x = safe.x; P.y = safe.y + 0.45; P.z = safe.z;
   P.vx = 0; P.vz = 0; P.vy = 8.5; P.grounded = false;
   if (waterRescueCd <= 0) {
@@ -527,7 +608,7 @@ function updatePlayerPhysics(dt, appRef) {
     if (superBounce) appRef.engine?.pulseBloom?.(0.16, 0.30);
     appRef.Quests?.notifyBoardProgress?.('bounce', 1);
   }
-  const jumpHeld = Boolean(Input.keys.Space || Input.keys.Enter || Input.gp[0] || Input.vBtns.A);
+  const jumpHeld = Boolean(Input.keys.Space || Input.gp[0] || Input.vBtns.A);
   if (P._varJump && !P.grounded && P.vy > 3.0 && !jumpHeld) {
     P.vy *= 0.56; P._varJump = false;
   }
@@ -551,7 +632,7 @@ function updatePlayerPhysics(dt, appRef) {
     }
     if (P.slamming) finishBellySlamImpact(appRef, landY);
     else if (P.vy < -8) { P.sx = 1.2; P.sy = 0.82; appRef.Juice?.landPuff?.(P.x, landY, P.z); Input.rumble(0.08, 0.14, 55); }
-    P.y = landY; P.vy = 0; P.grounded = true; P._airDashUsed = false; P._varJump = false; P.coyoteT = 0.13;
+    P.y = landY; P.vy = 0; P.grounded = true; P._airDashUsed = false; P._varJump = false; P.coyoteT = 0.16;
     if ((P.jumpBufT || 0) > 0) performJump(appRef);
   } else {
     P.grounded = false;
@@ -571,7 +652,7 @@ function updateWaterAndBodySpring(dt, appRef) {
   const { P } = appRef;
   const wasWater = P.inWater, wasSpa = P.inSpa;
   P.inWater = appRef.surfaceY(P.x, P.z) < WATER_Y - 0.05 && P.y <= WATER_Y + 0.15;
-  P.inSpa = dist2(P.x, P.z, 0, 0) < 11.2 && P.y <= 0.5;
+  P.inSpa = dist2(P.x, P.z, 0, 0) < (WORLD_LAYOUT.SPA_RADIUS - 0.5) && P.y <= WORLD_LAYOUT.SPA_WATER_Y + 0.18;
   if (P.inWater && !wasWater) SFX.splash();
   if ((P.inWater && !wasWater) || (P.inSpa && !wasSpa)) {
     if (appRef.Juice?.waterSplash) appRef.Juice.waterSplash(P.x, P.inSpa ? 0.44 : WATER_Y, P.z);
@@ -705,7 +786,8 @@ function updateMeadowAndMarshQuests(dt, appRef) {
       td.x = lerp(td.x, P.x - Math.cos(P.ang) * (2.5 * idx), dt * 5);
       td.z = lerp(td.z, P.z - Math.sin(P.ang) * (2.5 * idx), dt * 5);
       td.mesh.position.set(td.x, appRef.terrainY(td.x, td.z) + 0.7, td.z);
-      if (dist2(td.x, td.z, -12, 60) < 6.5) { td.home = true; td.follow = false; burst3D(td.x, P.y + 0.8, td.z, '#95f2d9', 14); }
+      const pip = WORLD_LAYOUT.NPCS.pip;
+      if (dist2(td.x, td.z, pip.x, pip.z) < 7.0) { td.home = true; td.follow = false; burst3D(td.x, P.y + 0.8, td.z, '#95f2d9', 14); }
     });
     if (World.tads.every(t => t.home)) rescueSquishy(4, appRef);
   }
@@ -745,7 +827,7 @@ function updateLagoonQuests(dt, appRef) {
 
 function updateBossEncounter(dt, appRef) {
   const { P, Boss, World } = appRef;
-  if (Boss.cured || dist2(P.x, P.z, 0, -106) >= 34) return;
+  if (Boss.cured || dist2(P.x, P.z, WORLD_LAYOUT.BOSS.arenaX, WORLD_LAYOUT.BOSS.arenaZ) >= 40) return;
   World.buds?.forEach(b => {
     if (b.mesh) b.mesh.scale.setScalar((b.readyAt || 0) > appRef.gTime ? 0.68 : 1);
   });
@@ -813,7 +895,7 @@ function handleDodgeSlideOrDash(appRef) {
     if (P.y - floorEst > 0.65) { performBellySlam(appRef); return; }
   }
   if (P.slideT > 0) return;
-  P.slideT = appRef.hasSwim() ? 0.36 : 0.28;
+  P.slideT = 0.34;
   P.iFrames = Math.max(P.iFrames || 0, 0.45);
   P.sx = 1.28; P.sy = 0.76;
   SFX.slide(); Input.rumble(0.15, 0.25, 90);
@@ -829,22 +911,62 @@ export function updatePlay(dt, appRef = App) {
   if (appRef.pearlComboT > 0) appRef.pearlComboT -= dt;
   else appRef.pearlCombo = 0;
 
-  cam.yaw -= (Input.camX * 2.2 * dt) + (Input.pointer.dragX * 0.006);
-  cam.pitch = clamp(cam.pitch + (Input.camY * 1.4 * dt) + (Input.pointer.dragY * 0.005), 0.18, 0.95);
   if (appRef.Quests?.boardModal || appRef.Arcade?.overlay) return;
+  if (!appRef.Dialog) {
+    cam.yaw -= (Input.camX * 2.4 * dt) + (Input.pointer.dragX * 0.0065);
+    cam.pitch = clamp(cam.pitch + (Input.camY * 1.5 * dt) + (Input.pointer.dragY * 0.005), 0.14, 0.92);
+  }
   updateNeeds(dt, appRef);
   if (appRef.Dialog) { advanceDialog(dt, appRef); return; }
 
   if (Input.Start()) { Input.end(); SFX.ui(true); appRef.state = 'pause'; return; }
   if (Input.Y()) { Input.end(); SFX.glam(); appRef.state = 'glam'; return; }
   if (Input.CamToggle()) { SFX.ui(true); toggleCameraLock(appRef); }
-  if (Input.A()) interactOrJump(appRef);
-  if (Input.Slam() && !P.grounded && (P.coyoteT || 0) <= 0 && !P.slamming) {
-    const floorEst = Math.max(appRef.surfaceY(P.x, P.z), appRef.hasSwim() ? WATER_Y - 0.1 : -99);
-    if (P.y - floorEst > 0.65) performBellySlam(appRef);
+  if (Input.SkyTime()) appRef.cycleTimeOfDay?.();
+  if (Input.Floatie()) appRef.Cozy?.toggleFloatie?.(appRef);
+
+  if (appRef.Cozy?.isLounging?.() && (Math.hypot(Input.mx, Input.my) > 0.15 || Input.Jump() || Input.B())) {
+    appRef.Cozy.standUp(appRef);
   }
-  if (Input.B()) handleDodgeSlideOrDash(appRef);
-  if (Input.X() && !appRef.Arcade?.isNearXInteract?.(appRef)) triggerSing(appRef);
+
+  let interacted = false;
+  const capActive = Boolean(appRef.Capture?.isActive?.());
+  const capPhase = capActive ? appRef.Capture.getPhase?.() : null;
+
+  if (capPhase === 'rhythm') {
+    if (Input.Jump() || Input.Interact() || Input.X() || Input.pointer.clicked) {
+      interacted = Boolean(appRef.Capture.handleInteract(appRef));
+    }
+  } else if (capPhase === 'chase') {
+    if (Input.Interact() || Input.X() || (Input.pointer.clicked && appRef.Capture.getNearbyPrompt?.(appRef))) {
+      interacted = Boolean(appRef.Capture.handleInteract(appRef));
+    }
+  } else if (Input.Interact()) {
+    interacted = tryInteract(appRef);
+  }
+
+  if (!interacted && appRef.state === 'play' && !appRef.Dialog && !appRef.Quests?.boardModal && !appRef.Arcade?.overlay) {
+    if (Input.Jump() && capPhase !== 'rhythm') {
+      if (Input.usingGP && Input.gj(0) && P.grounded && appRef.InteractPrompt && tryInteract(appRef)) {
+        interacted = true;
+      } else {
+        performJumpOrBuffer(appRef);
+      }
+    }
+    if (!interacted && Input.Slam() && !P.grounded && (P.coyoteT || 0) <= 0 && !P.slamming) {
+      const floorEst = Math.max(appRef.surfaceY(P.x, P.z), appRef.hasSwim() ? WATER_Y - 0.1 : -99);
+      if (P.y - floorEst > 0.65) performBellySlam(appRef);
+    }
+    if (!interacted && Input.B()) handleDodgeSlideOrDash(appRef);
+    if (!interacted && !capActive && Input.X() && !appRef.Arcade?.isNearXInteract?.(appRef)) {
+      const nearPrompt = Boolean(appRef.InteractPrompt);
+      if ((!appRef.hasSing() || nearPrompt) && tryInteract(appRef)) {
+        interacted = true;
+      } else {
+        triggerSing(appRef);
+      }
+    }
+  }
   if (P.slideT > 0) P.slideT = Math.max(0, P.slideT - dt);
   if (P.singT > 0) P.singT = Math.max(0, P.singT - dt);
   if (P.iFrames > 0) P.iFrames = Math.max(0, P.iFrames - dt);

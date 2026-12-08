@@ -24,17 +24,17 @@ const TIER_SETTINGS = {
 };
 
 const BIOME_ENV_INTENSITY = {
-  hub: 0.54,
-  meadow: 0.55,
-  lagoon: 0.58,
-  marsh: 0.46,
-  cavern: 0.34,
-  forest: 0.48,
-  hills: 0.56,
-  grotto: 0.38,
-  peaks: 0.58,
-  boardwalk: 0.58,
-  canyon: 0.50
+  hub: 0.92,
+  meadow: 0.94,
+  lagoon: 0.98,
+  marsh: 0.78,
+  cavern: 0.58,
+  forest: 0.82,
+  hills: 0.94,
+  grotto: 0.64,
+  peaks: 0.96,
+  boardwalk: 0.96,
+  canyon: 0.88
 };
 
 // Fast 12-tap Vogel-disk depth-aware bokeh shader (active only on Title / Dialog)
@@ -44,10 +44,10 @@ const CozyBokehShader = {
     tDiffuse:     { value: null },
     uDepth:       { value: null },
     uNear:        { value: 0.3 },
-    uFar:         { value: 880.0 },
-    uFocusDist:   { value: 17.0 },
-    uFocusRange:  { value: 5.5 },
-    uBlurFalloff: { value: 28.0 },
+    uFar:         { value: 1650.0 },
+    uFocusDist:   { value: 24.0 },
+    uFocusRange:  { value: 36.0 },
+    uBlurFalloff: { value: 120.0 },
     uAperture:    { value: 0.0 },
     uInvAspect:   { value: 9 / 16 }
   },
@@ -140,24 +140,25 @@ const GradeShader = {
       vec3 col = tex.rgb;
 
       float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      vec3 shadowTint = vec3(0.004, 0.006, 0.014) * (1.0 - smoothstep(0.0, 0.28, lum));
-      vec3 hiSoft = vec3(0.004, 0.003, -0.002) * smoothstep(0.70, 0.96, lum) * (1.0 - smoothstep(0.94, 1.0, lum));
-      col = col * vec3(1.00, 0.995, 0.985) + shadowTint + hiSoft;
+      // Warm Pixar storybook shadow lift (soft violet-sky bounce instead of muddy darks)
+      vec3 shadowTint = vec3(0.010, 0.012, 0.022) * (1.0 - smoothstep(0.0, 0.30, lum));
+      vec3 hiWarm = vec3(0.012, 0.007, -0.004) * smoothstep(0.55, 1.35, lum);
+      col = col * vec3(1.015, 1.002, 0.988) + shadowTint + hiWarm;
 
       float maxC = max(col.r, max(col.g, col.b));
       float minC = min(col.r, min(col.g, col.b));
       float sat = clamp(maxC - minC, 0.0, 1.0);
       float avg = (col.r + col.g + col.b) * (1.0 / 3.0);
-      col = mix(vec3(avg), col, 1.0 + 0.30 * (1.0 - sat * 0.55));
-      col = clamp((col - 0.5) * 1.04 + 0.5, 0.0, 1.0);
-      col = mix(col, smoothstep(0.0, 1.0, col), 0.025);
+      col = mix(vec3(avg), col, 1.0 + 0.22 * (1.0 - sat * 0.45));
+      // Preserve HDR headroom (> 1.0) so AgX tone mapping rolls highlights off like a Pixar film!
+      col = max((col - 0.42) * 1.03 + 0.42, vec3(0.0));
 
       vec2 d = vUv - 0.5;
-      float vig = 1.0 - smoothstep(0.18, 0.72, dot(d, d)) * 0.13;
+      float vig = 1.0 - smoothstep(0.22, 0.78, dot(d, d)) * 0.075;
       col *= vig;
 
       float noise = fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 41.0, vec2(12.9898, 78.233))) * 43758.5453);
-      col += (noise - 0.5) * 0.006;
+      col += (noise - 0.5) * 0.004;
 
       gl_FragColor = vec4(max(col, vec3(0.0)), tex.a);
     }
@@ -230,7 +231,7 @@ export function createEngine(glCanvas, hudCanvas, App) {
   let currentMaxDpr = TIER_SETTINGS.High.maxDpr;
   let currentAoScale = TIER_SETTINGS.High.aoScale;
   let dofTierEnabled = TIER_SETTINGS.High.dof;
-  let bokehAperture = App.state === 'title' ? 0.85 : 0.0;
+  let bokehAperture = App.state === 'title' ? 0.22 : 0.0;
   let baseBloomStrength = TIER_SETTINGS.High.bloomStrength;
   let bloomPulsePeak = 0;
   let bloomPulseT = 0;
@@ -249,15 +250,15 @@ export function createEngine(glCanvas, hudCanvas, App) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = 0.98;
+  renderer.toneMappingExposure = 1.03;
   renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#9be7ff');
-  scene.fog = new THREE.FogExp2('#d8f3ff', 0.0048);
+  scene.fog = new THREE.FogExp2('#c8e8f5', 0.00062);
   scene.environmentIntensity = BIOME_ENV_INTENSITY.hub;
 
-  const camera = new THREE.PerspectiveCamera(52, W / H, 0.3, 880);
+  const camera = new THREE.PerspectiveCamera(52, W / H, 0.3, 1650);
 
   // Instant synchronous RoomEnvironment IBL -> swap to local CC0 pastel sky HDRI async
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -295,27 +296,27 @@ export function createEngine(glCanvas, hudCanvas, App) {
   const tmpTarget = new THREE.Vector3();
   const tmpSnapped = new THREE.Vector3();
 
-  const hemiLight = new THREE.HemisphereLight('#bfe6ff', '#5c7344', 0.68);
+  const hemiLight = new THREE.HemisphereLight('#d4f1ff', '#8db86c', 0.92);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight('#fff2d6', 1.68);
+  const sunLight = new THREE.DirectionalLight('#fff5de', 2.15);
   sunLight.position.copy(sunOffset);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
-  sunLight.shadow.radius = 3.0;
+  sunLight.shadow.radius = 2.6;
   sunLight.shadow.camera.near = 10;
-  sunLight.shadow.camera.far = 210;
-  sunLight.shadow.camera.left = -36;
-  sunLight.shadow.camera.right = 36;
-  sunLight.shadow.camera.top = 36;
-  sunLight.shadow.camera.bottom = -36;
-  sunLight.shadow.bias = -0.00035;
-  sunLight.shadow.normalBias = 0.035;
+  sunLight.shadow.camera.far = 200;
+  sunLight.shadow.camera.left = -26;
+  sunLight.shadow.camera.right = 26;
+  sunLight.shadow.camera.top = 26;
+  sunLight.shadow.camera.bottom = -26;
+  sunLight.shadow.bias = -0.00022;
+  sunLight.shadow.normalBias = 0.025;
   scene.add(sunLight, sunLight.target);
 
-  const rimLight = new THREE.DirectionalLight('#d8f3ff', 0.32);
+  const rimLight = new THREE.DirectionalLight('#ffe8cc', 0.72);
   rimLight.castShadow = false;
-  rimLight.position.set(-55, 36, -45);
+  rimLight.position.set(-50, 38, -42);
   scene.add(rimLight, rimLight.target);
 
   try {
@@ -347,7 +348,7 @@ export function createEngine(glCanvas, hudCanvas, App) {
   const aoInitH = Math.max(1, Math.round(H * currentAoScale));
   const gtaoPass = new GTAOPass(scene, camera, aoInitW, aoInitH);
   gtaoPass.output = GTAOPass.OUTPUT.Default;
-  gtaoPass.blendIntensity = 0.62;
+  gtaoPass.blendIntensity = 0.26;
   gtaoPass.updateGtaoMaterial({
     radius: 0.48,
     distanceFallOff: 1.0,
@@ -525,14 +526,35 @@ export function createEngine(glCanvas, hudCanvas, App) {
 
   function syncLightingAndShadows(appRef = App) {
     const { P, state } = appRef;
-    const focus = (state === 'title' && appRef.titleFocusPos) ? appRef.titleFocusPos : P;
-    const halfExtent = state === 'title' ? 62 : 36;
     const shadowCam = sunLight.shadow.camera;
-    if (shadowCam.right !== halfExtent) {
+    if (state === 'glam') {
+      // Dedicated Pixar studio turntable lighting & crisp shadow on the Makeover Closet pedestal (Y=180.34)!
+      if (shadowCam.right !== 6) {
+        shadowCam.left = -6; shadowCam.right = 6;
+        shadowCam.top = 6; shadowCam.bottom = -6;
+        shadowCam.near = 2; shadowCam.far = 36;
+        shadowCam.updateProjectionMatrix();
+      }
+      sunLight.target.position.set(0, 180.8, 0);
+      sunLight.position.set(6.5, 189.2, 9.5);
+      sunLight.target.updateMatrixWorld();
+      sunLight.updateMatrixWorld();
+      rimLight.target.position.set(0, 180.8, 0);
+      rimLight.position.set(-7.5, 185.5, -7.5);
+      rimLight.target.updateMatrixWorld();
+      rimLight.updateMatrixWorld();
+      return;
+    }
+
+    const focus = (state === 'title' && appRef.titleFocusPos) ? appRef.titleFocusPos : P;
+    const halfExtent = state === 'title' ? 78 : 42;
+    if (shadowCam.right !== halfExtent || shadowCam.far !== 280) {
       shadowCam.left = -halfExtent;
       shadowCam.right = halfExtent;
       shadowCam.top = halfExtent;
       shadowCam.bottom = -halfExtent;
+      shadowCam.near = 10;
+      shadowCam.far = 280;
       shadowCam.updateProjectionMatrix();
     }
 
@@ -602,7 +624,7 @@ export function createEngine(glCanvas, hudCanvas, App) {
     scene.environmentIntensity += (targetEnv - scene.environmentIntensity) * (1 - Math.exp(-dt * 4.0));
 
     const targetAperture = dofTierEnabled
-      ? (appRef.state === 'title' ? 0.85 : (appRef.Dialog !== null ? 1.0 : 0.0))
+      ? (appRef.state === 'title' ? 0.20 : (appRef.Dialog !== null ? 0.16 : 0.0))
       : 0.0;
     bokehAperture += (targetAperture - bokehAperture) * (1 - Math.exp(-dt * 12.0));
 
@@ -620,7 +642,7 @@ export function createEngine(glCanvas, hudCanvas, App) {
     syncLightingAndShadows(App);
 
     const dofWanted = dofTierEnabled && (App.state === 'title' || App.Dialog !== null);
-    if (dofWanted && bokehAperture < 0.05) bokehAperture = App.state === 'title' ? 0.85 : 1.0;
+    if (dofWanted && bokehAperture < 0.05) bokehAperture = App.state === 'title' ? 0.20 : 0.16;
     bokehPass.enabled = dofWanted && bokehAperture > 0.005;
     if (bokehPass.enabled) {
       const u = bokehPass.uniforms;

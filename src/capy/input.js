@@ -5,7 +5,7 @@ import { clamp } from './config.js';
 import { SFX } from './audio.js';
 import { App } from './state.js';
 
-const UI_SELECTOR = '[data-ui-interactive], button, input, select, [role="button"]';
+const UI_SELECTOR = '[data-ui-interactive], .touch-stick, .touch-stick-zone, .touch-arc, .touch-btn, button, input, select, [role="button"]';
 
 function isUiTarget(target) {
   return !!target?.closest?.(UI_SELECTOR);
@@ -22,13 +22,20 @@ function normVirtualBtn(btn) {
   const s = String(btn || '');
   if (s === 'Menu' || s === 'Pause') return 'Start';
   if (s === 'MapKey') return 'Map';
+  if (s === 'Jump') return 'A';
+  if (s === 'Dash') return 'B';
+  if (s === 'Sing') return 'X';
+  if (s === 'Closet') return 'Y';
   return s;
 }
+
+const INITIAL_TOUCH_MODE = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
 
 export const Input = {
   keys: {}, pKeys: {}, _kEdge: {}, gp: {}, pGp: {},
   vBtns: {}, pVBtns: {}, _vEdge: {},
   touchMoveX: 0, touchMoveY: 0,
+  touchMode: INITIAL_TOUCH_MODE,
   usingGP: false, gpConnected: false, gpName: '',
   invertCamX: (() => { try { return localStorage.getItem('capy_invert_cam_x') === '1'; } catch { return false; } })(),
   invertCamY: (() => { try { const v = localStorage.getItem('capy_invert_cam_y'); return v === null ? true : v === '1'; } catch { return true; } })(),
@@ -68,7 +75,10 @@ export const Input = {
   setVirtualMove(dx = 0, dz = 0) {
     this.touchMoveX = clamp(Number(dx) || 0, -1, 1);
     this.touchMoveY = clamp(Number(dz) || 0, -1, 1);
-    if (Math.hypot(this.touchMoveX, this.touchMoveY) > 0.05) this.usingGP = false;
+    if (Math.hypot(this.touchMoveX, this.touchMoveY) > 0.05) {
+      this.usingGP = false;
+      this.touchMode = true;
+    }
   },
   setVirtualButton(btn, down = true) {
     const k = normVirtualBtn(btn);
@@ -77,6 +87,7 @@ export const Input = {
     if (next) {
       SFX.init();
       this.usingGP = false;
+      this.touchMode = true;
       if (!this.vBtns[k]) this._vEdge[k] = true;
     }
     this.vBtns[k] = next;
@@ -97,6 +108,7 @@ export const Input = {
         this.gp[i] = pr;
         if (pr && !this.pGp[i]) {
           this.usingGP = true;
+          if (App.touchModePref !== 'on') this.touchMode = false;
           document.body.classList.add('hide-cursor');
           SFX.init();
         }
@@ -105,6 +117,7 @@ export const Input = {
       if (Math.hypot(ax0, ax1) > 0.16) {
         gx = ax0; gy = ax1;
         this.usingGP = true;
+        if (App.touchModePref !== 'on') this.touchMode = false;
         document.body.classList.add('hide-cursor');
       }
       const rx = p.axes?.[2] || 0;
@@ -165,36 +178,55 @@ export const Input = {
   kj(c)     { return !!this._kEdge[c] || (!!this.keys[c] && !this.pKeys[c]); },
   gj(b)     { return !!this.gp[b] && !this.pGp[b]; },
   vj(b)     { const k = normVirtualBtn(b); return !!this._vEdge[k] || (!!this.vBtns[k] && !this.pVBtns[k]); },
-  A()       { return this.gj(0) || this.kj('Space') || this.kj('Enter') || this.vj('A'); },
-  B()       { return this.gj(1) || this.kj('ShiftLeft') || this.kj('ShiftRight') || this.kj('KeyZ') || this.vj('B'); },
-  X()       { return this.gj(2) || this.kj('KeyE') || this.kj('KeyX') || this.vj('X'); },
-  Y()       { return this.gj(3) || this.kj('KeyQ') || this.kj('KeyC') || this.vj('Y'); },
-  LB()      { return this.gj(4) || this.kj('BracketLeft') || this.vj('LB'); },
-  RB()      { return this.gj(5) || this.kj('BracketRight') || this.vj('RB'); },
-  LT()      { return this.gj(6) || this.kj('KeyF') || this.vj('LT'); },
-  RT()      { return this.gj(7) || this.kj('KeyR') || this.vj('RT'); },
+  A()         { return this.gj(0) || this.kj('Space') || this.kj('Enter') || this.vj('A'); },
+  Jump()      { return this.gj(0) || this.kj('Space') || this.vj('A'); },
+  Interact()  { return this.kj('KeyF') || this.kj('Enter') || this.vj('Interact'); },
+  SprintHeld(){ return Boolean(this.keys.ShiftLeft || this.keys.ShiftRight || this.gp[5] || this.vBtns.Sprint); },
+  CamReset()  { return this.kj('KeyR') || this.gj(11) || this.vj('CamReset'); },
+  B()         { return this.gj(1) || this.kj('ShiftLeft') || this.kj('ShiftRight') || this.kj('KeyZ') || this.vj('B'); },
+  X()         { return this.gj(2) || this.kj('KeyE') || this.kj('KeyX') || this.vj('X'); },
+  Y()         { return this.gj(3) || this.kj('KeyQ') || this.kj('KeyC') || this.vj('Y'); },
+  LB()        { return this.gj(4) || this.kj('BracketLeft') || this.vj('LB'); },
+  RB()        { return this.gj(5) || this.kj('BracketRight') || this.vj('RB'); },
+  LT()        { return this.gj(6) || this.vj('LT'); },
+  RT()        { return this.gj(7) || this.kj('KeyR') || this.vj('RT'); },
   Select()    { return this.gj(8) || this.kj('KeyV') || this.vj('Select'); },
   Start()     { return this.gj(9) || this.kj('Escape') || this.vj('Start'); },
   MapKey()    { return this.gj(8) || this.kj('KeyM') || this.kj('Tab') || this.vj('Map'); },
-  CamToggle() { return this.kj('KeyV') || this.gj(11) || this.vj('CamLock'); },
-  Slam()      { return this.kj('ControlLeft') || this.kj('ControlRight') || this.vj('Slam'); }
+  CamToggle() { return this.kj('KeyV') || this.vj('CamLock'); },
+  Slam()      { return this.kj('ControlLeft') || this.kj('ControlRight') || this.vj('Slam'); },
+  Floatie()   { return this.kj('KeyG') || this.vj('Floatie'); },
+  SkyTime()   { return this.kj('KeyT') || this.vj('SkyTime'); }
 };
 
 addEventListener('gamepadconnected', () => {
   Input.gpConnected = true;
   Input.usingGP = true;
+  if (App.touchModePref !== 'on') Input.touchMode = false;
+  SFX.init();
+  SFX.glam();
+  Input.rumble(0.25, 0.4, 180);
 });
 addEventListener('gamepaddisconnected', () => {
   Input.gpConnected = Boolean(Input.pad());
   if (!Input.gpConnected) Input.gp = {};
 });
 
-let activeTouchId = null;
-let lastTouchX = 0;
-let lastTouchY = 0;
+// True multi-touch canvas tracker (never steals joystick or action-button touches!)
+const canvasTouches = new Map();
+let camTouchId = null;
+let pinchDist = 0;
+let lastTouchTapMs = 0;
+let dragStartX = 0;
+let dragStartY = 0;
+let dragMoved = false;
+let downBtn = -1;
+let suppressCtxMenu = false;
 
 addEventListener('keydown', e => {
   SFX.init();
+  Input.usingGP = false;
+  if (App.touchModePref !== 'on') Input.touchMode = false;
   if (isTextInputActive()) {
     if (e.code === 'Escape') Input.keys[e.code] = true;
     return;
@@ -219,10 +251,30 @@ addEventListener('keyup', e => {
   Input.keys[e.code] = false;
 });
 
+addEventListener('blur', () => {
+  Input.keys = {};
+  Input._kEdge = {};
+  Input.pointer.down = false;
+  canvasTouches.clear();
+  camTouchId = null;
+  pinchDist = 0;
+  dragMoved = false;
+  downBtn = -1;
+  suppressCtxMenu = false;
+});
+
 addEventListener('mousemove', e => {
   if (Input.pointer.down) {
-    Input.pointer.dragX += e.clientX - Input.pointer.x;
-    Input.pointer.dragY += e.clientY - Input.pointer.y;
+    if (e.buttons === 0) {
+      Input.pointer.down = false;
+      downBtn = -1;
+    } else {
+      Input.pointer.dragX += e.clientX - Input.pointer.x;
+      Input.pointer.dragY += e.clientY - Input.pointer.y;
+      if (!dragMoved && Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) >= 6) {
+        dragMoved = true;
+      }
+    }
   }
   Input.pointer.x = e.clientX;
   Input.pointer.y = e.clientY;
@@ -236,64 +288,112 @@ addEventListener('pointerdown', e => {
 
 addEventListener('mousedown', e => {
   if (isUiTarget(e.target)) return;
+  if (e.button !== 0 && e.button !== 2) return;
+  if (performance.now() - lastTouchTapMs < 450) return;
   SFX.init();
+  Input.usingGP = false;
   Input.pointer.x = e.clientX;
   Input.pointer.y = e.clientY;
-  Input.pointer.clicked = true;
+  dragStartX = e.clientX;
+  dragStartY = e.clientY;
+  dragMoved = false;
+  downBtn = e.button;
+  suppressCtxMenu = (e.button === 2);
   Input.pointer.down = true;
 });
 
-addEventListener('mouseup', () => {
+addEventListener('mouseup', e => {
+  if (!Input.pointer.down) return;
+  const moved = Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY);
+  if (downBtn === 0 && !dragMoved && moved < 6 && performance.now() - lastTouchTapMs >= 450) {
+    Input.pointer.clicked = true;
+  }
   Input.pointer.down = false;
+  downBtn = -1;
 });
 
+function computePinchDist() {
+  if (canvasTouches.size < 2) return 0;
+  const it = canvasTouches.values();
+  const a = it.next().value;
+  const b = it.next().value;
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
 addEventListener('touchstart', e => {
-  if (isUiTarget(e.target)) return;
-  SFX.init();
-  if (activeTouchId === null && e.changedTouches?.length) {
-    const t = e.changedTouches[0];
-    activeTouchId = t.identifier;
-    lastTouchX = t.clientX;
-    lastTouchY = t.clientY;
-    Input.pointer.x = t.clientX;
-    Input.pointer.y = t.clientY;
+  Input.touchMode = true;
+  Input.usingGP = false;
+  if (!e.changedTouches) return;
+  for (const t of e.changedTouches) {
+    if (isUiTarget(t.target)) continue;
+    SFX.init();
+    canvasTouches.set(t.identifier, {
+      x: t.clientX, y: t.clientY,
+      startX: t.clientX, startY: t.clientY,
+      moved: false
+    });
+    if (canvasTouches.size === 1) {
+      camTouchId = t.identifier;
+      Input.pointer.x = t.clientX;
+      Input.pointer.y = t.clientY;
+    } else if (canvasTouches.size >= 2) {
+      pinchDist = computePinchDist();
+      for (const rec of canvasTouches.values()) rec.moved = true;
+    }
   }
 }, { passive: true });
 
 addEventListener('touchmove', e => {
-  if (activeTouchId === null || !e.changedTouches) return;
+  if (!canvasTouches.size || !e.changedTouches) return;
   for (const t of e.changedTouches) {
-    if (t.identifier === activeTouchId) {
-      Input.pointer.dragX += t.clientX - lastTouchX;
-      Input.pointer.dragY += t.clientY - lastTouchY;
-      lastTouchX = t.clientX;
-      lastTouchY = t.clientY;
+    const rec = canvasTouches.get(t.identifier);
+    if (!rec) continue;
+    const dx = t.clientX - rec.x;
+    const dy = t.clientY - rec.y;
+    rec.x = t.clientX;
+    rec.y = t.clientY;
+    if (!rec.moved && Math.hypot(t.clientX - rec.startX, t.clientY - rec.startY) >= 8) {
+      rec.moved = true;
+    }
+    if (canvasTouches.size === 1 && t.identifier === camTouchId) {
+      Input.pointer.dragX += dx;
+      Input.pointer.dragY += dy;
       Input.pointer.x = t.clientX;
       Input.pointer.y = t.clientY;
-      break;
     }
+  }
+  if (canvasTouches.size >= 2) {
+    const curDist = computePinchDist();
+    if (pinchDist > 10 && curDist > 10) {
+      const delta = pinchDist - curDist;
+      Input.wheelDelta = clamp((Input.wheelDelta || 0) + delta * 0.028, -4, 4);
+    }
+    pinchDist = curDist;
   }
 }, { passive: true });
 
 function clearTouch(e) {
-  if (activeTouchId === null || !e.changedTouches) return;
+  if (!canvasTouches.size || !e.changedTouches) return;
   for (const t of e.changedTouches) {
-    if (t.identifier === activeTouchId) {
-      activeTouchId = null;
-      break;
+    const rec = canvasTouches.get(t.identifier);
+    if (!rec) continue;
+    if (e.type === 'touchend' && canvasTouches.size === 1 && !rec.moved && Math.hypot(t.clientX - rec.startX, t.clientY - rec.startY) < 10) {
+      Input.pointer.clicked = true;
+      lastTouchTapMs = performance.now();
     }
+    canvasTouches.delete(t.identifier);
+    if (t.identifier === camTouchId) camTouchId = null;
+  }
+  if (canvasTouches.size < 2) pinchDist = 0;
+  if (canvasTouches.size === 1 && camTouchId === null) {
+    const [remId, remRec] = canvasTouches.entries().next().value;
+    camTouchId = remId;
+    Input.pointer.x = remRec.x;
+    Input.pointer.y = remRec.y;
   }
 }
 addEventListener('touchend', clearTouch, { passive: true });
 addEventListener('touchcancel', clearTouch, { passive: true });
-
-addEventListener('gamepadconnected', () => {
-  Input.gpConnected = true;
-  Input.usingGP = true;
-  SFX.init();
-  SFX.glam();
-  Input.rumble(0.25, 0.4, 180);
-});
 
 addEventListener('wheel', e => {
   if (isUiTarget(e.target) || !e.deltaY) return;
@@ -301,5 +401,6 @@ addEventListener('wheel', e => {
 }, { passive: true });
 
 addEventListener('contextmenu', e => {
-  if (!isUiTarget(e.target)) e.preventDefault();
+  if (!isUiTarget(e.target) || suppressCtxMenu) e.preventDefault();
+  suppressCtxMenu = false;
 });

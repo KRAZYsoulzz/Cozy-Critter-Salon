@@ -3,8 +3,9 @@
 // ============================================================================
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
-import { WATER_Y, WORLD_W, WORLD_D, TAU, clamp, rand, seeded } from './config.js';
+import { WATER_Y, WORLD_W, WORLD_D, TAU, clamp, rand, seeded, WORLD_LAYOUT } from './config.js';
 import { ALPINE_POOLS } from './world-zones.js';
+import { mountHeroLandmark, mountInstancedWorldProp, loadWorldAsset } from './world-glb.js';
 
 const _sunDir = new THREE.Vector3(55, 85, 45).normalize();
 
@@ -196,70 +197,70 @@ function mergeStaticParts(parts) {
 
 const BIOME_PALETTES = {
   hub: {
-    zenith: '#257ec4', horizon: '#cfeaf2', glow: '#ffe4b8', fog: '#c6e4ea',
-    cloudLit: '#ffffff', cloudShade: '#9dbbd4', beam: '#ffe8b8',
-    hemiSky: '#cbe8ff', hemiGround: '#5c7344',
-    fogDensity: 0.0010, cavern: 0.0
+    zenith: '#217cc2', horizon: '#cdeaf4', glow: '#ffe2b0', fog: '#c2e2ec',
+    cloudLit: '#ffffff', cloudShade: '#9ab9d4', beam: '#ffe8b8',
+    hemiSky: '#cbe8ff', hemiGround: '#546e3c',
+    fogDensity: 0.00055, cavern: 0.0
   },
   meadow: {
-    zenith: '#2d88cc', horizon: '#f0e0d4', glow: '#ffe2c2', fog: '#d7ebe2',
-    cloudLit: '#ffffff', cloudShade: '#a6bdd4', beam: '#fff0c8',
-    hemiSky: '#d4f0ff', hemiGround: '#637a47',
-    fogDensity: 0.0010, cavern: 0.0
+    zenith: '#2886ca', horizon: '#f0dfd4', glow: '#ffe2c2', fog: '#d4eae0',
+    cloudLit: '#ffffff', cloudShade: '#a4bcd4', beam: '#fff0c8',
+    hemiSky: '#d4f0ff', hemiGround: '#5c7840',
+    fogDensity: 0.00055, cavern: 0.0
   },
   lagoon: {
-    zenith: '#1888bd', horizon: '#ffd6ad', glow: '#ffc28c', fog: '#e6dec8',
+    zenith: '#1686bd', horizon: '#ffd4a8', glow: '#ffc28c', fog: '#e6dcc4',
     cloudLit: '#fff9f0', cloudShade: '#9db4cc', beam: '#ffdca8',
     hemiSky: '#d8f0ff', hemiGround: '#757c52',
-    fogDensity: 0.0010, cavern: 0.0
+    fogDensity: 0.00052, cavern: 0.0
   },
   marsh: {
-    zenith: '#4c3899', horizon: '#d6b6ec', glow: '#e8b6ff', fog: '#c8b6e6',
+    zenith: '#4c3899', horizon: '#d6b6ec', glow: '#e8b6ff', fog: '#c4b2e4',
     cloudLit: '#f7eaff', cloudShade: '#8b6ec2', beam: '#ebc4ff',
-    hemiSky: '#dfd0ff', hemiGround: '#625680',
-    fogDensity: 0.0012, cavern: 0.0
+    hemiSky: '#dfd0ff', hemiGround: '#5e507c',
+    fogDensity: 0.00072, cavern: 0.0
   },
   cavern: {
     zenith: '#140b2e', horizon: '#3a206b', glow: '#6d45a8', fog: '#2c1d4d',
     cloudLit: '#9a7fd1', cloudShade: '#3e296e', beam: '#9cd8ff',
     hemiSky: '#8a6fe0', hemiGround: '#3e2b6b',
-    fogDensity: 0.0018, cavern: 1.0
+    fogDensity: 0.00105, cavern: 1.0
   },
   forest: {
-    zenith: '#227268', horizon: '#bfe3cb', glow: '#d8f5ba', fog: '#add6c0',
-    cloudLit: '#f5fff8', cloudShade: '#76a89a', beam: '#d9ffb3',
-    hemiSky: '#c4f0d6', hemiGround: '#45694b',
-    fogDensity: 0.0011, cavern: 0.12
+    zenith: '#1e6e64', horizon: '#b8dfc6', glow: '#d8f5ba', fog: '#a6d2ba',
+    cloudLit: '#f5fff8', cloudShade: '#74a698', beam: '#d9ffb3',
+    hemiSky: '#c4f0d6', hemiGround: '#3f6445',
+    fogDensity: 0.00064, cavern: 0.12
   },
   hills: {
-    zenith: '#4b68c4', horizon: '#f5d2df', glow: '#ffe0ed', fog: '#e2d7e8',
+    zenith: '#4866c2', horizon: '#f4d0de', glow: '#ffe0ed', fog: '#dfd4e8',
     cloudLit: '#fff7fb', cloudShade: '#a89dc7', beam: '#ffd6ec',
-    hemiSky: '#e8e2ff', hemiGround: '#686b5c',
-    fogDensity: 0.0010, cavern: 0.0
+    hemiSky: '#e8e2ff', hemiGround: '#646858',
+    fogDensity: 0.00054, cavern: 0.0
   },
   grotto: {
     zenith: '#10092a', horizon: '#3e2178', glow: '#7b4cd9', fog: '#291a4d',
     cloudLit: '#a88de8', cloudShade: '#3d286e', beam: '#a3e8ff',
     hemiSky: '#9f85f2', hemiGround: '#3d2c66',
-    fogDensity: 0.0017, cavern: 1.0
+    fogDensity: 0.00095, cavern: 1.0
   },
   peaks: {
-    zenith: '#1a68c4', horizon: '#d6eefc', glow: '#e6fbff', fog: '#cde6f5',
+    zenith: '#1866c2', horizon: '#d4eefc', glow: '#e6fbff', fog: '#c8e4f5',
     cloudLit: '#ffffff', cloudShade: '#92b3d6', beam: '#e6f7ff',
     hemiSky: '#d8f0ff', hemiGround: '#6b7d8a',
-    fogDensity: 0.0009, cavern: 0.0
+    fogDensity: 0.00048, cavern: 0.0
   },
   boardwalk: {
-    zenith: '#1f7ec9', horizon: '#ffd1a8', glow: '#ffe0a3', fog: '#ebdcc8',
+    zenith: '#1d7cc9', horizon: '#ffd1a8', glow: '#ffe0a3', fog: '#e8d8c4',
     cloudLit: '#fff7eb', cloudShade: '#a4aec7', beam: '#ffe099',
     hemiSky: '#ffe8cc', hemiGround: '#75755c',
-    fogDensity: 0.0010, cavern: 0.0
+    fogDensity: 0.00052, cavern: 0.0
   },
   canyon: {
-    zenith: '#3c6e85', horizon: '#c9e8d8', glow: '#e0f2cf', fog: '#bde0d4',
+    zenith: '#386a82', horizon: '#c5e6d4', glow: '#e0f2cf', fog: '#b8dcd0',
     cloudLit: '#f2fcf8', cloudShade: '#88aab0', beam: '#c8f7df',
-    hemiSky: '#d2eee2', hemiGround: '#758c7e',
-    fogDensity: 0.0012, cavern: 0.08
+    hemiSky: '#d2eee2', hemiGround: '#728878',
+    fogDensity: 0.00068, cavern: 0.08
   }
 };
 
@@ -271,8 +272,172 @@ export function createAtmosphere(scene, engine, App, heightTex) {
   if (scene.fog) scene.fog.density = BIOME_PALETTES.hub.fogDensity;
 
   // ============================================================================
-  // 1. RAYLEIGH + MIE ATMOSPHERIC SKY DOME (HDR SOLAR DISC + CAVERN AURORA)
+  // 1. RAYLEIGH + MIE ATMOSPHERIC SKY DOME (DAY / GOLDEN HOUR / FIREFLY NIGHT)
   // ============================================================================
+  const TIME_ORDER = ['day', 'sunset', 'night'];
+  const TIME_PRESETS = {
+    day: {
+      label: 'Sunlit Morning',
+      sub: 'Crisp valley skies & warm spring sun',
+      toastCol: '#ffd166',
+      sunDir: _sunDir.clone().normalize(),
+      sunCol: new THREE.Color('#fff5de'),
+      sunInt: 2.15,
+      hemiInt: 0.92,
+      envMul: 1.0,
+      fogDensityMul: 1.0,
+      starOpacity: 0.0,
+      sunsetMix: 0.0,
+      nightMix: 0.0,
+      lanternGlow: 1.0,
+      lotusGlow: 1.25,
+      beamMul: 1.0,
+      spaLight: 0.0,
+      ryokanLight: 0.0,
+      fireflyVis: 0.0,
+      sparkleBoost: 1.0
+    },
+    sunset: {
+      label: 'Golden Hour Sunset',
+      sub: 'Warm amber skies & glowing lanterns',
+      toastCol: '#ff9e72',
+      sunDir: new THREE.Vector3(-76, 22, -52).normalize(),
+      sunCol: new THREE.Color('#ffb26b'),
+      sunInt: 2.25,
+      hemiInt: 0.84,
+      envMul: 0.76,
+      fogDensityMul: 1.12,
+      starOpacity: 0.22,
+      sunsetMix: 1.0,
+      nightMix: 0.0,
+      lanternGlow: 1.65,
+      lotusGlow: 2.15,
+      beamMul: 1.15,
+      spaLight: 1.5,
+      ryokanLight: 2.6,
+      fireflyVis: 0.42,
+      sparkleBoost: 1.35,
+      zenith: new THREE.Color('#3b5294'),
+      horizon: new THREE.Color('#ff9b6e'),
+      glow: new THREE.Color('#ffc46e'),
+      fog: new THREE.Color('#e8a78c'),
+      cloudLit: new THREE.Color('#ffdfb8'),
+      cloudShade: new THREE.Color('#8e5f87'),
+      beam: new THREE.Color('#ffc87c'),
+      hemiSky: new THREE.Color('#ffc6a2'),
+      hemiGround: new THREE.Color('#6a4c4b')
+    },
+    night: {
+      label: 'Firefly Lantern Night',
+      sub: 'Starlight skies, warm moonlight & glowing lanterns',
+      toastCol: '#9fb8ff',
+      sunDir: new THREE.Vector3(-38, 58, -68).normalize(),
+      sunCol: new THREE.Color('#ffdca6'),
+      sunInt: 0.96,
+      hemiInt: 0.58,
+      envMul: 0.34,
+      fogDensityMul: 1.24,
+      starOpacity: 1.0,
+      sunsetMix: 0.0,
+      nightMix: 1.0,
+      lanternGlow: 2.85,
+      lotusGlow: 3.4,
+      beamMul: 0.42,
+      spaLight: 4.4,
+      ryokanLight: 7.8,
+      fireflyVis: 1.0,
+      sparkleBoost: 2.25,
+      zenith: new THREE.Color('#080d29'),
+      horizon: new THREE.Color('#1b2659'),
+      glow: new THREE.Color('#f7da8c'),
+      fog: new THREE.Color('#131c42'),
+      cloudLit: new THREE.Color('#475888'),
+      cloudShade: new THREE.Color('#161e3d'),
+      beam: new THREE.Color('#ffd98a'),
+      hemiSky: new THREE.Color('#5872b8'),
+      hemiGround: new THREE.Color('#231e3f')
+    }
+  };
+
+  // Current smoothly blended Time-of-Day state (starts locked on crisp 'day', 1.55s ease transition)
+  const todState = {
+    mode: 'day',
+    autoDrift: false,
+    driftT: 0,
+    transT: 1,
+    transDur: 1.55,
+    settleT: 0,
+    from: { sunsetMix: 0, nightMix: 0, starOpacity: 0, lanternGlow: 1.0, lotusGlow: 1.25, sunInt: 2.15, hemiInt: 0.92, envMul: 1.0, fogDensityMul: 1.0, beamMul: 1.0, spaLight: 0.0, ryokanLight: 0.0, fireflyVis: 0.0, sparkleBoost: 1.0, sunDir: _sunDir.clone(), sunCol: new THREE.Color('#fff5de') },
+    cur:  { sunsetMix: 0, nightMix: 0, starOpacity: 0, lanternGlow: 1.0, lotusGlow: 1.25, sunInt: 2.15, hemiInt: 0.92, envMul: 1.0, fogDensityMul: 1.0, beamMul: 1.0, spaLight: 0.0, ryokanLight: 0.0, fireflyVis: 0.0, sparkleBoost: 1.0, sunDir: _sunDir.clone(), sunCol: new THREE.Color('#fff5de') }
+  };
+
+  function pushTimeToast(appRef, title, sub, col) {
+    if (appRef?.Quests?.pushToast) {
+      appRef.Quests.pushToast(title, sub, col, 2.8);
+      return;
+    }
+    if (!appRef) return;
+    if (!Array.isArray(appRef.ToastQueue)) appRef.ToastQueue = [];
+    appRef.ToastQueue.push({ title, subtitle: sub, color: col, ttl: 2.8, t: 0 });
+  }
+
+  function applyPresetToTod(dst, src) {
+    dst.sunsetMix = src.sunsetMix; dst.nightMix = src.nightMix; dst.starOpacity = src.starOpacity;
+    dst.lanternGlow = src.lanternGlow; dst.lotusGlow = src.lotusGlow; dst.sunInt = src.sunInt;
+    dst.hemiInt = src.hemiInt; dst.envMul = src.envMul; dst.fogDensityMul = src.fogDensityMul;
+    dst.beamMul = src.beamMul; dst.spaLight = src.spaLight; dst.ryokanLight = src.ryokanLight;
+    dst.fireflyVis = src.fireflyVis; dst.sparkleBoost = src.sparkleBoost;
+    dst.sunDir.copy(src.sunDir); dst.sunCol.copy(src.sunCol);
+  }
+
+  function snapshotTodFrom() {
+    applyPresetToTod(todState.from, todState.cur);
+  }
+
+  let glowScanDirty = true;
+  function setTimeOfDay(mode, opts = {}) {
+    if (mode === 'auto') {
+      todState.autoDrift = true;
+      App.timeOfDay = todState.mode;
+      if (!opts.silent) pushTimeToast(App, 'Dynamic Sky Flow', 'Time gently drifts from sunrise to lantern night', '#ffe082');
+      return todState.mode;
+    }
+    const targetMode = TIME_PRESETS[mode] ? mode : 'day';
+    const p = TIME_PRESETS[targetMode];
+    todState.autoDrift = false;
+    snapshotTodFrom();
+    todState.mode = targetMode;
+    if (opts.instant) {
+      applyPresetToTod(todState.cur, p);
+      todState.transDur = 0.001;
+      todState.transT = 1;
+      todState.settleT = 0;
+      todState.snapPalette = true;
+    } else {
+      todState.transDur = opts.duration ?? 1.55;
+      todState.transT = 0;
+      todState.settleT = 0.65;
+      todState.snapPalette = false;
+    }
+    glowScanDirty = true;
+    App.timeOfDay = targetMode;
+    if (!opts.silent) pushTimeToast(App, p.label, p.sub, p.toastCol);
+    return targetMode;
+  }
+
+  function cycleTimeOfDay(explicitMode) {
+    if (typeof explicitMode === 'string' && (TIME_PRESETS[explicitMode] || explicitMode === 'auto')) {
+      return setTimeOfDay(explicitMode);
+    }
+    const idx = TIME_ORDER.indexOf(todState.mode);
+    const next = TIME_ORDER[(idx + 1) % TIME_ORDER.length];
+    return setTimeOfDay(next);
+  }
+
+  App.timeOfDay = 'day';
+  App.setTimeOfDay = setTimeOfDay;
+  App.cycleTimeOfDay = cycleTimeOfDay;
+
   const skyUniforms = {
     uZenith: { value: new THREE.Color(BIOME_PALETTES.hub.zenith) },
     uHorizon: { value: new THREE.Color(BIOME_PALETTES.hub.horizon) },
@@ -280,7 +445,10 @@ export function createAtmosphere(scene, engine, App, heightTex) {
     uFogColor: { value: new THREE.Color(BIOME_PALETTES.hub.fog) },
     uSunDir: { value: _sunDir },
     uTime: { value: 0 },
-    uCavern: { value: 0 }
+    uCavern: { value: 0 },
+    uNight: { value: 0 },
+    uSunset: { value: 0 },
+    uStarOpacity: { value: 0 }
   };
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
@@ -307,6 +475,9 @@ export function createAtmosphere(scene, engine, App, heightTex) {
       uniform vec3 uSunDir;
       uniform float uTime;
       uniform float uCavern;
+      uniform float uNight;
+      uniform float uSunset;
+      uniform float uStarOpacity;
       varying vec3 vPos;
       float skyHash(vec2 p) {
         return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -345,8 +516,8 @@ export function createAtmosphere(scene, engine, App, heightTex) {
         }
 
         float sunAmt = max(dot(dir, normalize(uSunDir)), 0.0);
-        float mieWide = pow(sunAmt, 6.0) * 0.24 * (1.0 - uCavern * 0.7);
-        float mieInner = pow(sunAmt, 42.0) * 0.30 * (1.0 - uCavern * 0.7);
+        float mieWide = pow(sunAmt, 6.0) * mix(0.24, 0.36, uSunset) * (1.0 - uCavern * 0.7) * (1.0 - uNight * 0.45);
+        float mieInner = pow(sunAmt, 42.0) * mix(0.30, 0.42, uSunset) * (1.0 - uCavern * 0.7) * (1.0 - uNight * 0.35);
         sky += uGlow * (mieWide + mieInner);
 
         // Keep base sky crisp & saturated while capping excess luminance below selective bloom
@@ -355,7 +526,7 @@ export function createAtmosphere(scene, engine, App, heightTex) {
         if (baseLum > 0.83) sky *= 0.83 / baseLum;
         else if (maxC > 0.96) sky *= 0.96 / maxC;
 
-        // Painterly cumulus cloud deck & distant layered mountain ridges (daytime)
+        // Painterly cumulus cloud deck & distant layered mountain ridges (adapts cleanly to sunset & moonlit night!)
         float dayMask = 1.0 - smoothstep(0.15, 0.75, uCavern);
         if (dayMask > 0.01 && dir.y > 0.005) {
           vec2 clUv = dir.xz / (dir.y + 0.22) * 1.45 + vec2(uTime * 0.007, uTime * 0.003);
@@ -363,10 +534,12 @@ export function createAtmosphere(scene, engine, App, heightTex) {
           float n2 = skyFbm(clUv * 2.3 + vec2(4.2, -1.7));
           float cloudShape = smoothstep(0.47, 0.72, n1 * 0.72 + n2 * 0.28);
           float cloudFade = smoothstep(0.02, 0.16, dir.y) * (1.0 - smoothstep(0.62, 0.96, dir.y));
-          float cloudAlpha = cloudShape * cloudFade * dayMask * 0.92;
+          float cloudAlpha = cloudShape * cloudFade * dayMask * mix(0.92, 0.36, uNight);
           float cloudLitBand = smoothstep(0.32, 0.78, n2 + sunAmt * 0.22);
           vec3 clShade = mix(uZenith * 0.88, uFogColor, 0.42);
-          vec3 clCol = mix(clShade, vec3(1.0, 0.99, 0.96), cloudLitBand);
+          vec3 clLitTarget = mix(vec3(1.0, 0.99, 0.96), vec3(1.0, 0.84, 0.68), uSunset);
+          clLitTarget = mix(clLitTarget, vec3(0.34, 0.42, 0.62), uNight);
+          vec3 clCol = mix(clShade, clLitTarget, cloudLitBand);
           sky = mix(sky, clCol, cloudAlpha);
 
           // Two-tier atmospheric mountain silhouettes framing the horizon
@@ -378,43 +551,68 @@ export function createAtmosphere(scene, engine, App, heightTex) {
           float farMask = (1.0 - smoothstep(farRidge - 0.004, farRidge + 0.004, dir.y)) * dayMask;
           float nearMask = (1.0 - smoothstep(nearRidge - 0.003, nearRidge + 0.003, dir.y)) * dayMask;
           vec3 farMtnCol = mix(uFogColor, uZenith * vec3(0.55, 0.72, 0.74), 0.42);
-          vec3 nearMtnCol = mix(uFogColor, vec3(0.34, 0.50, 0.44), 0.52);
+          vec3 nearMtnCol = mix(uFogColor, mix(vec3(0.34, 0.50, 0.44), vec3(0.11, 0.14, 0.28), uNight), 0.54);
           sky = mix(sky, farMtnCol, farMask * 0.68);
           sky = mix(sky, nearMtnCol, nearMask * 0.85);
         }
 
-        if (uCavern > 0.005 && dir.y > 0.02) {
+        // Twinkling multi-layer Starfield (Cavern/Grotto + Golden Hour zenith + full Firefly Lantern Night!)
+        float starAmt = clamp(max(uCavern, uStarOpacity), 0.0, 1.0);
+        if (starAmt > 0.005 && dir.y > 0.02) {
           vec2 starUv = dir.xz / (dir.y + 0.35) * 28.0;
           vec2 cell = floor(starUv);
           vec2 f = fract(starUv) - 0.5;
           float h1 = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
           float h2 = fract(sin(dot(cell, vec2(269.5, 183.3))) * 43758.5453);
-          if (h1 > 0.78) {
-            vec2 off = vec2(h1 - 0.89, h2 - 0.5) * 0.65;
+          if (h1 > 0.76) {
+            vec2 off = vec2(h1 - 0.88, h2 - 0.5) * 0.65;
             float d = length(f - off);
-            float twinkle = 0.6 + 0.4 * sin(uTime * (2.4 + h2 * 4.2) + h1 * 40.0);
-            float star = smoothstep(0.11, 0.01, d) * twinkle * smoothstep(0.02, 0.25, dir.y);
-            sky += mix(vec3(0.85, 0.92, 1.0), vec3(1.0, 0.82, 0.96), h2) * star * uCavern * 1.1;
+            float twinkle = 0.58 + 0.42 * sin(uTime * (2.2 + h2 * 4.4) + h1 * 40.0);
+            float star = smoothstep(0.115, 0.01, d) * twinkle * smoothstep(0.02, 0.22, dir.y);
+            vec3 starCol = mix(vec3(0.86, 0.94, 1.0), mix(vec3(1.0, 0.88, 0.68), vec3(1.0, 0.82, 0.96), uCavern), h2);
+            sky += starCol * star * starAmt * (1.15 + uNight * 0.45);
           }
-          float aurCoord = dir.x * 2.8 + sin(dir.z * 3.5 + uTime * 0.25) * 0.6;
-          float rib1 = exp(-pow((dir.y - 0.34 - sin(aurCoord * 2.1 + uTime * 0.3) * 0.07) * 9.5, 2.0));
-          float rib2 = exp(-pow((dir.y - 0.44 + cos(aurCoord * 1.7 - uTime * 0.22) * 0.06) * 11.0, 2.0));
-          float curtain = 0.65 + 0.35 * sin(aurCoord * 7.0 + uTime * 0.6);
-          vec3 aurCol = rib1 * vec3(0.30, 0.78, 0.72) + rib2 * vec3(0.68, 0.42, 0.85);
-          sky += aurCol * curtain * 0.36 * uCavern * smoothstep(0.05, 0.25, dir.y);
+          // Fine sparkling star dust layer for rich Ghibli night skies
+          if (uStarOpacity > 0.08) {
+            vec2 fineUv = dir.xz / (dir.y + 0.32) * 56.0 + vec2(13.7, 9.2);
+            vec2 fCell = floor(fineUv);
+            vec2 ff = fract(fineUv) - 0.5;
+            float fh1 = fract(sin(dot(fCell, vec2(113.5, 271.9))) * 43758.5453);
+            float fh2 = fract(sin(dot(fCell, vec2(309.1, 149.7))) * 43758.5453);
+            if (fh1 > 0.80) {
+              vec2 fOff = vec2(fh1 - 0.90, fh2 - 0.5) * 0.62;
+              float fd = length(ff - fOff);
+              float fTw = 0.55 + 0.45 * sin(uTime * (3.0 + fh2 * 3.8) + fh1 * 55.0);
+              float fStar = smoothstep(0.10, 0.015, fd) * fTw * smoothstep(0.05, 0.28, dir.y);
+              sky += vec3(0.92, 0.96, 1.0) * fStar * uStarOpacity * 0.85;
+            }
+          }
+          if (uCavern > 0.01) {
+            float aurCoord = dir.x * 2.8 + sin(dir.z * 3.5 + uTime * 0.25) * 0.6;
+            float rib1 = exp(-pow((dir.y - 0.34 - sin(aurCoord * 2.1 + uTime * 0.3) * 0.07) * 9.5, 2.0));
+            float rib2 = exp(-pow((dir.y - 0.44 + cos(aurCoord * 1.7 - uTime * 0.22) * 0.06) * 11.0, 2.0));
+            float curtain = 0.65 + 0.35 * sin(aurCoord * 7.0 + uTime * 0.6);
+            vec3 aurCol = rib1 * vec3(0.30, 0.78, 0.72) + rib2 * vec3(0.68, 0.42, 0.85);
+            sky += aurCol * curtain * 0.36 * uCavern * smoothstep(0.05, 0.25, dir.y);
+          }
         }
 
-        // Bright HDR solar disc for selective bloom halo
-        float sunDisc = smoothstep(0.9985, 0.9996, sunAmt);
-        float sunCoreHalo = smoothstep(0.993, 0.9990, sunAmt) * 0.34;
-        sky += vec3(2.2, 2.0, 1.6) * sunDisc * (1.0 - uCavern * 0.65);
-        sky += vec3(1.05, 0.92, 0.70) * sunCoreHalo * (1.0 - uCavern * 0.65);
+        // Bright HDR solar disc (shifts smoothly into a warm luminous Harvest Moon at Night!)
+        float discEdge = mix(0.9985, 0.9974, uNight);
+        float sunDisc = smoothstep(discEdge, 0.9996, sunAmt);
+        float sunCoreHalo = smoothstep(0.990, 0.9988, sunAmt) * mix(0.34, 0.44, uNight);
+        vec3 discCol = mix(vec3(2.2, 2.0, 1.6), vec3(2.4, 1.55, 0.85), uSunset);
+        discCol = mix(discCol, vec3(1.85, 1.68, 1.24), uNight);
+        vec3 haloCol = mix(vec3(1.05, 0.92, 0.70), vec3(1.25, 0.74, 0.42), uSunset);
+        haloCol = mix(haloCol, vec3(0.88, 0.78, 0.56), uNight);
+        sky += discCol * sunDisc * (1.0 - uCavern * 0.65);
+        sky += haloCol * sunCoreHalo * (1.0 - uCavern * 0.65);
 
         gl_FragColor = vec4(sky, 1.0);
       }
     `
   });
-  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(650, 32, 20), skyMat);
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1480, 32, 20), skyMat);
   skyDome.renderOrder = -100;
   skyDome.frustumCulled = false;
   scene.add(skyDome);
@@ -481,7 +679,9 @@ export function createAtmosphere(scene, engine, App, heightTex) {
           float distXZ = length(vWorldPos.xz - cameraPosition.xz);
           float fogFade = smoothstep(130.0, 290.0, distXZ);
           col = mix(col, uFogColor, fogFade * 0.88);
-          float alpha = ${isWispy ? 'pow(viewDot, 1.35) * 0.48 * (1.0 - fogFade * 0.7)' : '1.0'};
+          // Soft feathery edge transparency so clouds look painterly & Pixar-fluffy, never like hard spheres!
+          float softEdge = smoothstep(0.06, 0.58, viewDot);
+          float alpha = ${isWispy ? 'pow(viewDot, 1.55) * 0.42 * (1.0 - fogFade * 0.7)' : 'pow(softEdge, 1.25) * 0.86 * (1.0 - fogFade * 0.65)'};
           gl_FragColor = vec4(col, alpha);
         }
       `
@@ -489,36 +689,40 @@ export function createAtmosphere(scene, engine, App, heightTex) {
   }
 
   const dummy = new THREE.Object3D();
-  const puffyGroups = 22;
-  const puffsPerGroup = 4;
+  const puffyGroups = 24;
+  const puffsPerGroup = 1;
   const puffyCount = puffyGroups * puffsPerGroup;
-  const puffyInst = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 10), makeCloudMat(false), puffyCount);
+  const puffyMat = makeCloudMat(false);
+  puffyMat.transparent = true;
+  puffyMat.depthWrite = false;
+  const puffyInst = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), puffyMat, puffyCount);
   puffyInst.frustumCulled = false;
+  puffyInst.renderOrder = -4;
   const puffyMeta = [];
 
   for (let g = 0; g < puffyGroups; g++) {
-    const gx = (cloudRng() * 2 - 1) * 190;
-    const gz = (cloudRng() * 2 - 1) * 180;
+    const gx = (cloudRng() * 2 - 1) * 195;
+    const gz = (cloudRng() * 2 - 1) * 185;
     const distHor = Math.hypot(gx, gz);
-    const gy = (distHor > 75 ? 15 : 26) + cloudRng() * 11;
-    const spd = 0.9 + cloudRng() * 1.4;
-    for (let p = 0; p < puffsPerGroup; p++) {
-      const idx = g * puffsPerGroup + p;
-      const ox = (p - 1.5) * (3.6 + cloudRng() * 1.6);
-      const oy = (p === 1 || p === 2 ? 1.2 : -0.4) + (cloudRng() - 0.5) * 0.9;
-      const oz = (cloudRng() - 0.5) * 3.2;
-      const sx = (p === 1 || p === 2 ? 6.4 : 4.8) + cloudRng() * 2.4;
-      const sy = sx * (0.50 + cloudRng() * 0.16);
-      const sz = sx * (0.68 + cloudRng() * 0.22);
-      dummy.position.set(gx + ox, gy + oy, gz + oz);
-      dummy.rotation.set(0, cloudRng() * 0.4, 0);
-      dummy.scale.set(sx, sy, sz);
-      dummy.updateMatrix();
-      puffyInst.setMatrixAt(idx, dummy.matrix);
-      puffyMeta.push({ gx, gz, ox, oz, spd });
-    }
+    const gy = (distHor > 75 ? 26 : 36) + cloudRng() * 14;
+    const spd = 0.75 + cloudRng() * 1.15;
+    const sc = 3.6 + cloudRng() * 2.8;
+    dummy.position.set(gx, gy, gz);
+    dummy.rotation.set(0, cloudRng() * TAU, 0);
+    dummy.scale.set(sc * (0.95 + cloudRng() * 0.35), sc * (0.82 + cloudRng() * 0.25), sc * (0.85 + cloudRng() * 0.30));
+    dummy.updateMatrix();
+    puffyInst.setMatrixAt(g, dummy.matrix);
+    puffyMeta.push({ gx, gz, ox: 0, oz: 0, spd });
   }
   puffyInst.instanceMatrix.needsUpdate = true;
+  // Swap sky cloud geometry to Blender-sculpted billowing Pixar/Ghibli cumulus cloud mesh!
+  loadWorldAsset('prop_cloud_cluster').then(({ parts }) => {
+    if (parts[0]?.geo) {
+      puffyInst.geometry.dispose();
+      puffyInst.geometry = parts[0].geo;
+      puffyInst.computeBoundingSphere();
+    }
+  }).catch(() => {});
 
   const cirrusCount = 28;
   const cirrusInst = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), makeCloudMat(true), cirrusCount);
@@ -544,15 +748,14 @@ export function createAtmosphere(scene, engine, App, heightTex) {
   // 3. VOLUMETRIC-LOOKING LIGHT SHAFTS (1 INSTANCED DRAW CALL)
   // ============================================================================
   const shaftSpots = [
-    [-68, -18, 1.05], [-96, 12, 0.95], [-52, 46, 0.95],
-    [-28, 18, 0.85], [26, -18, 0.9],
-    [72, 22, 1.0], [94, -14, 0.95],
-    [-22, 68, 0.9], [24, 72, 0.9],
-    [-36, -64, 1.0], [26, -78, 1.0]
+    [-22, -24, 1.15], [22, -24, 1.15], [-46, 16, 1.05], [38, 12, 1.05],
+    [-290, -20, 1.25], [-360, -110, 1.15], [320, 20, 1.25],
+    [-18, 255, 1.15], [-78, -264, 1.20], [-730, -180, 1.30], [10, 770, 1.35]
   ];
   const sunbeamUniforms = {
     uTime: { value: 0 },
-    uBeamCol: { value: new THREE.Color(BIOME_PALETTES.hub.beam) }
+    uBeamCol: { value: new THREE.Color(BIOME_PALETTES.hub.beam) },
+    uBeamMul: { value: 1.0 }
   };
   const sunbeamMat = new THREE.ShaderMaterial({
     transparent: true,
@@ -586,6 +789,7 @@ export function createAtmosphere(scene, engine, App, heightTex) {
     fragmentShader: `
       uniform float uTime;
       uniform vec3 uBeamCol;
+      uniform float uBeamMul;
       varying vec2 vUv;
       varying vec3 vWorldPos;
       varying vec3 vNormalW;
@@ -602,7 +806,7 @@ export function createAtmosphere(scene, engine, App, heightTex) {
         float distCam = length(cameraPosition - vWorldPos);
         float proxFade = smoothstep(4.5, 15.0, distCam);
         float farFade = 1.0 - smoothstep(115.0, 215.0, distCam);
-        float alpha = 0.135 * edgeFade * vFade * streaks * proxFade * farFade;
+        float alpha = 0.135 * uBeamMul * edgeFade * vFade * streaks * proxFade * farFade;
         gl_FragColor = vec4(uBeamCol * alpha, 1.0);
       }
     `
@@ -677,7 +881,7 @@ export function createAtmosphere(scene, engine, App, heightTex) {
     type: THREE.HalfFloatType,
     depthBuffer: true
   });
-  const reflectCam = new THREE.PerspectiveCamera(camera.fov, camera.aspect, camera.near, 880);
+  const reflectCam = new THREE.PerspectiveCamera(camera.fov, camera.aspect, camera.near, 1450);
   const reflectMatrix = new THREE.Matrix4();
   const _camDir = new THREE.Vector3();
   const _lookTgt = new THREE.Vector3();
@@ -710,13 +914,13 @@ export function createAtmosphere(scene, engine, App, heightTex) {
   ]);
   waterUniforms.uReflectTex.value = reflectRT.texture;
 
-  // Non-overlapping localized water basins across 960x840 merged into 1 draw call
+  // Non-overlapping localized water basins across the vast 2400x2200 continent (merged into 1 draw call!)
   const waterBasinDefs = [
-    [-155, 24, -145, 150, 46, 68],  // Inner West ponds, cavern moat & full marsh pools
-    [24, 480, -145, 418, 76, 88],   // East River, Sunset Lagoon & East/SE Coral Sea
-    [-260, -172, -185, 60, 24, 48], // Emerald Forest Winding River
-    [-96, 70, -296, -240, 38, 20],  // Starlight Geode Grotto Star Pools
-    [-52, 24, 236, 344, 26, 30]     // Misty Mushroom Canyon Waterfall Basin
+    [-420, 80,   -340, 420,  58, 74],   // Heart Lake, Cavern Moat & Full Marsh Basins
+    [100,  1200, -320, 1100, 84, 96],   // East Sparkle River, Sunset Lagoon Bay & East/SE Coral Sea Archipelago
+    [-720, -540, -500, 150,  28, 56],   // Whispering Emerald Forest Winding River
+    [-210, 175,  -810, -670, 40, 22],   // Starlight Geode Grotto Twin Star Pools
+    [-125, 125,  705,  930,  32, 34]    // Misty Mushroom Canyon Grand Waterfall Lagoon
   ];
   const waterBasinBoxes = [];
   const basinGeos = [];
@@ -751,9 +955,10 @@ export function createAtmosphere(scene, engine, App, heightTex) {
   mergedWaterGeo.computeBoundingBox();
   mergedWaterGeo.computeBoundingSphere();
 
+  const SPA_R = WORLD_LAYOUT.SPA_RADIUS || 14.5;
   const spaBox = new THREE.Box3(
-    new THREE.Vector3(-12.5, -0.5, -12.5),
-    new THREE.Vector3(12.5, 1.5, 12.5)
+    new THREE.Vector3(-(SPA_R + 2), -0.5, -(SPA_R + 2)),
+    new THREE.Vector3(SPA_R + 2, 2.0, SPA_R + 2)
   );
 
   const waterMesh = new THREE.Mesh(
@@ -901,7 +1106,7 @@ export function createAtmosphere(scene, engine, App, heightTex) {
   ]);
 
   const spaMesh = new THREE.Mesh(
-    new THREE.CircleGeometry(11.05, 64).rotateX(-Math.PI / 2),
+    new THREE.CircleGeometry(SPA_R + 0.15, 72).rotateX(-Math.PI / 2),
     new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -938,23 +1143,23 @@ export function createAtmosphere(scene, engine, App, heightTex) {
           float r = length(p);
           float ang = atan(p.y, p.x);
 
-          // Bowl depth: shallow warm rose-pearl rim -> vibrant aquamarine mineral center
-          float depth = 1.0 - smoothstep(0.65, 1.0, r);
-          vec3 rimCol = vec3(0.78, 0.28, 0.56);
-          vec3 midCol = vec3(0.06, 0.58, 0.66);
-          vec3 centerCol = vec3(0.03, 0.36, 0.62);
-          vec3 baseCol = mix(rimCol, midCol, smoothstep(0.0, 0.45, depth));
-          baseCol = mix(baseCol, centerCol, smoothstep(0.45, 1.0, depth));
+          // Pixar jewel mineral pool depth: crystal-aqua shallow rim -> luminous turquoise mid -> deep sapphire-teal center
+          float depth = 1.0 - smoothstep(0.62, 1.0, r);
+          vec3 rimCol = vec3(0.54, 0.90, 0.92);
+          vec3 midCol = vec3(0.08, 0.70, 0.78);
+          vec3 centerCol = vec3(0.03, 0.42, 0.70);
+          vec3 baseCol = mix(rimCol, midCol, smoothstep(0.0, 0.44, depth));
+          baseCol = mix(baseCol, centerCol, smoothstep(0.44, 1.0, depth));
 
-          // Swirling organic Voronoi rainbow caustics inside the spa
+          // Swirling organic Voronoi jewel caustics + subtle sunlit shimmer inside the spa
           vec2 warp = vec2(fbm2(vWorldPos.xz * 0.36 + uTime * 0.10), fbm2(vWorldPos.xz * 0.36 - uTime * 0.08)) * 0.85;
           vec2 swirl = vec2(sin(ang + uTime * 0.45), cos(ang - uTime * 0.42)) * 0.55 + warp;
-          float cFine = voronoiEdge(vWorldPos.xz * 0.44 + swirl, uTime * 0.85);
-          float cSub = voronoiEdge(vWorldPos.xz * 0.78 - swirl * 0.65, -uTime * 0.7);
+          float cFine = voronoiEdge(vWorldPos.xz * 0.48 + swirl, uTime * 0.90);
+          float cSub = voronoiEdge(vWorldPos.xz * 0.86 - swirl * 0.65, -uTime * 0.72);
           float swirlRibbon = 0.5 + 0.5 * sin(r * 6.5 - ang * 2.0 + warp.x * 2.4 - uTime * 1.4);
-          float caus = clamp(cFine * 0.42 + cSub * 0.28 + swirlRibbon * 0.28, 0.0, 1.0);
-          vec3 rainbow = 0.48 + 0.45 * cos(ang * 2.0 + r * 5.0 - uTime * 1.6 + vec3(0.0, 2.094, 4.188));
-          baseCol += rainbow * caus * (0.16 + 0.12 * depth);
+          float caus = clamp(cFine * 0.48 + cSub * 0.32 + swirlRibbon * 0.24, 0.0, 1.0);
+          vec3 causticCol = mix(vec3(0.76, 0.98, 1.0), vec3(1.0, 0.92, 0.72), 0.35 + 0.25 * sin(ang * 2.0 + uTime));
+          baseCol += causticCol * caus * (0.24 + 0.14 * depth);
 
           // Wave normal + Fresnel sky/sun glints
           float nx = cos(vWorldPos.x * 2.1 + uTime * 2.5) * 0.06 + cos(r * 14.0 - uTime * 3.0) * p.x * 0.04;
@@ -967,17 +1172,17 @@ export function createAtmosphere(scene, engine, App, heightTex) {
           vec3 skyRefl = mix(uSkyBot, uSkyTop, pow(clamp(R.y, 0.0, 1.0), 0.65));
           vec3 col = mix(baseCol, skyRefl, clamp(fresnel * 0.58, 0.04, 0.5));
 
-          // Organic frothy mineral bubbles along outer stone rim (no radial stripes)
-          float rimBub = fbm2(vWorldPos.xz * 2.1 + vec2(uTime * 0.24, -uTime * 0.20));
+          // Organic frothy mineral bubbles along outer stone rim (creamy pearl white foam)
+          float rimBub = fbm2(vWorldPos.xz * 2.2 + vec2(uTime * 0.24, -uTime * 0.20));
           float rimBand = smoothstep(0.84, 0.985, r);
-          float rimFoam = rimBand * smoothstep(0.34, 0.72, rimBub + caus * 0.28);
-          col = mix(col, vec3(0.92, 0.86, 0.94), rimFoam * 0.78);
+          float rimFoam = rimBand * smoothstep(0.32, 0.70, rimBub + caus * 0.28);
+          col = mix(col, vec3(0.97, 0.99, 1.0), rimFoam * 0.84);
 
-          // Warm HDR golden/rainbow sparkles
+          // Warm HDR golden diamond sun sparkles
           vec3 H = normalize(L + V);
           float ndh = max(dot(N, H), 0.0);
-          float glint = pow(ndh, 240.0) * 0.55 + pow(ndh, 48.0) * 0.08;
-          col += mix(vec3(1.0, 0.94, 0.78), rainbow, 0.35) * glint;
+          float glint = pow(ndh, 200.0) * 0.75 + pow(ndh, 42.0) * 0.12;
+          col += vec3(1.0, 0.96, 0.84) * glint;
 
           float alpha = mix(0.86, 0.94, depth);
           gl_FragColor = vec4(col, alpha);
@@ -1021,35 +1226,42 @@ export function createAtmosphere(scene, engine, App, heightTex) {
   };
 
   const stoneRng = seeded(61803);
-  const boulderCount = 38;
-  const stepCount = 14;
+  const boulderCount = 48;
+  const stepCount = 16;
   const stoneCount = boulderCount + stepCount;
   const stoneInst = new THREE.InstancedMesh(makeRiverStoneGeo(), stoneMat, stoneCount);
   stoneInst.castShadow = true;
   stoneInst.receiveShadow = true;
   const stoneTints = ['#d9c5b2', '#c7b8c9', '#e6d5c3', '#b9c2c8'].map(c => new THREE.Color(c));
   const lanternAng = 2.35;
-  const lanternX = Math.cos(lanternAng) * 11.4;
-  const lanternZ = -Math.sin(lanternAng) * 11.4;
+  const lanternX = Math.cos(lanternAng) * (SPA_R + 0.45);
+  const lanternZ = -Math.sin(lanternAng) * (SPA_R + 0.45);
 
+  const spaStonePlacements = [];
   for (let i = 0; i < boulderCount; i++) {
     const ang = (i / boulderCount) * TAU + (stoneRng() - 0.5) * 0.08;
     const southDiff = Math.abs(Math.atan2(Math.sin(ang - Math.PI / 2), Math.cos(ang - Math.PI / 2)));
-    const isEntry = southDiff < 0.34;
-    let r = (isEntry ? 11.48 : 11.24) + (stoneRng() - 0.5) * 0.48;
+    const northDiff = Math.abs(Math.atan2(Math.sin(ang + Math.PI / 2), Math.cos(ang + Math.PI / 2)));
+    const isEntry = southDiff < 0.30 || northDiff < 0.24;
+    let r = (isEntry ? SPA_R + 0.52 : SPA_R + 0.18) + (stoneRng() - 0.5) * 0.55;
     let x = Math.cos(ang) * r;
     let z = Math.sin(ang) * r;
-    if (Math.hypot(x - lanternX, z - lanternZ) < 1.25) {
-      r += 0.65;
+    if (Math.hypot(x - lanternX, z - lanternZ) < 1.35) {
+      r += 0.72;
       x = Math.cos(ang) * r;
       z = Math.sin(ang) * r;
     }
-    const sx = 0.78 + stoneRng() * 0.48;
-    const sz = 0.74 + stoneRng() * 0.46;
-    const sy = isEntry ? (0.16 + stoneRng() * 0.08) : (0.30 + stoneRng() * 0.20);
-    const y = 0.25 + stoneRng() * 0.07;
+    const sx = 0.88 + stoneRng() * 0.58;
+    const sz = 0.82 + stoneRng() * 0.54;
+    const sy = isEntry ? (0.18 + stoneRng() * 0.09) : (0.36 + stoneRng() * 0.26);
+    const y = 0.24 + stoneRng() * 0.08;
+    const rx = (stoneRng() - 0.5) * 0.14;
+    const ry = ang + (stoneRng() - 0.5) * 0.9;
+    const rz = (stoneRng() - 0.5) * 0.14;
+    const glbSy = isEntry ? 0.52 : (0.96 + stoneRng() * 0.44);
+    spaStonePlacements.push({ x, y: isEntry ? 0.18 : 0.12, z, rotX: rx, yaw: ry, rotZ: rz, sx: sx * 0.96, sy: glbSy, sz: sz * 0.92 });
     dummy.position.set(x, y, z);
-    dummy.rotation.set((stoneRng() - 0.5) * 0.14, ang + (stoneRng() - 0.5) * 0.9, (stoneRng() - 0.5) * 0.14);
+    dummy.rotation.set(rx, ry, rz);
     dummy.scale.set(sx, sy, sz);
     dummy.updateMatrix();
     stoneInst.setMatrixAt(i, dummy.matrix);
@@ -1064,12 +1276,15 @@ export function createAtmosphere(scene, engine, App, heightTex) {
   for (let j = 0; j < stepCount; j++) {
     const idx = boulderCount + j;
     const ang = (j / stepCount) * TAU + 0.18 + (stoneRng() - 0.5) * 0.16;
-    const r = 10.95 + stoneRng() * 0.72;
-    const sx = 0.56 + stoneRng() * 0.34;
-    const sz = 0.52 + stoneRng() * 0.30;
-    const sy = 0.14 + stoneRng() * 0.07;
-    dummy.position.set(Math.cos(ang) * r, 0.26 + stoneRng() * 0.06, Math.sin(ang) * r);
-    dummy.rotation.set(0, stoneRng() * TAU, 0);
+    const r = SPA_R - 0.35 + stoneRng() * 0.88;
+    const sx = 0.62 + stoneRng() * 0.38;
+    const sz = 0.56 + stoneRng() * 0.34;
+    const sy = 0.16 + stoneRng() * 0.08;
+    const sxp = Math.cos(ang) * r, syp = 0.26 + stoneRng() * 0.06, szp = Math.sin(ang) * r;
+    const ry = stoneRng() * TAU;
+    spaStonePlacements.push({ x: sxp, y: syp - 0.08, z: szp, yaw: ry, sx: sx * 1.08, sy: sy * 1.4, sz: sz * 1.08 });
+    dummy.position.set(sxp, syp, szp);
+    dummy.rotation.set(0, ry, 0);
     dummy.scale.set(sx, sy, sz);
     dummy.updateMatrix();
     stoneInst.setMatrixAt(idx, dummy.matrix);
@@ -1079,6 +1294,207 @@ export function createAtmosphere(scene, engine, App, heightTex) {
   if (stoneInst.instanceColor) stoneInst.instanceColor.needsUpdate = true;
   stoneInst.computeBoundingSphere();
   scene.add(stoneInst);
+  mountInstancedWorldProp(scene, 'prop_spa_stone', spaStonePlacements, {
+    fallbackMeshes: [stoneInst]
+  });
+
+  // ============================================================================
+  // 5B. ALIVE & MAGICAL HOT SPRING LIFE: SWIMMING KOI, LOTUS LANTERNS & TWIN RYOKAN WATERFALLS!
+  // ============================================================================
+  const koiMeta = [
+    { r: 5.2, spd: 0.34, ph: 0.0, sc: 0.85, fig8: 0.35 },
+    { r: 7.4, spd: -0.28, ph: 1.4, sc: 0.96, fig8: 0.20 },
+    { r: 9.8, spd: 0.24, ph: 2.7, sc: 0.92, fig8: 0.45 },
+    { r: 6.2, spd: -0.32, ph: 4.1, sc: 0.78, fig8: 0.28 },
+    { r: 11.2, spd: 0.21, ph: 5.2, sc: 1.02, fig8: 0.18 },
+    { r: 8.5, spd: 0.29, ph: 0.8, sc: 0.84, fig8: 0.40 },
+    { r: 4.0, spd: -0.36, ph: 3.3, sc: 0.74, fig8: 0.15 }
+  ].map(k => ({
+    ...k,
+    x: Math.cos(k.ph) * k.r,
+    z: Math.sin(k.ph) * k.r,
+    yaw: k.ph + Math.PI * 0.5,
+    dartT: 0, dartVx: 0, dartVz: 0,
+    hopT: 0, hopDur: 0.52, hopH: 0.75,
+    coolT: 0, tailPhase: k.ph
+  }));
+  const koiNodes = [];
+  loadWorldAsset('prop_koi_fish').then(({ parts }) => {
+    for (let i = 0; i < koiMeta.length; i++) {
+      const grp = new THREE.Group();
+      for (const p of parts) {
+        const m = new THREE.Mesh(p.geo, p.mat.clone());
+        m.castShadow = false;
+        m.receiveShadow = false;
+        grp.add(m);
+      }
+      grp.scale.setScalar(koiMeta[i].sc);
+      scene.add(grp);
+      koiNodes.push(grp);
+    }
+  }).catch(() => {});
+
+  const lotusMeta = Array.from({ length: 10 }, (_, i) => ({
+    r: 4.6 + (i % 4) * 2.4 + (i * 0.23),
+    ang0: (i / 10) * TAU + 0.35,
+    spd: (i % 2 === 0 ? 1 : -1) * (0.045 + (i % 3) * 0.014),
+    ph: i * 1.7,
+    sc: 0.72 + (i % 3) * 0.14
+  }));
+  const lotusNodes = [];
+  const lotusMats = [];
+  loadWorldAsset('prop_lotus_lantern').then(({ parts }) => {
+    for (let i = 0; i < lotusMeta.length; i++) {
+      const grp = new THREE.Group();
+      for (const p of parts) {
+        const mat = p.mat.clone();
+        mat.emissiveIntensity = 1.25;
+        lotusMats.push(mat);
+        const m = new THREE.Mesh(p.geo, mat);
+        m.castShadow = false;
+        grp.add(m);
+      }
+      grp.scale.setScalar(lotusMeta[i].sc);
+      scene.add(grp);
+      lotusNodes.push(grp);
+    }
+    glowScanDirty = true;
+  }).catch(() => {});
+
+  // Warm Ghibli Lantern PointLights for Golden Hour Sunset & Firefly Lantern Night (0 shadow cost!)
+  const spaLanternLight = new THREE.PointLight('#ffbe66', 0, 34, 1.45);
+  spaLanternLight.position.set(0, 2.8, 0);
+  scene.add(spaLanternLight);
+
+  const ryokanLanternLight = new THREE.PointLight('#ffb152', 0, 56, 1.35);
+  const ryoL = WORLD_LAYOUT.RYOKAN;
+  ryokanLanternLight.position.set(ryoL.x, App.terrainY(ryoL.x, ryoL.z) + 5.8, ryoL.z + 9.5);
+  scene.add(ryokanLanternLight);
+
+  // Twin Cascading Animated Ryokan Waterfalls pouring down mossy cliff terraces into the Hot Spring!
+  const wfFoamCv = document.createElement('canvas'); wfFoamCv.width = wfFoamCv.height = 2;
+  const wfFoamCx = wfFoamCv.getContext('2d'); wfFoamCx.fillStyle = '#52d2df'; wfFoamCx.fillRect(0, 0, 2, 2);
+  const wfPlaceholderTex = new THREE.CanvasTexture(wfFoamCv);
+  wfPlaceholderTex.colorSpace = THREE.SRGBColorSpace;
+  wfPlaceholderTex.wrapS = wfPlaceholderTex.wrapT = THREE.RepeatWrapping;
+  const hubWfUniforms = { uTime: { value: 0 }, uWfTex: { value: wfPlaceholderTex } };
+  const hubWfMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: true,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, hubWfUniforms]),
+    vertexShader: `
+      #include <fog_pars_vertex>
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }
+    `,
+    fragmentShader: `
+      #include <fog_pars_fragment>
+      uniform float uTime;
+      uniform sampler2D uWfTex;
+      varying vec2 vUv;
+      void main() {
+        vec2 uvA = vec2(vUv.x * 1.15 + sin(vUv.y * 7.0 + uTime * 2.6) * 0.025, vUv.y * 1.25 + uTime * 0.62);
+        vec2 uvB = vec2(vUv.x * 1.72 + 0.37 - sin(vUv.y * 10.0 + uTime * 3.4) * 0.02, vUv.y * 1.95 + uTime * 0.94);
+        vec3 texA = texture2D(uWfTex, uvA).rgb;
+        vec3 texB = texture2D(uWfTex, uvB).rgb;
+        vec3 painted = mix(texA, texB, 0.36);
+        float foamLum = smoothstep(0.62, 0.92, dot(painted, vec3(0.30, 0.50, 0.20)));
+        float crest = smoothstep(0.84, 1.0, vUv.y) * 0.52;
+        float splash = smoothstep(0.24, 0.0, vUv.y) * 0.65;
+        vec3 col = mix(painted, vec3(0.96, 0.995, 1.0), clamp(crest + splash, 0.0, 0.85));
+        float waveEdge = sin(vUv.y * 16.0 + uTime * 4.5) * 0.035;
+        float edgeX = smoothstep(0.02 + waveEdge, 0.20, vUv.x) * smoothstep(0.98 - waveEdge, 0.80, vUv.x);
+        float edgeY = smoothstep(0.0, 0.14, vUv.y) * smoothstep(1.0, 0.88, vUv.y);
+        gl_FragColor = vec4(col, (0.76 + 0.22 * foamLum) * edgeX * edgeY);
+        #include <fog_fragment>
+      }
+    `
+  });
+  const wfFoamImg = new Image();
+  wfFoamImg.onload = () => {
+    const loaded = new THREE.Texture(wfFoamImg);
+    loaded.colorSpace = THREE.SRGBColorSpace;
+    loaded.wrapS = loaded.wrapT = THREE.RepeatWrapping;
+    loaded.needsUpdate = true;
+    hubWfMat.uniforms.uWfTex.value = loaded;
+    wfPlaceholderTex.dispose();
+  };
+  wfFoamImg.src = './assets/capy/textures/waterfall_foam.jpg';
+  const hubSplashMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    fog: true,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: hubWfUniforms.uTime }]),
+    vertexShader: `
+      #include <fog_pars_vertex>
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }
+    `,
+    fragmentShader: `
+      #include <fog_pars_fragment>
+      uniform float uTime;
+      varying vec2 vUv;
+      void main() {
+        vec2 p = vUv * 2.0 - 1.0;
+        float r = length(p);
+        float ang = atan(p.y, p.x);
+        float ripple = sin(r * 16.0 - uTime * 5.2 + sin(ang * 5.0) * 0.6) * 0.5 + 0.5;
+        float core = smoothstep(0.75, 0.05, r);
+        float ring = smoothstep(0.98, 0.45, r) * smoothstep(0.35, 0.85, ripple);
+        float alpha = clamp(core * 0.58 + ring * 0.42, 0.0, 0.85) * smoothstep(1.0, 0.72, r);
+        vec3 col = mix(vec3(0.68, 0.94, 0.98), vec3(0.98, 0.995, 1.0), clamp(core + ring * 0.5, 0.0, 1.0));
+        gl_FragColor = vec4(col, alpha);
+        #include <fog_fragment>
+      }
+    `
+  });
+  for (const wf of WORLD_LAYOUT.HUB_WATERFALLS) {
+    // Drape an animated stepped hillside cascade right over the actual sculpted cliff terrain
+    // from the Ryokan upper terrace (z = -37) down into a foaming plunge pool by the courtyard (z = -21)!
+    const runLen = 15.5;
+    const segsX = 8, segsZ = 20;
+    const g = new THREE.PlaneGeometry(wf.w, runLen, segsX, segsZ);
+    const pos = g.attributes.position;
+    const sY = Math.sin(wf.yaw), cY = Math.cos(wf.yaw);
+    const topX = wf.x - sY * 7.5;
+    const topZ = wf.z - cY * 7.5;
+    for (let i = 0; i < pos.count; i++) {
+      const lx = pos.getX(i);
+      const ly = pos.getY(i);
+      const t = (runLen * 0.5 - ly) / runLen; // 0 at top terrace -> 1 at lower plunge pool
+      const wx = topX + cY * lx + sY * (t * runLen);
+      const wz = topZ - sY * lx + cY * (t * runLen);
+      const baseH = App.terrainY(wx, wz);
+      const archLift = 0.42 + Math.sin(t * Math.PI) * 0.52;
+      pos.setXYZ(i, wx, baseH + archLift, wz);
+    }
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, hubWfMat);
+    m.renderOrder = 3;
+    scene.add(m);
+    const botX = topX + sY * runLen;
+    const botZ = topZ + cY * runLen;
+    const botY = App.terrainY(botX, botZ);
+    const splash = new THREE.Mesh(
+      new THREE.PlaneGeometry(wf.w * 1.75, wf.w * 1.55).rotateX(-Math.PI / 2),
+      hubSplashMat
+    );
+    splash.position.set(botX, botY + 0.18, botZ);
+    splash.renderOrder = 3;
+    scene.add(splash);
+  }
 
   // NW rim stone lantern + bamboo pour spout accent (2 small meshes)
   const spaAccentGroup = new THREE.Group();
@@ -1124,6 +1540,10 @@ export function createAtmosphere(scene, engine, App, heightTex) {
   );
   spaAccentGroup.add(lanternGlowMesh);
   scene.add(spaAccentGroup);
+  mountHeroLandmark(spaAccentGroup, 'prop_stone_lantern', [0, 0, 0], {
+    scale: 0.92, emissive: '#ffaa44', emissiveIntensity: 0.16,
+    fallbackMeshes: [lanternStoneMesh, lanternGlowMesh]
+  });
   App.Collision?.registerStatic?.({
     kind: 'circle', x: lanternX, z: lanternZ, r: 0.68,
     baseY: 0.0, topY: 2.0,
@@ -1140,14 +1560,25 @@ export function createAtmosphere(scene, engine, App, heightTex) {
   const steamPos = new Float32Array(steamMaxCount * 3);
   const steamSeed = new Float32Array(steamMaxCount * 3); // [phase, speed, size]
   for (let i = 0; i < steamMaxCount; i++) {
-    const a = ptRng() * TAU;
-    const rad = Math.sqrt(ptRng()) * 9.8;
-    steamPos[i * 3] = Math.cos(a) * rad;
-    steamPos[i * 3 + 1] = 0.45;
-    steamPos[i * 3 + 2] = Math.sin(a) * rad;
-    steamSeed[i * 3] = ptRng() * 10.0;
-    steamSeed[i * 3 + 1] = 0.22 + ptRng() * 0.22;
-    steamSeed[i * 3 + 2] = 1.6 + ptRng() * 1.8;
+    const isWfMist = i >= Math.floor(steamMaxCount * 0.72);
+    if (isWfMist) {
+      const wf = WORLD_LAYOUT.HUB_WATERFALLS[i % WORLD_LAYOUT.HUB_WATERFALLS.length];
+      steamPos[i * 3] = wf.x + Math.sin(wf.yaw) * 3.0 + (ptRng() - 0.5) * wf.w;
+      steamPos[i * 3 + 1] = wf.botY + 0.4;
+      steamPos[i * 3 + 2] = wf.z + Math.cos(wf.yaw) * 3.0 + (ptRng() - 0.5) * 2.5;
+      steamSeed[i * 3] = ptRng() * 10.0;
+      steamSeed[i * 3 + 1] = 0.28 + ptRng() * 0.22;
+      steamSeed[i * 3 + 2] = 2.6 + ptRng() * 2.4;
+    } else {
+      const a = ptRng() * TAU;
+      const rad = Math.sqrt(ptRng()) * (SPA_R - 1.4);
+      steamPos[i * 3] = Math.cos(a) * rad;
+      steamPos[i * 3 + 1] = 0.48;
+      steamPos[i * 3 + 2] = Math.sin(a) * rad;
+      steamSeed[i * 3] = ptRng() * 10.0;
+      steamSeed[i * 3 + 1] = 0.22 + ptRng() * 0.22;
+      steamSeed[i * 3 + 2] = 1.9 + ptRng() * 2.1;
+    }
   }
   steamGeo.setAttribute('position', new THREE.BufferAttribute(steamPos, 3));
   steamGeo.setAttribute('aSeed', new THREE.BufferAttribute(steamSeed, 3));
@@ -1241,7 +1672,9 @@ export function createAtmosphere(scene, engine, App, heightTex) {
     uCamPos: { value: new THREE.Vector3() },
     uHeightMap: { value: heightTex },
     uWorldSize: { value: new THREE.Vector2(WORLD_W, WORLD_D) },
-    uMap: { value: sparkleTex }
+    uMap: { value: sparkleTex },
+    uBoost: { value: 1.0 },
+    uNight: { value: 0.0 }
   };
   const sparkleMotes = new THREE.Points(
     sparkleGeo,
@@ -1257,13 +1690,15 @@ export function createAtmosphere(scene, engine, App, heightTex) {
         uniform vec3 uCamPos;
         uniform sampler2D uHeightMap;
         uniform vec2 uWorldSize;
+        uniform float uBoost;
+        uniform float uNight;
         attribute vec3 aSeed;
         attribute float aInSpa;
         varying vec3 vColor;
         varying float vTwinkle;
         varying float vDistFade;
         void main() {
-          vColor = color;
+          vColor = mix(color, vec3(1.0, 0.90, 0.45), uNight * 0.68);
           vec3 p = position;
           if (aInSpa < 0.5) {
             float span = 110.0;
@@ -1280,12 +1715,13 @@ export function createAtmosphere(scene, engine, App, heightTex) {
           vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
           vDistFade = 1.0 - smoothstep(42.0, 56.0, length(p.xz - (aInSpa > 0.5 ? vec2(0.0) : uCamPos.xz)));
           if (aInSpa > 0.5) vDistFade = 1.0 - smoothstep(45.0, 125.0, -mvPosition.z);
-          gl_PointSize = aSeed.z * (48.0 / max(-mvPosition.z, 1.0)) * (0.65 + 0.5 * vTwinkle);
+          gl_PointSize = aSeed.z * (48.0 / max(-mvPosition.z, 1.0)) * (0.65 + 0.5 * vTwinkle) * mix(1.0, 1.48, uNight);
           gl_Position = projectionMatrix * mvPosition;
         }
       `,
       fragmentShader: `
         uniform sampler2D uMap;
+        uniform float uBoost;
         varying vec3 vColor;
         varying float vTwinkle;
         varying float vDistFade;
@@ -1293,7 +1729,7 @@ export function createAtmosphere(scene, engine, App, heightTex) {
           vec4 tex = texture2D(uMap, gl_PointCoord);
           float a = tex.a * (0.25 + 0.75 * vTwinkle) * vDistFade;
           if (a < 0.01) discard;
-          gl_FragColor = vec4(vColor * (0.85 + 0.55 * vTwinkle) * a, 1.0);
+          gl_FragColor = vec4(vColor * (0.85 + 0.55 * vTwinkle) * a * uBoost, 1.0);
         }
       `
     })
@@ -1301,6 +1737,105 @@ export function createAtmosphere(scene, engine, App, heightTex) {
   sparkleMotes.frustumCulled = false;
   sparkleMotes.renderOrder = 4;
   scene.add(sparkleMotes);
+
+  // Dedicated Warm Golden Firefly Swirl emerging during Golden Hour Sunset & Firefly Lantern Night!
+  const nightFfCount = 110;
+  const nightFfGeo = new THREE.BufferGeometry();
+  const nffPos = new Float32Array(nightFfCount * 3);
+  const nffSeed = new Float32Array(nightFfCount * 3);
+  const nffCol = new Float32Array(nightFfCount * 3);
+  const nffPal = ['#ffe27a', '#d8ff72', '#ffc966', '#fff2a8'].map(c => new THREE.Color(c));
+  for (let i = 0; i < nightFfCount; i++) {
+    const nearHub = i < 36;
+    if (nearHub) {
+      const a = ptRng() * TAU, rad = 4 + ptRng() * 44;
+      nffPos[i * 3] = Math.cos(a) * rad;
+      nffPos[i * 3 + 1] = 0.8 + ptRng() * 5.2;
+      nffPos[i * 3 + 2] = Math.sin(a) * rad - 8;
+    } else {
+      nffPos[i * 3] = (ptRng() * 2 - 1) * 44;
+      nffPos[i * 3 + 1] = 0.7 + ptRng() * 4.4;
+      nffPos[i * 3 + 2] = (ptRng() * 2 - 1) * 44;
+    }
+    nffSeed[i * 3] = ptRng() * 12.0;
+    nffSeed[i * 3 + 1] = 1.8 + ptRng() * 2.6;
+    nffSeed[i * 3 + 2] = (nearHub ? -1 : 1) * (1.1 + ptRng() * 1.1);
+    const c = nffPal[i % nffPal.length];
+    nffCol[i * 3] = c.r; nffCol[i * 3 + 1] = c.g; nffCol[i * 3 + 2] = c.b;
+  }
+  nightFfGeo.setAttribute('position', new THREE.BufferAttribute(nffPos, 3));
+  nightFfGeo.setAttribute('aSeed', new THREE.BufferAttribute(nffSeed, 3));
+  nightFfGeo.setAttribute('color', new THREE.BufferAttribute(nffCol, 3));
+  const nightFfUniforms = {
+    uTime: { value: 0 },
+    uCamPos: { value: new THREE.Vector3() },
+    uHeightMap: { value: heightTex },
+    uWorldSize: { value: new THREE.Vector2(WORLD_W, WORLD_D) },
+    uMap: { value: sparkleTex },
+    uVis: { value: 0 }
+  };
+  const nightFireflies = new THREE.Points(
+    nightFfGeo,
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      fog: false,
+      vertexColors: true,
+      uniforms: nightFfUniforms,
+      vertexShader: `
+        uniform float uTime;
+        uniform vec3 uCamPos;
+        uniform sampler2D uHeightMap;
+        uniform vec2 uWorldSize;
+        uniform float uVis;
+        attribute vec3 aSeed;
+        varying vec3 vColor;
+        varying float vGlow;
+        void main() {
+          vColor = color;
+          vec3 p = position;
+          float sz = abs(aSeed.z);
+          if (aSeed.z > 0.0) {
+            float span = 88.0;
+            vec2 wxz = mod(position.xz - uCamPos.xz + span * 0.5, span) - span * 0.5 + uCamPos.xz;
+            vec2 hUv = clamp(wxz / uWorldSize + 0.5, 0.0, 1.0);
+            float gy = texture2D(uHeightMap, hUv).r;
+            p = vec3(wxz.x, max(gy, ${WATER_Y.toFixed(2)}) + position.y, wxz.y);
+          } else {
+            vec2 hUv = clamp(p.xz / uWorldSize + 0.5, 0.0, 1.0);
+            p.y += max(texture2D(uHeightMap, hUv).r, ${WATER_Y.toFixed(2)});
+          }
+          p.x += sin(uTime * 0.72 + aSeed.x * 5.0) * 1.45;
+          p.y += sin(uTime * 1.18 + aSeed.x * 6.5) * 0.65;
+          p.z += cos(uTime * 0.65 + aSeed.x * 4.2) * 1.45;
+          float pulse = 0.5 + 0.5 * sin(uTime * aSeed.y + aSeed.x * 8.0);
+          pulse *= pulse;
+          vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
+          float distFade = 1.0 - smoothstep(38.0, 62.0, length(p.xz - uCamPos.xz));
+          vGlow = (0.35 + 0.65 * pulse) * distFade * uVis;
+          gl_PointSize = sz * (76.0 / max(-mvPosition.z, 1.0)) * (0.72 + 0.55 * pulse) * step(0.01, uVis);
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uMap;
+        varying vec3 vColor;
+        varying float vGlow;
+        void main() {
+          if (vGlow < 0.01) discard;
+          vec4 tex = texture2D(uMap, gl_PointCoord);
+          float a = tex.a * vGlow;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(vColor * 1.65 * a, 1.0);
+        }
+      `
+    })
+  );
+  nightFireflies.frustumCulled = false;
+  nightFireflies.renderOrder = 4;
+  nightFireflies.visible = false;
+  scene.add(nightFireflies);
 
   // ============================================================================
   // 7. UPDATE & QUALITY SCALING
@@ -1317,6 +1852,49 @@ export function createAtmosphere(scene, engine, App, heightTex) {
 
   let prevX = NaN;
   let prevZ = NaN;
+  let prevAtmT = NaN;
+  let lastGlowScanT = -10;
+  let lastAppliedGlowMul = -1;
+  const glowMaterialCache = [];
+  const glowMaterialSeen = new WeakSet();
+  const GLOW_NAME_RE = /ryokan|alpine_lodge|mushroom_cottage|sakura_shrine|beach_cabana|stone_lantern|lotus_lantern|lighthouse|windmill|waystone|pavilion|tea_stall/i;
+
+  function scanWarmGlowMaterials() {
+    scene.traverse((obj) => {
+      if (!obj.isMesh && !obj.isInstancedMesh) return;
+      const mat = obj.material;
+      if (!mat || Array.isArray(mat) || glowMaterialSeen.has(mat)) return;
+      if (mat.emissiveIntensity === undefined) return;
+      let isWarmLantern = Boolean(mat.emissiveMap);
+      if (!isWarmLantern && mat.emissive && mat.emissive.getHex() > 0) {
+        let p = obj;
+        for (let d = 0; d < 3 && p; d++, p = p.parent) {
+          if (p.name && GLOW_NAME_RE.test(p.name)) { isWarmLantern = true; break; }
+        }
+      }
+      if (!isWarmLantern) return;
+      glowMaterialSeen.add(mat);
+      if (mat.userData._baseEmissiveIntensity === undefined) {
+        mat.userData._baseEmissiveIntensity = Number.isFinite(mat.emissiveIntensity) ? mat.emissiveIntensity : 1.0;
+      }
+      glowMaterialCache.push(mat);
+    });
+  }
+
+  function applyWarmGlowBoost(glowMul, t) {
+    const flicker = glowMul > 1.15 ? (1.0 + Math.sin(t * 4.2) * 0.045) : 1.0;
+    const effMul = glowMul * flicker;
+    for (let i = 0; i < glowMaterialCache.length; i++) {
+      const mat = glowMaterialCache[i];
+      const base = mat.userData._baseEmissiveIntensity ?? 1.0;
+      mat.emissiveIntensity = Math.max(0.08, base) * effMul;
+    }
+    const lotusInt = todState.cur.lotusGlow * (1.0 + Math.sin(t * 5.0) * 0.06);
+    for (let i = 0; i < lotusMats.length; i++) {
+      lotusMats[i].emissiveIntensity = lotusInt;
+    }
+    lastAppliedGlowMul = glowMul;
+  }
 
   function wrapToroidal(v, center, span) {
     return (((v - center + span * 0.5) % span) + span) % span - span * 0.5 + center;
@@ -1358,7 +1936,7 @@ export function createAtmosphere(scene, engine, App, heightTex) {
     reflectCam.fov = camera.fov;
     reflectCam.aspect = camera.aspect;
     reflectCam.near = camera.near;
-    reflectCam.far = 880;
+    reflectCam.far = 1450;
     reflectCam.position.set(camera.position.x, 2 * WATER_Y - camera.position.y, camera.position.z);
     _camDir.set(0, 0, -1).applyQuaternion(camera.quaternion);
     _lookTgt.copy(camera.position).add(_camDir);
@@ -1403,6 +1981,7 @@ export function createAtmosphere(scene, engine, App, heightTex) {
       beam: sunbeamInst.visible,
       steam: steamPoints.visible,
       sparkles: sparkleMotes.visible,
+      fireflies: nightFireflies.visible,
       grass: grassMesh ? grassMesh.visible : false,
       sing: singRing ? singRing.visible : false,
       parts: particles.map(pt => pt.m.visible),
@@ -1415,6 +1994,7 @@ export function createAtmosphere(scene, engine, App, heightTex) {
     sunbeamInst.visible = false;
     steamPoints.visible = false;
     sparkleMotes.visible = false;
+    nightFireflies.visible = false;
     if (grassMesh) grassMesh.visible = false;
     if (singRing) singRing.visible = false;
     for (let i = 0; i < particles.length; i++) particles[i].m.visible = false;
@@ -1437,6 +2017,7 @@ export function createAtmosphere(scene, engine, App, heightTex) {
       sunbeamInst.visible = vis.beam;
       steamPoints.visible = vis.steam;
       sparkleMotes.visible = vis.sparkles;
+      nightFireflies.visible = vis.fireflies;
       if (grassMesh) grassMesh.visible = vis.grass;
       if (singRing) singRing.visible = vis.sing;
       for (let i = 0; i < particles.length; i++) particles[i].m.visible = vis.parts[i];
@@ -1449,18 +2030,208 @@ export function createAtmosphere(scene, engine, App, heightTex) {
   }
 
   function updateAtmosphere(t, appRef = App) {
+    const dt = Number.isNaN(prevAtmT) ? 0.016 : clamp(t - prevAtmT, 0.001, 0.05);
+    prevAtmT = t;
+
     skyUniforms.uTime.value = t;
     sunbeamUniforms.uTime.value = t;
     waterUniforms.uTime.value = t;
     spaUniforms.uTime.value = t;
     steamUniforms.uTime.value = t;
     sparkleUniforms.uTime.value = t;
+    nightFfUniforms.uTime.value = t;
+    hubWfUniforms.uTime.value = t;
+
+    // Smooth Time-of-Day Transition (or optional slow natural sky drift)
+    if (todState.autoDrift) {
+      todState.driftT = (todState.driftT + dt / 240.0) % 3.0;
+      const segIdx = Math.floor(todState.driftT);
+      const frac = todState.driftT - segIdx;
+      const smoothF = frac * frac * (3 - 2 * frac);
+      const pA = TIME_PRESETS[TIME_ORDER[segIdx % 3]];
+      const pB = TIME_PRESETS[TIME_ORDER[(segIdx + 1) % 3]];
+      const c = todState.cur;
+      c.sunsetMix = pA.sunsetMix + (pB.sunsetMix - pA.sunsetMix) * smoothF;
+      c.nightMix = pA.nightMix + (pB.nightMix - pA.nightMix) * smoothF;
+      c.starOpacity = pA.starOpacity + (pB.starOpacity - pA.starOpacity) * smoothF;
+      c.lanternGlow = pA.lanternGlow + (pB.lanternGlow - pA.lanternGlow) * smoothF;
+      c.lotusGlow = pA.lotusGlow + (pB.lotusGlow - pA.lotusGlow) * smoothF;
+      c.sunInt = pA.sunInt + (pB.sunInt - pA.sunInt) * smoothF;
+      c.hemiInt = pA.hemiInt + (pB.hemiInt - pA.hemiInt) * smoothF;
+      c.envMul = pA.envMul + (pB.envMul - pA.envMul) * smoothF;
+      c.fogDensityMul = pA.fogDensityMul + (pB.fogDensityMul - pA.fogDensityMul) * smoothF;
+      c.beamMul = pA.beamMul + (pB.beamMul - pA.beamMul) * smoothF;
+      c.spaLight = pA.spaLight + (pB.spaLight - pA.spaLight) * smoothF;
+      c.ryokanLight = pA.ryokanLight + (pB.ryokanLight - pA.ryokanLight) * smoothF;
+      c.fireflyVis = pA.fireflyVis + (pB.fireflyVis - pA.fireflyVis) * smoothF;
+      c.sparkleBoost = pA.sparkleBoost + (pB.sparkleBoost - pA.sparkleBoost) * smoothF;
+      c.sunDir.lerpVectors(pA.sunDir, pB.sunDir, smoothF).normalize();
+      c.sunCol.lerpColors(pA.sunCol, pB.sunCol, smoothF);
+      todState.mode = TIME_ORDER[Math.round(todState.driftT) % 3];
+      App.timeOfDay = todState.mode;
+    } else if (todState.transT < 1) {
+      todState.transT = Math.min(1, todState.transT + dt / Math.max(0.001, todState.transDur));
+      const u = todState.transT;
+      const ease = 1 - Math.pow(1 - u, 3);
+      const f = todState.from, tgt = TIME_PRESETS[todState.mode], c = todState.cur;
+      c.sunsetMix = f.sunsetMix + (tgt.sunsetMix - f.sunsetMix) * ease;
+      c.nightMix = f.nightMix + (tgt.nightMix - f.nightMix) * ease;
+      c.starOpacity = f.starOpacity + (tgt.starOpacity - f.starOpacity) * ease;
+      c.lanternGlow = f.lanternGlow + (tgt.lanternGlow - f.lanternGlow) * ease;
+      c.lotusGlow = f.lotusGlow + (tgt.lotusGlow - f.lotusGlow) * ease;
+      c.sunInt = f.sunInt + (tgt.sunInt - f.sunInt) * ease;
+      c.hemiInt = f.hemiInt + (tgt.hemiInt - f.hemiInt) * ease;
+      c.envMul = f.envMul + (tgt.envMul - f.envMul) * ease;
+      c.fogDensityMul = f.fogDensityMul + (tgt.fogDensityMul - f.fogDensityMul) * ease;
+      c.beamMul = f.beamMul + (tgt.beamMul - f.beamMul) * ease;
+      c.spaLight = f.spaLight + (tgt.spaLight - f.spaLight) * ease;
+      c.ryokanLight = f.ryokanLight + (tgt.ryokanLight - f.ryokanLight) * ease;
+      c.fireflyVis = f.fireflyVis + (tgt.fireflyVis - f.fireflyVis) * ease;
+      c.sparkleBoost = f.sparkleBoost + (tgt.sparkleBoost - f.sparkleBoost) * ease;
+      c.sunDir.lerpVectors(f.sunDir, tgt.sunDir, ease).normalize();
+      c.sunCol.lerpColors(f.sunCol, tgt.sunCol, ease);
+    }
+
+    const curTod = todState.cur;
+    _sunDir.copy(curTod.sunDir);
+    if (engine.sunDirVec) engine.sunDirVec.copy(curTod.sunDir);
+    skyUniforms.uNight.value = curTod.nightMix;
+    skyUniforms.uSunset.value = curTod.sunsetMix;
+    skyUniforms.uStarOpacity.value = curTod.starOpacity;
+    sunbeamUniforms.uBeamMul.value = curTod.beamMul;
+    sparkleUniforms.uBoost.value = curTod.sparkleBoost;
+    sparkleUniforms.uNight.value = curTod.nightMix;
+    nightFfUniforms.uVis.value = curTod.fireflyVis;
+    nightFireflies.visible = curTod.fireflyVis > 0.015;
+
+    // Periodically pick up async GLB lanterns/buildings & update warm night emissive glow
+    if (glowScanDirty || (t - lastGlowScanT > 2.2 && (curTod.lanternGlow > 1.05 || glowMaterialCache.length < 4))) {
+      scanWarmGlowMaterials();
+      lastGlowScanT = t;
+      glowScanDirty = false;
+      applyWarmGlowBoost(curTod.lanternGlow, t);
+    } else if (curTod.lanternGlow > 1.15 || Math.abs(curTod.lanternGlow - lastAppliedGlowMul) > 0.004) {
+      applyWarmGlowBoost(curTod.lanternGlow, t);
+    }
+
+    // Warm Golden Hour / Night Lantern PointLights with cozy gentle candle breathe
+    const candleBreath = 0.94 + 0.06 * Math.sin(t * 3.8);
+    spaLanternLight.intensity = curTod.spaLight * candleBreath;
+    ryokanLanternLight.intensity = curTod.ryokanLight * (0.95 + 0.05 * Math.sin(t * 3.1 + 1.1));
+
+    // Animate 7 Playful Swimming Calico Koi Fish (dart away with quick tail flick & cute splash/hop when player splashes in Spa!)
+    const P = appRef.P;
+    const playerInSpa = Boolean(P && (P.inSpa || (Math.hypot(P.x, P.z) < SPA_R - 0.5 && P.y < 1.35)));
+    const playerSpd = P ? Math.hypot(P.vx || 0, P.vz || 0) : 0;
+    const maxKoiR = SPA_R - 1.65;
+    for (let i = 0; i < koiNodes.length; i++) {
+      const km = koiMeta[i];
+      if (km.coolT > 0) km.coolT = Math.max(0, km.coolT - dt);
+      const ang = t * km.spd + km.ph;
+      const rad = km.r + Math.sin(ang * 2.0 + km.ph) * km.fig8 * 2.2;
+      const orbX = Math.cos(ang) * rad;
+      const orbZ = Math.sin(ang) * rad;
+
+      if (playerInSpa && km.coolT <= 0) {
+        const dx = km.x - P.x;
+        const dz = km.z - P.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 5.2) {
+          const inv = d > 0.05 ? 1 / d : 1;
+          // Escape away from player with playful curved swirl keeping inside the Hot Spring rim
+          let ex = d > 0.05 ? dx * inv : Math.cos(km.ph);
+          let ez = d > 0.05 ? dz * inv : Math.sin(km.ph);
+          const curR = Math.hypot(km.x, km.z);
+          if (curR > maxKoiR - 2.5) {
+            // Curve tangentially inward around the pool rim
+            const sign = km.spd >= 0 ? 1 : -1;
+            const tx = (-km.z / (curR || 1)) * sign;
+            const tz = (km.x / (curR || 1)) * sign;
+            ex = ex * 0.35 + tx * 0.85 - (km.x / (curR || 1)) * 0.35;
+            ez = ez * 0.35 + tz * 0.85 - (km.z / (curR || 1)) * 0.35;
+            const el = Math.hypot(ex, ez) || 1;
+            ex /= el; ez /= el;
+          }
+          const burstSpd = 7.8 + (i % 3) * 1.4;
+          km.dartVx = ex * burstSpd;
+          km.dartVz = ez * burstSpd;
+          km.dartT = 0.85 + (i % 3) * 0.16;
+          km.coolT = 1.65 + (i % 4) * 0.40;
+          if ((d < 4.1 || playerSpd > 2.6) && ((i + Math.floor(t)) % 2 === 0)) {
+            km.hopDur = 0.48 + (i % 3) * 0.06;
+            km.hopT = km.hopDur;
+            km.hopH = 0.68 + (i % 3) * 0.18;
+            appRef.Juice?.burst?.(km.x, 0.48, km.z, '#d8f8ff', 6);
+          }
+        }
+      }
+
+      let velX = 0, velZ = 0;
+      if (km.dartT > 0) {
+        km.dartT = Math.max(0, km.dartT - dt);
+        const damp = Math.exp(-dt * 2.4);
+        km.dartVx *= damp;
+        km.dartVz *= damp;
+        km.x += km.dartVx * dt;
+        km.z += km.dartVz * dt;
+        const kr = Math.hypot(km.x, km.z);
+        if (kr > maxKoiR) {
+          km.x = (km.x / kr) * maxKoiR;
+          km.z = (km.z / kr) * maxKoiR;
+        }
+        velX = km.dartVx;
+        velZ = km.dartVz;
+        km.tailPhase += dt * 24.0;
+      } else {
+        const pull = 1 - Math.exp(-dt * 2.2);
+        const nx = km.x + (orbX - km.x) * pull;
+        const nz = km.z + (orbZ - km.z) * pull;
+        velX = (nx - km.x) / dt;
+        velZ = (nz - km.z) / dt;
+        km.x = nx;
+        km.z = nz;
+        km.tailPhase += dt * 6.5;
+      }
+
+      let ky = 0.16 + Math.sin(t * 2.1 + km.ph) * 0.03;
+      let pitch = 0;
+      if (km.hopT > 0) {
+        km.hopT = Math.max(0, km.hopT - dt);
+        const u = 1 - (km.hopT / km.hopDur);
+        ky = 0.24 + Math.sin(u * Math.PI) * km.hopH;
+        pitch = -Math.cos(u * Math.PI) * 0.55;
+        if (km.hopT === 0) {
+          appRef.Juice?.burst?.(km.x, 0.46, km.z, '#caf0f8', 5);
+        }
+      }
+
+      const koi = koiNodes[i];
+      koi.position.set(km.x, ky, km.z);
+      if (Math.hypot(velX, velZ) > 0.08) {
+        const targetYaw = Math.atan2(velX, velZ);
+        const diff = Math.atan2(Math.sin(targetYaw - km.yaw), Math.cos(targetYaw - km.yaw));
+        km.yaw += diff * clamp(dt * (km.dartT > 0 ? 14 : 6), 0, 1);
+      }
+      const wagAmp = km.dartT > 0 ? 0.26 : 0.08;
+      koi.rotation.set(pitch, km.yaw + Math.sin(km.tailPhase) * wagAmp, 0);
+    }
+
+    // Animate 10 Floating Glowing Paper Lotus Lanterns drifting gently across the Hot Spring!
+    for (let i = 0; i < lotusNodes.length; i++) {
+      const lm = lotusMeta[i];
+      const ang = lm.ang0 + t * lm.spd;
+      const r = lm.r + Math.sin(t * 0.45 + lm.ph) * 0.45;
+      const lt = lotusNodes[i];
+      lt.position.set(Math.cos(ang) * r, 0.43 + Math.sin(t * 1.9 + lm.ph) * 0.025, Math.sin(ang) * r);
+      lt.rotation.y = t * 0.25 + lm.ph;
+    }
 
     // Lock skyDome centered on camera XZ & wrap clouds/sparkles toroidally around camera
     const camX = camera.position.x;
     const camZ = camera.position.z;
     skyDome.position.set(camX, 0, camZ);
     sparkleUniforms.uCamPos.value.copy(camera.position);
+    nightFfUniforms.uCamPos.value.copy(camera.position);
 
     const pArr = puffyInst.instanceMatrix.array;
     for (let i = 0; i < puffyCount; i++) {
@@ -1478,13 +2249,18 @@ export function createAtmosphere(scene, engine, App, heightTex) {
     }
     cirrusInst.instanceMatrix.needsUpdate = true;
 
-    // Smooth per-biome atmosphere palette (snaps immediately on >25m teleport or first frame)
+    // Smooth per-biome atmosphere palette blended with Time-of-Day preset (snaps on >25m teleport or first frame)
     const b = appRef.biomeAt(appRef.P.x, appRef.P.z);
     const pal = BIOME_PALETTES[b] || BIOME_PALETTES.hub;
     const jumped = Number.isNaN(prevX) || Math.hypot(appRef.P.x - prevX, appRef.P.z - prevZ) > 25;
     prevX = appRef.P.x;
     prevZ = appRef.P.z;
-    const k = jumped ? 1.0 : 0.055;
+    if (todState.transT >= 1 && todState.settleT > 0) {
+      todState.settleT = Math.max(0, todState.settleT - dt);
+    }
+    const snapNow = jumped || Boolean(todState.snapPalette);
+    todState.snapPalette = false;
+    const k = snapNow ? 1.0 : ((todState.transT < 1 || todState.settleT > 0) ? (1 - Math.exp(-dt * 10.0)) : 0.055);
 
     cZenith.set(pal.zenith);
     cHorizon.set(pal.horizon);
@@ -1493,6 +2269,37 @@ export function createAtmosphere(scene, engine, App, heightTex) {
     cCloudLit.set(pal.cloudLit);
     cCloudShade.set(pal.cloudShade);
     cBeam.set(pal.beam);
+    cHemiSky.set(pal.hemiSky || '#dff4ff');
+    cHemiGround.set(pal.hemiGround || '#b6a8d6');
+
+    // Apply Golden Hour Sunset & Firefly Lantern Night tinting gracefully over non-cavern outdoor palettes
+    const outdoor = 1.0 - pal.cavern * 0.72;
+    const sMix = curTod.sunsetMix * outdoor;
+    const nMix = curTod.nightMix * outdoor;
+    if (sMix > 0.002) {
+      const sp = TIME_PRESETS.sunset;
+      cZenith.lerp(sp.zenith, sMix * 0.85);
+      cHorizon.lerp(sp.horizon, sMix * 0.90);
+      cGlow.lerp(sp.glow, sMix * 0.92);
+      cFog.lerp(sp.fog, sMix * 0.86);
+      cCloudLit.lerp(sp.cloudLit, sMix * 0.88);
+      cCloudShade.lerp(sp.cloudShade, sMix * 0.85);
+      cBeam.lerp(sp.beam, sMix * 0.90);
+      cHemiSky.lerp(sp.hemiSky, sMix * 0.82);
+      cHemiGround.lerp(sp.hemiGround, sMix * 0.72);
+    }
+    if (nMix > 0.002) {
+      const np = TIME_PRESETS.night;
+      cZenith.lerp(np.zenith, nMix * 0.95);
+      cHorizon.lerp(np.horizon, nMix * 0.94);
+      cGlow.lerp(np.glow, nMix * 0.92);
+      cFog.lerp(np.fog, nMix * 0.94);
+      cCloudLit.lerp(np.cloudLit, nMix * 0.92);
+      cCloudShade.lerp(np.cloudShade, nMix * 0.92);
+      cBeam.lerp(np.beam, nMix * 0.88);
+      cHemiSky.lerp(np.hemiSky, nMix * 0.90);
+      cHemiGround.lerp(np.hemiGround, nMix * 0.88);
+    }
 
     skyUniforms.uZenith.value.lerp(cZenith, k);
     skyUniforms.uHorizon.value.lerp(cHorizon, k);
@@ -1507,21 +2314,42 @@ export function createAtmosphere(scene, engine, App, heightTex) {
     sunbeamUniforms.uBeamCol.value.lerp(cBeam, k);
     waterUniforms.uSkyTop.value.copy(skyUniforms.uZenith.value);
     waterUniforms.uSkyBot.value.copy(skyUniforms.uFogColor.value);
-    waterUniforms.uCavern.value = skyUniforms.uCavern.value;
+    waterUniforms.uCavern.value = Math.max(skyUniforms.uCavern.value, curTod.nightMix * 0.65);
     spaUniforms.uSkyTop.value.copy(skyUniforms.uZenith.value);
     spaUniforms.uSkyBot.value.copy(skyUniforms.uFogColor.value);
 
+    // Keep Glam Closet studio bright & crisp regardless of night/sunset outside!
+    const inGlam = appRef.state === 'glam';
+    const baseEnv = b === 'cavern' ? 0.58 : (b === 'grotto' ? 0.64 : (b === 'marsh' ? 0.78 : (b === 'forest' ? 0.82 : (b === 'canyon' ? 0.88 : 0.94))));
     if (engine.hemiLight) {
-      cHemiSky.set(pal.hemiSky || '#dff4ff');
-      cHemiGround.set(pal.hemiGround || '#b6a8d6');
-      engine.hemiLight.color.lerp(cHemiSky, k);
-      engine.hemiLight.groundColor.lerp(cHemiGround, k);
+      if (inGlam) {
+        engine.hemiLight.color.set('#e8f4ff');
+        engine.hemiLight.groundColor.set('#9ab08a');
+        engine.hemiLight.intensity = 1.05;
+      } else {
+        engine.hemiLight.color.lerp(cHemiSky, k);
+        engine.hemiLight.groundColor.lerp(cHemiGround, k);
+        engine.hemiLight.intensity = curTod.hemiInt;
+      }
+    }
+    if (engine.sunLight) {
+      if (inGlam) {
+        engine.sunLight.color.set('#fff6e5');
+        engine.sunLight.intensity = 2.15;
+      } else {
+        engine.sunLight.color.copy(curTod.sunCol);
+        engine.sunLight.intensity = curTod.sunInt;
+      }
+    }
+    if (scene.environmentIntensity !== undefined) {
+      scene.environmentIntensity = inGlam ? 0.96 : (baseEnv * curTod.envMul);
     }
 
     if (scene.fog) {
       scene.fog.color.lerp(cFog, k);
       if (scene.fog.density !== undefined) {
-        scene.fog.density += (pal.fogDensity - scene.fog.density) * k;
+        const targetDens = pal.fogDensity * curTod.fogDensityMul;
+        scene.fog.density += (targetDens - scene.fog.density) * k;
       }
     }
     if (scene.background && scene.background.isColor && scene.fog) {
@@ -1539,6 +2367,7 @@ export function createAtmosphere(scene, engine, App, heightTex) {
     const scale = { low: 0.4, medium: 0.7, high: 1.0, ultra: 1.4 }[tNorm] ?? 1.0;
     steamGeo.setDrawRange(0, Math.max(4, Math.round(steamBaseCount * scale)));
     sparkleGeo.setDrawRange(0, Math.max(8, Math.round(sparkleBaseCount * scale)));
+    nightFfGeo.setDrawRange(0, Math.max(24, Math.round(nightFfCount * Math.min(1.0, scale))));
 
     const rtSize = tNorm === 'ultra' ? 512 : 384;
     if (reflectRT.width !== rtSize || reflectRT.height !== rtSize) {
@@ -1546,7 +2375,7 @@ export function createAtmosphere(scene, engine, App, heightTex) {
     }
   }
 
-  const atmosphere = { updateAtmosphere, setAtmosphereQuality };
+  const atmosphere = { updateAtmosphere, setAtmosphereQuality, setTimeOfDay, cycleTimeOfDay };
   App.atmosphere = atmosphere;
   return atmosphere;
 }

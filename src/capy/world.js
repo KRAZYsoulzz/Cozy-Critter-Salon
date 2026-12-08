@@ -5,14 +5,15 @@ import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   TAU, clamp, dist2, rand, seeded, WATER_Y, SQUISHIES,
-  WORLD_W, WORLD_D, BIOME_MAP, BIOME_DEFS, ARCADE_SPOTS, GOLDEN_CHEST_SPOTS
+  WORLD_W, WORLD_D, BIOME_MAP, BIOME_DEFS, ARCADE_SPOTS, GOLDEN_CHEST_SPOTS, WORLD_LAYOUT
 } from './config.js';
 import { App, terrainY, surfaceY, biomeAt } from './state.js';
-import { outerPathMask, outerGrassMask } from './world-zones.js';
+import { samplePathMask, sampleGrassMask, getContinentTextures } from './continent.js';
 import { createNpcs3D } from './npcs3d.js';
 import { createSquishies3D } from './squishies3d.js';
 import { createBoss3D } from './boss3d.js';
 import { applyCelRimShader } from './capybara3d-v2.js';
+import { mountInstancedWorldProp, mountHeroLandmark, updateWorldGlbTime } from './world-glb.js';
 
 const texLoader = new THREE.TextureLoader();
 
@@ -131,26 +132,29 @@ function makePalmFrondTex() {
   return t;
 }
 
-function makePetalParticleTex() {
+function bindSafeImageUniform(uniformObj, url) {
   const cv = document.createElement('canvas');
-  cv.width = 64;
-  cv.height = 64;
+  cv.width = 2; cv.height = 2;
   const cx = cv.getContext('2d');
-  const g = cx.createRadialGradient(32, 30, 4, 32, 32, 26);
-  g.addColorStop(0, '#fff5f8');
-  g.addColorStop(0.65, '#ffb3c6');
-  g.addColorStop(1, '#ff8fab');
-  cx.fillStyle = g;
-  cx.beginPath();
-  cx.moveTo(32, 54);
-  cx.bezierCurveTo(10, 40, 12, 12, 28, 14);
-  cx.lineTo(32, 20);
-  cx.lineTo(36, 14);
-  cx.bezierCurveTo(52, 12, 54, 40, 32, 54);
-  cx.fill();
-  const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  cx.clearRect(0, 0, 2, 2);
+  const ph = new THREE.CanvasTexture(cv);
+  ph.colorSpace = THREE.SRGBColorSpace;
+  uniformObj.value = ph;
+  const img = new Image();
+  img.onload = () => {
+    const t = new THREE.Texture(img);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.needsUpdate = true;
+    uniformObj.value = t;
+    ph.dispose();
+  };
+  img.src = url;
+}
+
+function makePetalParticleTex() {
+  const u = { value: null };
+  bindSafeImageUniform(u, './assets/capy/textures/vfx_petal.png');
+  return u;
 }
 
 function makeButterflyWingTex() {
@@ -185,20 +189,9 @@ function makeButterflyWingTex() {
 }
 
 function makeFireflyTex() {
-  const cv = document.createElement('canvas');
-  cv.width = 64;
-  cv.height = 64;
-  const cx = cv.getContext('2d');
-  const g = cx.createRadialGradient(32, 32, 1, 32, 32, 30);
-  g.addColorStop(0.0, 'rgba(255,255,255,1.0)');
-  g.addColorStop(0.3, 'rgba(255,255,220,0.75)');
-  g.addColorStop(0.7, 'rgba(255,245,180,0.18)');
-  g.addColorStop(1.0, 'rgba(255,245,180,0.0)');
-  cx.fillStyle = g;
-  cx.fillRect(0, 0, 64, 64);
-  const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  const u = { value: null };
+  bindSafeImageUniform(u, './assets/capy/textures/vfx_firefly.png');
+  return u;
 }
 
 function checkHalfFloatLinear(appRef) {
@@ -212,9 +205,11 @@ function checkHalfFloatLinear(appRef) {
 
 const BIOME_CODE_BY_ID = Object.fromEntries(BIOME_DEFS.map((b, idx) => [b.id, b.code ?? idx]));
 
-// Heightmap DataTexture (1024x1024 HalfFloat over 960x840) for GPU Grass Grounding, Terrain & Water
+// Heightmap DataTexture (1024x1024 HalfFloat over 2400x2200) for GPU Grass Grounding, Terrain & Water
 // Encodes [height, biomeCode / 10, grassMask, pathMask]
 export function makeHeightmapTex(appRef = App) {
+  const existing = getContinentTextures()?.heightTex;
+  if (existing) return existing;
   const sz = 1024;
   const useHalfFloat = checkHalfFloatLinear(appRef) && typeof THREE.DataUtils?.toHalfFloat === 'function';
   const data = useHalfFloat ? new Uint16Array(sz * sz * 4) : new Float32Array(sz * sz * 4);
@@ -228,8 +223,8 @@ export function makeHeightmapTex(appRef = App) {
       const h = appRef.terrainY(wx, wz);
       const b = appRef.biomeAt(wx, wz);
       const bCode = BIOME_CODE_BY_ID[b] ?? 0;
-      const pathM = outerPathMask(wx, wz, h);
-      const grassM = outerGrassMask(wx, wz, h, b);
+      const pathM = samplePathMask(wx, wz);
+      const grassM = sampleGrassMask(wx, wz);
 
       if (useHalfFloat) {
         data[idx] = toHF(h);
@@ -711,6 +706,9 @@ let pbrTex = null;
 let pearlGeoShared = null;
 let pearlMatShared = null;
 let pearlInstMesh = null;
+let pearlHaloGeoShared = null;
+let pearlHaloMatShared = null;
+let pearlHaloInstMesh = null;
 
 let bfInst = null;
 const bfMeta = [];
@@ -732,6 +730,7 @@ let crystalMat = null;
 let lastWorldTier = null;
 let staticReflectionSkips = [];
 const worldObstacles = [];
+const extraInnerLandmarks = [];
 
 function ensurePBRTextures() {
   if (pbrTex) return pbrTex;
@@ -862,8 +861,14 @@ function buildWoodenBridge(scene, tex) {
   glowParts.forEach(p => p.geo.dispose());
 
   dockGroup.add(woodMesh, trimMesh, glowMesh);
-  dockGroup.position.x = 46;
+  const eb = WORLD_LAYOUT.EAST_BRIDGE;
+  dockGroup.position.set(eb.x, 0, eb.z - 3);
   scene.add(dockGroup);
+  // Mount Cycles-baked Arched Cedar Onsen Bridge spanning East Sparkle River!
+  mountHeroLandmark(dockGroup, 'landmark_wooden_bridge', [0, 0, 3], {
+    scale: 1.04,
+    fallbackMeshes: [woodMesh, trimMesh, glowMesh]
+  });
 }
 
 function buildMimiPavilion(scene) {
@@ -983,9 +988,15 @@ function buildMimiPavilion(scene) {
   fabricParts.forEach(p => p.geo.dispose());
   lanternParts.forEach(p => p.geo.dispose());
 
+  const mp = WORLD_LAYOUT.MIMI_PAVILION;
   tentGroup.add(pavilionMesh, lanternMesh, gemMesh);
-  tentGroup.position.set(-18, terrainY(-18, -8), -8);
+  tentGroup.position.set(mp.x, terrainY(mp.x, mp.z), mp.z);
+  tentGroup.rotation.y = mp.yaw || 0;
   scene.add(tentGroup);
+  mountHeroLandmark(tentGroup, 'landmark_mimi_pavilion', [0, 0, 0], {
+    scale: 1.12,
+    fallbackMeshes: [pavilionMesh, lanternMesh, gemMesh]
+  });
 }
 
 function buildBossCitadelRuins(scene, tex, appRef) {
@@ -1005,10 +1016,12 @@ function buildBossCitadelRuins(scene, tex, appRef) {
     { ang: 0.14,  r: 22.0, tall: true }
   ];
 
+  const bossCfg = WORLD_LAYOUT.BOSS;
+  const bAx = bossCfg.arenaX, bAz = bossCfg.arenaZ;
   const colApi = appRef.Collision;
   for (const p of pillars) {
-    const px = Math.cos(p.ang) * p.r;
-    const pz = -102 + Math.sin(p.ang) * p.r;
+    const px = bAx + Math.cos(p.ang) * p.r;
+    const pz = bAz + Math.sin(p.ang) * p.r;
     const py = terrainY(px, pz);
     parts.push({ geo: baseGeo, pos: [px, py + 0.24, pz], color: '#8f7eb8' });
     if (p.tall) {
@@ -1034,8 +1047,8 @@ function buildBossCitadelRuins(scene, tex, appRef) {
 
   // Two broken lintel entry plinths framing Boss Citadel entrance
   for (const sx of [-13.5, 13.5]) {
-    const px = sx;
-    const pz = -83.5;
+    const px = bAx + sx;
+    const pz = bAz + 18.5;
     const py = terrainY(px, pz);
     parts.push({ geo: baseGeo, pos: [px, py + 0.24, pz], color: '#8f7eb8' });
     parts.push({ geo: shortGeo, pos: [px, py + 1.15, pz], color: '#a896d4' });
@@ -1054,7 +1067,7 @@ function buildBossCitadelRuins(scene, tex, appRef) {
       map: tex.rockDiff,
       normalMap: tex.rockNor,
       normalScale: new THREE.Vector2(0.45, 0.45),
-      roughness: 0.78
+      roughness: 0.84
     })
   );
   ruinMesh.castShadow = true;
@@ -1065,6 +1078,27 @@ function buildBossCitadelRuins(scene, tex, appRef) {
   baseGeo.dispose();
   collarGeo.dispose();
   scene.add(ruinMesh);
+
+  // Sculpted Pixar ancient crystal temple pillars ringing King Wobble's Citadel!
+  const citadelPlacements = [];
+  for (const p of pillars) {
+    const px = bAx + Math.cos(p.ang) * p.r;
+    const pz = bAz + Math.sin(p.ang) * p.r;
+    const py = terrainY(px, pz);
+    citadelPlacements.push({
+      x: px, y: py, z: pz,
+      yaw: p.ang + Math.PI * 0.5,
+      sx: 1.12, sy: p.tall ? 1.10 : 0.48, sz: 1.12
+    });
+  }
+  for (const sx of [-13.5, 13.5]) {
+    const px = bAx + sx, pz = bAz + 18.5;
+    const py = terrainY(px, pz);
+    citadelPlacements.push({ x: px, y: py, z: pz, yaw: 0, sx: 1.15, sy: 0.48, sz: 1.15 });
+  }
+  mountInstancedWorldProp(scene, 'prop_citadel_pillar', citadelPlacements, {
+    fallbackMeshes: [ruinMesh]
+  });
 }
 
 // ============================================================================
@@ -1076,46 +1110,13 @@ export function setupStaticWorld(scene, appRef, heightTex) {
   _heightTex = heightTex;
   const tex = ensurePBRTextures();
 
-  const BIOME_GRASS_BY_ID = {
-    hub: '#6b9e43',
-    meadow: '#72a33e',
-    marsh: '#8a6dc4',
-    lagoon: '#9fb85e',
-    cavern: '#564196',
-    forest: '#3d7d4b',
-    hills: '#89a84f',
-    grotto: '#493680',
-    peaks: '#9db89c',
-    boardwalk: '#a6ba66',
-    canyon: '#6e8254'
-  };
-  const BIOME_ROCK_BY_ID = {
-    hub: '#768074',
-    meadow: '#727c70',
-    marsh: '#7c7194',
-    lagoon: '#a8967d',
-    cavern: '#67529c',
-    forest: '#5e6b62',
-    hills: '#85857b',
-    grotto: '#594591',
-    peaks: '#8b99a8',
-    boardwalk: '#9e927d',
-    canyon: '#94745c'
-  };
-  const biomeGrassCols = Array.from({ length: 11 }, () => new THREE.Color('#8ce99a'));
-  const biomeRockCols = Array.from({ length: 11 }, () => new THREE.Color('#d2cae6'));
-  BIOME_DEFS.forEach((b, idx) => {
-    const code = clamp(b.code ?? idx, 0, 10);
-    biomeGrassCols[code].set(BIOME_GRASS_BY_ID[b.id] || '#8ce99a');
-    biomeRockCols[code].set(BIOME_ROCK_BY_ID[b.id] || '#d2cae6');
-  });
-
+  const { biomeColorTex } = getContinentTextures();
   const terrainMat = new THREE.MeshStandardMaterial({
     color: '#ffffff',
-    roughness: 0.86,
-    metalness: 0.02
+    roughness: 0.90,
+    metalness: 0.01
   });
-  terrainMat.customProgramCacheKey = () => 'pastel_pbr_terrain_v2';
+  terrainMat.customProgramCacheKey = () => 'handcrafted_pixar_terrain_v4';
   terrainMat.onBeforeCompile = (shader) => {
     shader.uniforms.uGrassDiff = { value: tex.grassDiff };
     shader.uniforms.uGrassNor = { value: tex.grassNor };
@@ -1126,16 +1127,10 @@ export function setupStaticWorld(scene, appRef, heightTex) {
     shader.uniforms.uRockDiff = { value: tex.rockDiff };
     shader.uniforms.uRockNor = { value: tex.rockNor };
     shader.uniforms.uHeightMap = { value: heightTex };
+    shader.uniforms.uBiomeColorMap = { value: biomeColorTex };
     shader.uniforms.uWorldSize = { value: new THREE.Vector2(WORLD_W, WORLD_D) };
-    shader.uniforms.uBiomeGrassCols = { value: biomeGrassCols };
-    shader.uniforms.uBiomeRockCols = { value: biomeRockCols };
-    shader.uniforms.uColPath = { value: new THREE.Color('#a67e55') };
-    shader.uniforms.uColSand = { value: new THREE.Color('#e0c48e') };
-    shader.uniforms.uColSnow = { value: new THREE.Color('#f4f9ff') };
-    shader.uniforms.uPeaksCode = { value: BIOME_CODE_BY_ID.peaks ?? 8 };
-    shader.uniforms.uLagoonCode = { value: BIOME_CODE_BY_ID.lagoon ?? 3 };
-    shader.uniforms.uBoardwalkCode = { value: BIOME_CODE_BY_ID.boardwalk ?? 9 };
-    shader.uniforms.uCanyonCode = { value: BIOME_CODE_BY_ID.canyon ?? 10 };
+    shader.uniforms.uColPath = { value: new THREE.Color('#f8f1e6') };
+    shader.uniforms.uColSand = { value: new THREE.Color('#faecc8') };
 
     shader.vertexShader = `
       varying vec3 vTerrainWPos;
@@ -1159,111 +1154,54 @@ export function setupStaticWorld(scene, appRef, heightTex) {
       uniform sampler2D uRockDiff;
       uniform sampler2D uRockNor;
       uniform sampler2D uHeightMap;
+      uniform sampler2D uBiomeColorMap;
       uniform vec2 uWorldSize;
-      uniform vec3 uBiomeGrassCols[11];
-      uniform vec3 uBiomeRockCols[11];
       uniform vec3 uColPath;
       uniform vec3 uColSand;
-      uniform vec3 uColSnow;
-      uniform float uPeaksCode;
-      uniform float uLagoonCode;
-      uniform float uBoardwalkCode;
-      uniform float uCanyonCode;
       varying vec3 vTerrainWPos;
       varying vec3 vTerrainWNorm;
 
-      vec3 pastelTex(vec3 texLin) {
-        float lum = dot(texLin, vec3(0.2126, 0.7152, 0.0722));
-        vec3 rich = mix(vec3(lum), texLin, 1.15);
-        vec3 lifted = clamp(rich * 1.42 + vec3(0.05), vec3(0.0), vec3(1.18));
-        return mix(vec3(1.0), lifted, 0.86);
+      vec3 richTex(vec3 texLin) {
+        // Preserve painterly contrast & natural saturation without milky wash-out!
+        return clamp(texLin * 1.16, vec3(0.18), vec3(1.18));
+      }
+
+      vec3 sampleAntiTile(sampler2D s, vec2 uv) {
+        vec2 uvFar = mat2(0.80, -0.60, 0.60, 0.80) * (uv * 0.29) + vec2(0.37, 0.61);
+        return mix(texture2D(s, uv).rgb, texture2D(s, uvFar).rgb, 0.34);
       }
 
       vec3 safeNorm(vec3 v) {
         float l = length(v);
         return l > 0.0001 ? v / l : vec3(0.0, 1.0, 0.0);
       }
-
-      vec3 lookupBiomeCol(int idx, vec3 cols[11]) {
-        if (idx == 0) return cols[0];
-        if (idx == 1) return cols[1];
-        if (idx == 2) return cols[2];
-        if (idx == 3) return cols[3];
-        if (idx == 4) return cols[4];
-        if (idx == 5) return cols[5];
-        if (idx == 6) return cols[6];
-        if (idx == 7) return cols[7];
-        if (idx == 8) return cols[8];
-        if (idx == 9) return cols[9];
-        return cols[10];
-      }
     ` + shader.fragmentShader
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
          vec3 tNormW = safeNorm(vTerrainWNorm);
-         float wRock = smoothstep(0.87, 0.60, clamp(tNormW.y, 0.0, 1.0));
+         float wRock = smoothstep(0.84, 0.56, clamp(tNormW.y, 0.0, 1.0));
 
          vec2 tHuv = clamp(vTerrainWPos.xz / uWorldSize + 0.5, 0.0, 1.0);
-         vec2 hmDims = vec2(1024.0);
-         vec2 hmCoord = tHuv * hmDims - 0.5;
-         vec2 hmBase = floor(hmCoord);
-         vec2 hmFrac = clamp(hmCoord - hmBase, 0.0, 1.0);
-         vec2 uv00 = clamp((hmBase + 0.5) / hmDims, 0.0, 1.0);
-         vec2 uv10 = clamp((hmBase + vec2(1.5, 0.5)) / hmDims, 0.0, 1.0);
-         vec2 uv01 = clamp((hmBase + vec2(0.5, 1.5)) / hmDims, 0.0, 1.0);
-         vec2 uv11 = clamp((hmBase + vec2(1.5, 1.5)) / hmDims, 0.0, 1.0);
-
-         float f00 = floor(texture2D(uHeightMap, uv00).g * 10.0 + 0.5);
-         float f10 = floor(texture2D(uHeightMap, uv10).g * 10.0 + 0.5);
-         float f01 = floor(texture2D(uHeightMap, uv01).g * 10.0 + 0.5);
-         float f11 = floor(texture2D(uHeightMap, uv11).g * 10.0 + 0.5);
-         int c00 = int(clamp(f00, 0.0, 10.0));
-         int c10 = int(clamp(f10, 0.0, 10.0));
-         int c01 = int(clamp(f01, 0.0, 10.0));
-         int c11 = int(clamp(f11, 0.0, 10.0));
-
-         vec3 biomeGrassCol = mix(
-           mix(lookupBiomeCol(c00, uBiomeGrassCols), lookupBiomeCol(c10, uBiomeGrassCols), hmFrac.x),
-           mix(lookupBiomeCol(c01, uBiomeGrassCols), lookupBiomeCol(c11, uBiomeGrassCols), hmFrac.x),
-           hmFrac.y
-         );
-         vec3 rockTint = mix(
-           mix(lookupBiomeCol(c00, uBiomeRockCols), lookupBiomeCol(c10, uBiomeRockCols), hmFrac.x),
-           mix(lookupBiomeCol(c01, uBiomeRockCols), lookupBiomeCol(c11, uBiomeRockCols), hmFrac.x),
-           hmFrac.y
-         );
-
-         float wPeaks = mix(
-           mix(step(abs(f00 - uPeaksCode), 0.25), step(abs(f10 - uPeaksCode), 0.25), hmFrac.x),
-           mix(step(abs(f01 - uPeaksCode), 0.25), step(abs(f11 - uPeaksCode), 0.25), hmFrac.x),
-           hmFrac.y
-         );
-         float wLagoon = mix(
-           mix(step(abs(f00 - uLagoonCode), 0.25), step(abs(f10 - uLagoonCode), 0.25), hmFrac.x),
-           mix(step(abs(f01 - uLagoonCode), 0.25), step(abs(f11 - uLagoonCode), 0.25), hmFrac.x),
-           hmFrac.y
-         );
-         float wBoardwalk = mix(
-           mix(step(abs(f00 - uBoardwalkCode), 0.25), step(abs(f10 - uBoardwalkCode), 0.25), hmFrac.x),
-           mix(step(abs(f01 - uBoardwalkCode), 0.25), step(abs(f11 - uBoardwalkCode), 0.25), hmFrac.x),
-           hmFrac.y
-         );
-         float wCanyon = mix(
-           mix(step(abs(f00 - uCanyonCode), 0.25), step(abs(f10 - uCanyonCode), 0.25), hmFrac.x),
-           mix(step(abs(f01 - uCanyonCode), 0.25), step(abs(f11 - uCanyonCode), 0.25), hmFrac.x),
-           hmFrac.y
-         );
+         vec4 hmVal = texture2D(uHeightMap, tHuv);
+         // Smooth hardware-blended organic multi-biome albedo (ZERO rectangular borders!)
+         vec3 biomeGrassCol = texture2D(uBiomeColorMap, tHuv).rgb;
+         vec3 rockTint = mix(vec3(0.52, 0.50, 0.48), biomeGrassCol * 0.82 + vec3(0.16), 0.38);
 
          float rHub = length(vTerrainWPos.xz);
-         float wPathRaw = clamp(texture2D(uHeightMap, tHuv).a, 0.0, 1.0);
-         wPathRaw *= smoothstep(${(WATER_Y + 0.15).toFixed(2)}, ${(WATER_Y + 0.52).toFixed(2)}, vTerrainWPos.y);
+         float wPathRaw = clamp(hmVal.a, 0.0, 1.0);
+         // Soft painterly path edge breakup using world noise so stones blend naturally into grass!
+         float edgeBreak = 0.5 + 0.5 * sin(vTerrainWPos.x * 0.45 + sin(vTerrainWPos.z * 0.38)) * cos(vTerrainWPos.z * 0.42);
+         wPathRaw = smoothstep(0.14, 0.84, wPathRaw + (edgeBreak - 0.5) * 0.16);
+         wPathRaw *= smoothstep(${(WATER_Y + 0.12).toFixed(2)}, ${(WATER_Y + 0.50).toFixed(2)}, vTerrainWPos.y);
 
-         float wWaterSand = 1.0 - smoothstep(${(WATER_Y + 0.25).toFixed(2)}, ${(WATER_Y + 0.95).toFixed(2)}, vTerrainWPos.y);
-         float wBeachBiome = clamp(wLagoon + wBoardwalk, 0.0, 1.0) * (1.0 - smoothstep(1.2, 2.8, vTerrainWPos.y));
+         float wWaterSand = 1.0 - smoothstep(${(WATER_Y + 0.18).toFixed(2)}, ${(WATER_Y + 1.05).toFixed(2)}, vTerrainWPos.y);
+         // Smooth sandy shoreline + lagoon beach transition
+         float bCode = floor(hmVal.g * 10.0 + 0.5);
+         float isCoast = (step(abs(bCode - 2.0), 0.4) + step(abs(bCode - 9.0), 0.4)) * (1.0 - smoothstep(1.0, 3.2, vTerrainWPos.y));
 
-         float wPath = wPathRaw * (1.0 - wRock) * (1.0 - wWaterSand);
-         float wSand = clamp(max(wWaterSand, wBeachBiome * (1.0 - wPath)), 0.0, 1.0) * (1.0 - wRock);
+         float wPath = wPathRaw * (1.0 - wRock * 0.85) * (1.0 - wWaterSand);
+         float wSand = clamp(max(wWaterSand, isCoast * (1.0 - wPath)), 0.0, 1.0) * (1.0 - wRock);
          float wSum = wRock + wPath + wSand;
          if (wSum > 1.0) {
            float invSum = 1.0 / wSum;
@@ -1273,16 +1211,10 @@ export function setupStaticWorld(scene, appRef, heightTex) {
          }
          float wGrass = max(0.0, 1.0 - wRock - wPath - wSand);
 
-         // Alpine high-peak snow caps & Canyon upper sandstone ledges
-         float snowWeight = wPeaks * smoothstep(9.5, 16.0, vTerrainWPos.y);
-         biomeGrassCol = mix(biomeGrassCol, uColSnow, snowWeight * 0.92);
-         rockTint = mix(rockTint, uColSnow * 0.96, snowWeight * smoothstep(0.42, 0.80, tNormW.y));
-         biomeGrassCol = mix(biomeGrassCol, vec3(0.76, 0.65, 0.54), wCanyon * smoothstep(5.5, 10.5, vTerrainWPos.y) * 0.72);
-
-         vec2 uvGrass = vTerrainWPos.xz * 0.14;
-         vec2 uvSand = vTerrainWPos.xz * 0.18;
-         vec2 uvPath = vTerrainWPos.xz * 0.24;
-         float rockScale = 0.13;
+         vec2 uvGrass = vTerrainWPos.xz * 0.11;
+         vec2 uvSand  = vTerrainWPos.xz * 0.13;
+         vec2 uvPath  = vTerrainWPos.xz * 0.16;
+         float rockScale = 0.095;
          vec2 uvRockX = vTerrainWPos.zy * rockScale;
          vec2 uvRockY = vTerrainWPos.xz * rockScale;
          vec2 uvRockZ = vTerrainWPos.xy * rockScale;
@@ -1291,38 +1223,41 @@ export function setupStaticWorld(scene, appRef, heightTex) {
          float triSum = dot(triPow, vec3(1.0));
          vec3 triW = triSum > 0.0001 ? triPow / triSum : vec3(0.0, 1.0, 0.0);
 
-         vec3 grassDiff = texture2D(uGrassDiff, uvGrass).rgb;
-         vec3 sandDiff = texture2D(uSandDiff, uvSand).rgb;
-         vec3 pathDiff = texture2D(uPathDiff, uvPath).rgb;
-         vec3 rockDiff = texture2D(uRockDiff, uvRockX).rgb * triW.x
-                       + texture2D(uRockDiff, uvRockY).rgb * triW.y
-                       + texture2D(uRockDiff, uvRockZ).rgb * triW.z;
+         vec3 grassDiff = sampleAntiTile(uGrassDiff, uvGrass);
+         vec3 sandDiff  = sampleAntiTile(uSandDiff, uvSand);
+         // Sample painted flagstones crisply without rotated double-grout ghosting
+         float pathMacro = 0.94 + 0.09 * sin(vTerrainWPos.x * 0.13 + sin(vTerrainWPos.z * 0.11)) * cos(vTerrainWPos.z * 0.12);
+         vec3 pathDiff  = texture2D(uPathDiff, uvPath).rgb * pathMacro;
+         vec3 rockDiff  = texture2D(uRockDiff, uvRockX).rgb * triW.x
+                        + texture2D(uRockDiff, uvRockY).rgb * triW.y
+                        + texture2D(uRockDiff, uvRockZ).rgb * triW.z;
 
-         float macroVar = 0.92 + 0.11 * sin(vTerrainWPos.x * 0.075) * cos(vTerrainWPos.z * 0.07);
-         float elevLift = clamp((vTerrainWPos.y - 0.5) * 0.025, -0.06, 0.10);
+         float macroVar = 0.91 + 0.14 * sin(vTerrainWPos.x * 0.035 + 0.5) * cos(vTerrainWPos.z * 0.032 - 0.3);
+         float elevLift = clamp((vTerrainWPos.y - 1.0) * 0.014, -0.06, 0.12);
 
-         vec3 colGrass = biomeGrassCol * pastelTex(grassDiff) * (macroVar + elevLift);
-         vec3 colSand = uColSand * pastelTex(sandDiff);
-         vec3 colPath = uColPath * pastelTex(pathDiff);
-         vec3 colRock = rockTint * pastelTex(rockDiff);
-         // Mossy grass cap on upper rock shoulders like Hisui hillsides
-         float mossCap = smoothstep(0.42, 0.78, tNormW.y) * (0.5 + 0.5 * sin(vTerrainWPos.x * 0.18 + vTerrainWPos.z * 0.14));
-         colRock = mix(colRock, biomeGrassCol * 0.85, mossCap * 0.45);
+         vec3 colGrass = biomeGrassCol * richTex(grassDiff) * (macroVar + elevLift);
+         vec3 colSand  = uColSand * richTex(sandDiff);
+         vec3 colPath  = uColPath * richTex(pathDiff);
+         vec3 colRock  = rockTint * richTex(rockDiff);
 
-         // Wet sand & wet spa stone darkening + glossy roughness
-         float wetSandMask = wSand * (1.0 - smoothstep(${(WATER_Y + 0.02).toFixed(2)}, ${(WATER_Y + 0.36).toFixed(2)}, vTerrainWPos.y))
+         // Lush velvety moss shoulders draping across upper rock ledges & waterfall cliffs!
+         float mossCap = smoothstep(0.40, 0.78, tNormW.y) * (0.48 + 0.52 * sin(vTerrainWPos.x * 0.14 + vTerrainWPos.z * 0.11));
+         colRock = mix(colRock, biomeGrassCol * 0.78, mossCap * 0.58);
+
+         // Wet sand & wet onsen stone darkening along waterlines
+         float wetSandMask = wSand * (1.0 - smoothstep(${(WATER_Y + 0.02).toFixed(2)}, ${(WATER_Y + 0.38).toFixed(2)}, vTerrainWPos.y))
                            * smoothstep(${(WATER_Y - 0.55).toFixed(2)}, ${(WATER_Y - 0.02).toFixed(2)}, vTerrainWPos.y);
-         colSand *= mix(1.0, 0.74, wetSandMask);
+         colSand *= mix(1.0, 0.70, wetSandMask);
 
-         float wetStoneMask = wPath * (1.0 - smoothstep(11.3, 13.6, rHub));
-         colPath *= mix(1.0, 0.85, wetStoneMask);
+         float wetStoneMask = wPath * (1.0 - smoothstep(14.2, 17.5, rHub));
+         colPath *= mix(1.0, 0.80, wetStoneMask);
 
          diffuseColor.rgb = colGrass * wGrass + colSand * wSand + colPath * wPath + colRock * wRock;
 
-         float terrainRoughness = 0.88 * wGrass
-                                + mix(0.86, 0.48, wetSandMask) * wSand
-                                + mix(0.78, 0.50, wetStoneMask) * wPath
-                                + 0.86 * wRock;`
+         float terrainRoughness = 0.92 * wGrass
+                                + mix(0.88, 0.46, wetSandMask) * wSand
+                                + mix(0.86, 0.54, wetStoneMask) * wPath
+                                + 0.90 * wRock;`
       )
       .replace(
         '#include <roughnessmap_fragment>',
@@ -1339,10 +1274,10 @@ export function setupStaticWorld(scene, appRef, heightTex) {
          vec3 nRY = texture2D(uRockNor, uvRockY).xyz * 2.0 - 1.0;
          vec3 nRZ = texture2D(uRockNor, uvRockZ).xyz * 2.0 - 1.0;
 
-         vec3 gGrass = vec3(nGrass.x, 0.0, -nGrass.y) * 0.45;
-         vec3 gSand = vec3(nSand.x, 0.0, -nSand.y) * 0.36;
-         vec3 gPath = vec3(nPath.x, 0.0, -nPath.y) * 0.62;
-         vec3 gRock = (vec3(0.0, nRX.y, nRX.x) * triW.x + vec3(nRY.x, 0.0, -nRY.y) * triW.y + vec3(nRZ.x, nRZ.y, 0.0) * triW.z) * 0.72;
+         vec3 gGrass = vec3(nGrass.x, 0.0, -nGrass.y) * 0.42;
+         vec3 gSand = vec3(nSand.x, 0.0, -nSand.y) * 0.34;
+         vec3 gPath = vec3(nPath.x, 0.0, -nPath.y) * 0.68;
+         vec3 gRock = (vec3(0.0, nRX.y, nRX.x) * triW.x + vec3(nRY.x, 0.0, -nRY.y) * triW.y + vec3(nRZ.x, nRZ.y, 0.0) * triW.z) * 0.78;
 
          vec3 gDetail = gGrass * wGrass + gSand * wSand + gPath * wPath + gRock * wRock;
          vec3 gTangent = gDetail - tNormW * dot(gDetail, tNormW);
@@ -1352,19 +1287,19 @@ export function setupStaticWorld(scene, appRef, heightTex) {
       );
   };
 
-  // 3x3 = 9 Frustum-Culled Terrain Chunks spanning 960x840 with seamless central-difference normals
-  const CHUNK_COLS = 3;
-  const CHUNK_ROWS = 3;
+  // 8x8 = 64 Frustum-Culled Terrain Chunks spanning 2400x2200m (crack-free shared edges & 60 FPS!)
+  const CHUNK_COLS = 8;
+  const CHUNK_ROWS = 8;
   const chunkW = WORLD_W / CHUNK_COLS;
   const chunkD = WORLD_D / CHUNK_ROWS;
-  const eps = 0.35;
+  const eps = 1.6;
   const terrainGroup = new THREE.Group();
   terrainGroup.name = 'terrain_chunks';
   for (let cz = 0; cz < CHUNK_ROWS; cz++) {
     const czWorld = -WORLD_D * 0.5 + (cz + 0.5) * chunkD;
     for (let cx = 0; cx < CHUNK_COLS; cx++) {
       const cxWorld = -WORLD_W * 0.5 + (cx + 0.5) * chunkW;
-      const chunkGeo = new THREE.PlaneGeometry(chunkW, chunkD, 96, 86);
+      const chunkGeo = new THREE.PlaneGeometry(chunkW, chunkD, 72, 66);
       chunkGeo.rotateX(-Math.PI / 2);
       const posAttr = chunkGeo.attributes.position;
       const normAttr = chunkGeo.attributes.normal;
@@ -1393,27 +1328,467 @@ export function setupStaticWorld(scene, appRef, heightTex) {
   scene.add(terrainGroup);
 
   worldObstacles.length = 0;
+  extraInnerLandmarks.length = 0;
   buildWoodenBridge(scene, tex);
   buildMimiPavilion(scene);
   buildBossCitadelRuins(scene, tex, appRef);
 
-  // Register East River Bridge side-curb rails (x=46, +/-12.7 span along z=0.45 and z=5.55)
-  for (const rz of [0.45, 5.55]) {
+  // ============================================================================
+  // HAND-CRAFTED SPA TOWN VILLAGE ARCHITECTURE (CYCLES-BAKED PBR HERO LANDMARKS!)
+  // ============================================================================
+  // 1. Grand 2-Story Japanese Onsen Ryokan Bathhouse crowning the North Terrace!
+  const ryo = WORLD_LAYOUT.RYOKAN;
+  const ryoY = terrainY(ryo.x, ryo.z);
+  mountHeroLandmark(scene, 'landmark_ryokan_bathhouse', [ryo.x, ryoY - 0.25, ryo.z], {
+    yaw: ryo.yaw, scale: 1.18
+  });
+  appRef.Collision?.registerStatic?.({
+    kind: 'obb', x: ryo.x, z: ryo.z, hx: 11.5, hz: 7.4, yaw: ryo.yaw,
+    baseY: ryoY - 1, topY: ryoY + 14.5, jumpable: false, camBlock: true, tag: 'ryokan_bathhouse'
+  });
+  worldObstacles.push({ x: ryo.x, z: ryo.z, r: 9.5 });
+
+  // 2. Hand-Chiseled Mossy Granite Staircases linking Spa Courtyard -> Ryokan Terrace & Mimi's Terrace!
+  // Calibrated directly against state.js surfaceY() ramps so treads stay flush within +-0.13m (zero ankle-sinking!)
+  const rSt = WORLD_LAYOUT.RYOKAN_STAIRS;
+  const rStY = terrainY(rSt.x, rSt.z);
+  const rStZ = rSt.z - 0.82;
+  mountHeroLandmark(scene, 'prop_stone_stairs', [rSt.x, rStY - 1.40, rStZ], {
+    yaw: rSt.yaw, scale: [1.35, 1.24, 1.92]
+  });
+  {
+    const rStYaw = rSt.yaw || 0;
+    const rCos = Math.cos(rStYaw), rSin = Math.sin(rStYaw);
+    const rBotY = Math.min(terrainY(rSt.x, rSt.z + 8.2), rStY);
+    const rTopY = Math.max(terrainY(rSt.x, rSt.z - 8.2), rStY);
+    for (const side of [-1, 1]) {
+      appRef.Collision?.registerStatic?.({
+        kind: 'obb',
+        x: rSt.x + side * 4.08 * rCos,
+        z: rStZ - side * 4.08 * rSin,
+        hx: 0.68, hz: 5.80, yaw: rStYaw,
+        baseY: rBotY - 1.5, topY: rTopY + 2.2,
+        jumpable: false, camBlock: true, tag: 'stair_wall'
+      });
+    }
+  }
+  const mSt = WORLD_LAYOUT.MIMI_STAIRS;
+  const mStY = terrainY(mSt.x, mSt.z);
+  const mStYaw = Math.abs(mSt.yaw);
+  const mCos = Math.cos(mStYaw), mSin = Math.sin(mStYaw);
+  const mStCx = mSt.x + mSin * 1.40;
+  const mStCz = mSt.z + mCos * 1.40;
+  mountHeroLandmark(scene, 'prop_stone_stairs', [mStCx, mStY - 0.66, mStCz], {
+    yaw: mStYaw, scale: [0.88, 0.34, 0.90]
+  });
+  for (const side of [-1, 1]) {
     appRef.Collision?.registerStatic?.({
-      kind: 'obb', x: 46, z: rz, hx: 12.8, hz: 0.22, yaw: 0,
+      kind: 'obb',
+      x: mStCx + side * 2.66 * mCos,
+      z: mStCz - side * 2.66 * mSin,
+      hx: 0.44, hz: 2.75, yaw: mStYaw,
+      baseY: mStY - 1.5, topY: mStY + 2.2,
+      jumpable: false, camBlock: false, tag: 'stair_wall'
+    });
+  }
+
+  // 3. Cozy Village Matcha & Yuzu Tea Stall in East Market Plaza + Counter Tea Set & Lantern!
+  const ts = WORLD_LAYOUT.TEA_STALL;
+  const tsY = terrainY(ts.x, ts.z);
+  mountHeroLandmark(scene, 'prop_tea_stall', [ts.x, tsY, ts.z], { yaw: ts.yaw, scale: 1.15 });
+  {
+    const teaClutter = new THREE.Group();
+    teaClutter.position.set(ts.x, tsY, ts.z);
+    teaClutter.rotation.y = ts.yaw;
+    teaClutter.scale.setScalar(1.15);
+    const cy = 1.40;
+    const teaParts = [
+      // Cedar serving tray + glazed teal ceramic teapot + arched brass handle & spout
+      { geo: new THREE.BoxGeometry(0.92, 0.05, 0.56), pos: [-0.88, cy + 0.025, 0.12], color: '#8d5538' },
+      { geo: new THREE.SphereGeometry(0.20, 12, 10), pos: [-1.05, cy + 0.20, 0.10], scale: [1.05, 0.85, 1.05], color: '#3b8c88' },
+      { geo: new THREE.CylinderGeometry(0.11, 0.13, 0.06, 12), pos: [-1.05, cy + 0.36, 0.10], color: '#2b6e6b' },
+      { geo: new THREE.SphereGeometry(0.045, 8, 6), pos: [-1.05, cy + 0.41, 0.10], color: '#e6b85c' },
+      { geo: new THREE.TorusGeometry(0.18, 0.022, 6, 14, Math.PI), pos: [-1.05, cy + 0.35, 0.10], color: '#d4a24c' },
+      { geo: new THREE.CylinderGeometry(0.03, 0.055, 0.22, 8), pos: [-0.84, cy + 0.24, 0.10], rot: [0, 0, -0.78], color: '#3b8c88' },
+      // Two cream ceramic matcha cups with vibrant green matcha tops
+      { geo: new THREE.CylinderGeometry(0.085, 0.065, 0.13, 12), pos: [-0.66, cy + 0.11, 0.20], color: '#fff8ec' },
+      { geo: new THREE.CylinderGeometry(0.072, 0.072, 0.02, 10), pos: [-0.66, cy + 0.165, 0.20], color: '#70b84c' },
+      { geo: new THREE.CylinderGeometry(0.085, 0.065, 0.13, 12), pos: [-0.56, cy + 0.11, -0.02], color: '#fff8ec' },
+      { geo: new THREE.CylinderGeometry(0.072, 0.072, 0.02, 10), pos: [-0.56, cy + 0.165, -0.02], color: '#70b84c' },
+      // Tiered Yuzu & Sakura Mochi pastry plate on right counter
+      { geo: new THREE.CylinderGeometry(0.32, 0.24, 0.05, 16), pos: [0.92, cy + 0.03, 0.10], color: '#fff4e6' },
+      { geo: new THREE.SphereGeometry(0.11, 10, 8), pos: [0.82, cy + 0.12, 0.14], scale: [1, 0.72, 1], color: '#ff9ebb' },
+      { geo: new THREE.SphereGeometry(0.11, 10, 8), pos: [1.02, cy + 0.12, 0.14], scale: [1, 0.72, 1], color: '#9bf6c4' },
+      { geo: new THREE.SphereGeometry(0.11, 10, 8), pos: [0.92, cy + 0.12, -0.04], scale: [1, 0.72, 1], color: '#ffd166' },
+      { geo: new THREE.SphereGeometry(0.11, 10, 8), pos: [0.92, cy + 0.23, 0.06], scale: [1.05, 0.9, 1.05], color: '#ffa62b' },
+      // Warm hanging paper lantern under left awning eave
+      { geo: new THREE.CylinderGeometry(0.016, 0.016, 0.32, 6), pos: [-1.72, 2.52, 0.82], color: '#6b4226' },
+      { geo: new THREE.SphereGeometry(0.20, 12, 10), pos: [-1.72, 2.24, 0.82], scale: [0.92, 1.18, 0.92], color: '#fff1c9' },
+      { geo: new THREE.CylinderGeometry(0.11, 0.11, 0.06, 10), pos: [-1.72, 2.46, 0.82], color: '#4a3028' },
+      { geo: new THREE.CylinderGeometry(0.10, 0.10, 0.06, 10), pos: [-1.72, 2.02, 0.82], color: '#4a3028' }
+    ];
+    const clutterMesh = new THREE.Mesh(
+      mergeParts(teaParts),
+      applyCelRimShader(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0.08 }), { rimStrength: 0.18 })
+    );
+    teaParts.forEach(p => p.geo.dispose());
+    clutterMesh.castShadow = true;
+    clutterMesh.receiveShadow = true;
+    teaClutter.add(clutterMesh);
+    scene.add(teaClutter);
+  }
+  appRef.Collision?.registerStatic?.({
+    kind: 'obb', x: ts.x, z: ts.z, hx: 2.5, hz: 1.2, yaw: ts.yaw,
+    baseY: tsY - 0.5, topY: tsY + 3.6, jumpable: false, camBlock: true, tag: 'tea_stall'
+  });
+
+  // 4. 4 Grand Weathered Vermilion Torii Archways framing the 4 Scenic Valley Passes!
+  for (const ar of WORLD_LAYOUT.TORII_ARCHES) {
+    const ay = terrainY(ar.x, ar.z);
+    mountHeroLandmark(scene, 'landmark_onsen_arch', [ar.x, ay - 0.15, ar.z], {
+      yaw: ar.yaw, scale: ar.scale
+    });
+    const cosA = Math.cos(ar.yaw), sinA = Math.sin(ar.yaw);
+    for (const side of [-1, 1]) {
+      const px = ar.x + side * 3.75 * ar.scale * cosA;
+      const pz = ar.z - side * 3.75 * ar.scale * sinA;
+      appRef.Collision?.registerStatic?.({
+        kind: 'circle', x: px, z: pz, r: 0.68 * ar.scale,
+        baseY: ay - 0.5, topY: ay + 7.5 * ar.scale,
+        jumpable: false, camBlock: true, tag: 'torii_pillar'
+      });
+      worldObstacles.push({ x: px, z: pz, r: 0.78 * ar.scale });
+    }
+  }
+
+  // 5. Hand-Carved Village Wayfinder Signposts at major crossroads!
+  const signSpots = WORLD_LAYOUT.SIGNPOSTS.map(sp => ({
+    x: sp.x, y: terrainY(sp.x, sp.z), z: sp.z, yaw: sp.yaw, s: 1.08
+  }));
+  mountInstancedWorldProp(scene, 'prop_signpost', signSpots, {});
+  for (const sp of signSpots) {
+    appRef.Collision?.registerStatic?.({
+      kind: 'circle', x: sp.x, z: sp.z, r: 0.46 * sp.s,
+      baseY: sp.y - 0.4, topY: sp.y + 2.3 * sp.s,
+      jumpable: false, camBlock: false, tag: 'signpost'
+    });
+  }
+
+  // 5B. HAND-CRAFTED INNER BIOME ARCHITECTURE (SHRINES, CABANAS, COTTAGES, CRYSTAL ARCHES, PICNICS & FENCES!)
+  // Bubblegum Meadow Sakura Shrines (front = local -Z; yaw = atan2(-(tx-x), -(tz-z)))
+  const sakuraShrines = [
+    { x: -318, z: -82, tx: -355, tz: -115, s: 1.08 }, // Overlooking Heart Island Lake
+    { x: -245, z: 42,  tx: -245, tz: 14,   s: 1.02 }  // Garden Shrine by Meadow Waystone
+  ];
+  for (const sh of sakuraShrines) {
+    const sy = terrainY(sh.x, sh.z);
+    const yaw = Math.atan2(-(sh.tx - sh.x), -(sh.tz - sh.z));
+    mountHeroLandmark(scene, 'landmark_sakura_shrine', [sh.x, sy - 0.18, sh.z], { yaw, scale: sh.s });
+    appRef.Collision?.registerStatic?.({
+      kind: 'obb', x: sh.x, z: sh.z, hx: 3.45 * sh.s, hz: 3.15 * sh.s, yaw,
+      baseY: sy - 1.0, topY: sy + 6.5 * sh.s,
+      jumpable: false, camBlock: true, tag: 'sakura_shrine'
+    });
+    worldObstacles.push({ x: sh.x, z: sh.z, r: 4.5 * sh.s });
+    extraInnerLandmarks.push({ x: sh.x, z: sh.z, r: 8.5 });
+  }
+
+  // Sunset Sparkle Lagoon Beach Cabanas facing the Golden Crescent Bay
+  const beachCabanas = [
+    { x: 248, z: -32, tx: 342, tz: 18, s: 1.04 },
+    { x: 292, z: 72,  tx: 342, tz: 18, s: 1.04 },
+    { x: 208, z: 22,  tx: 342, tz: 18, s: 1.04 }
+  ];
+  for (const cb of beachCabanas) {
+    const cy = terrainY(cb.x, cb.z);
+    const yaw = Math.atan2(-(cb.tx - cb.x), -(cb.tz - cb.z));
+    mountHeroLandmark(scene, 'landmark_beach_cabana', [cb.x, cy - 0.14, cb.z], { yaw, scale: cb.s });
+    appRef.Collision?.registerStatic?.({
+      kind: 'obb', x: cb.x, z: cb.z, hx: 3.15 * cb.s, hz: 2.45 * cb.s, yaw,
+      baseY: cy - 1.0, topY: cy + 5.6 * cb.s,
+      jumpable: false, camBlock: true, tag: 'beach_cabana'
+    });
+    worldObstacles.push({ x: cb.x, z: cb.z, r: 4.2 * cb.s });
+    extraInnerLandmarks.push({ x: cb.x, z: cb.z, r: 8.0 });
+  }
+
+  // Neon Slime Marsh Mushroom Cottages perched on dry marsh mounds
+  const marshCottages = [
+    { x: -62, z: 245, tx: -24, tz: 245, s: 1.04 },
+    { x: 48,  z: 265, tx: 0,   tz: 300, s: 1.04 },
+    { x: 28,  z: 358, tx: 0,   tz: 310, s: 1.04 }
+  ];
+  for (const mc of marshCottages) {
+    const my = terrainY(mc.x, mc.z);
+    const yaw = Math.atan2(-(mc.tx - mc.x), -(mc.tz - mc.z));
+    mountHeroLandmark(scene, 'landmark_mushroom_cottage', [mc.x, my - 0.16, mc.z], { yaw, scale: mc.s });
+    appRef.Collision?.registerStatic?.({
+      kind: 'circle', x: mc.x, z: mc.z, r: 2.7 * mc.s,
+      baseY: my - 1.0, topY: my + 7.2 * mc.s,
+      jumpable: false, camBlock: true, tag: 'mushroom_cottage'
+    });
+    worldObstacles.push({ x: mc.x, z: mc.z, r: 3.2 * mc.s });
+    extraInnerLandmarks.push({ x: mc.x, z: mc.z, r: 7.2 });
+  }
+
+  // Crystal Glow Cavern Towering Crystal Arches straddling the North Canyon Road to King Wobble's Citadel!
+  const crystalArches = [
+    { x: 22.0, z: -257.5, yaw: Math.atan2(-16, -70), s: 1.05 },
+    { x: 15.0, z: -290.0, yaw: Math.atan2(-16, -70), s: 1.08 },
+    { x: 5.0,  z: -339.0, yaw: Math.atan2(-10, -58), s: 1.12 }
+  ];
+  for (const ca of crystalArches) {
+    const ay = terrainY(ca.x, ca.z);
+    mountHeroLandmark(scene, 'landmark_crystal_arch', [ca.x, ay - 0.22, ca.z], { yaw: ca.yaw, scale: ca.s });
+    const cosA = Math.cos(ca.yaw), sinA = Math.sin(ca.yaw);
+    for (const side of [-1, 1]) {
+      const px = ca.x + side * 4.8 * ca.s * cosA;
+      const pz = ca.z - side * 4.8 * ca.s * sinA;
+      appRef.Collision?.registerStatic?.({
+        kind: 'circle', x: px, z: pz, r: 1.55 * ca.s,
+        baseY: ay - 1.0, topY: ay + 9.5 * ca.s,
+        jumpable: false, camBlock: true, tag: 'crystal_arch_pillar'
+      });
+      worldObstacles.push({ x: px, z: pz, r: 1.65 * ca.s });
+      extraInnerLandmarks.push({ x: px, z: pz, r: 4.5 });
+    }
+  }
+
+  // Cozy Picnic Blanket Spots (Hub Park + Bubblegum Meadow Clearings + Sunset Lagoon Sand!)
+  const picnicSpots = [
+    // Hub Park (2)
+    { x: 10,   z: 35,  yaw: 0.42,  s: 1.06 },
+    { x: -35,  z: 30,  yaw: -0.65, s: 1.06 },
+    // Bubblegum Meadow Blossom Clearings (3)
+    { x: -272, z: 34,  yaw: 0.30,  s: 1.08 },
+    { x: -328, z: -56, yaw: 0.92,  s: 1.08 },
+    { x: -368, z: -22, yaw: -0.48, s: 1.06 },
+    // Sunset Sparkle Lagoon Sandy Cove (3)
+    { x: 238,  z: -22, yaw: -1.10, s: 1.06 },
+    { x: 276,  z: 62,  yaw: -0.35, s: 1.08 },
+    { x: 222,  z: 28,  yaw: 0.78,  s: 1.06 }
+  ].map(p => ({ ...p, y: terrainY(p.x, p.z) - 0.02 }));
+  mountInstancedWorldProp(scene, 'prop_picnic_blanket', picnicSpots, { castShadow: false });
+  for (const p of picnicSpots) {
+    extraInnerLandmarks.push({ x: p.x, z: p.z, r: 4.5 });
+  }
+
+  // Curved Split-Rail Wood Fence Lines framing Bubblegum Meadow Pasture Roads (~38 segments with OBB colliders!)
+  const meadowFenceSpots = [];
+  {
+    const mRoadPts = WORLD_LAYOUT.ROADS[0].pts;
+    const isFenceClear = (fx, fz) => {
+      if (samplePathMask(fx, fz) > 0.22) return false;
+      const fy = terrainY(fx, fz);
+      if (fy < WATER_Y + 0.55 || biomeAt(fx, fz) !== 'meadow') return false;
+      for (const b of BIOME_DEFS) {
+        if (b.waystone && dist2(fx, fz, b.waystone[0], b.waystone[1]) < 10.5) return false;
+        if (b.questBoard && dist2(fx, fz, b.questBoard[0], b.questBoard[1]) < 10.5) return false;
+      }
+      if (SQUISHIES.some(s => dist2(fx, fz, s.x, s.z) < 12.0)) return false;
+      for (const h of WORLD_LAYOUT.HIGHWAYS || []) {
+        if (dist2(fx, fz, h.out[0], h.out[1]) < 10.0) return false;
+      }
+      for (const s of WORLD_LAYOUT.SLIMES || []) {
+        if (dist2(fx, fz, s.x, s.z) < 9.0) return false;
+      }
+      for (const lm of extraInnerLandmarks) {
+        if (dist2(fx, fz, lm.x, lm.z) < lm.r + 2.2) return false;
+      }
+      return true;
+    };
+    for (let seg = 2; seg < mRoadPts.length - 1; seg++) {
+      const [x0, z0] = mRoadPts[seg];
+      const [x1, z1] = mRoadPts[seg + 1];
+      const dx = x1 - x0, dz = z1 - z0;
+      const segLen = Math.hypot(dx, dz) || 1;
+      const tx = dx / segLen, tz = dz / segLen;
+      const nx = -tz, nz = tx;
+      const steps = Math.max(1, Math.floor(segLen / 4.35));
+      for (const side of [-1, 1]) {
+        // Alternate pasture runs with scenic open meadow clearings so we land ~36-40 curved segments!
+        for (let k = 0; k < steps; k++) {
+          if ((k + (side > 0 ? 0 : 2)) % 5 >= 3) continue;
+          const t = (k + 0.5) / steps;
+          const curveBow = Math.sin(t * Math.PI) * 1.45 * side;
+          const dCurve = (Math.cos(t * Math.PI) * Math.PI * 1.45 * side) / segLen;
+          const fx = x0 + dx * t + nx * (side * 8.4 + curveBow);
+          const fz = z0 + dz * t + nz * (side * 8.4 + curveBow);
+          if (!isFenceClear(fx, fz)) continue;
+          // Tangent along gently bowed pasture curve (local +X aligns along (ftx, ftz))
+          const rtx = tx + nx * dCurve, rtz = tz + nz * dCurve;
+          const yaw = Math.atan2(-rtz, rtx);
+          const fy = terrainY(fx, fz);
+          meadowFenceSpots.push({ x: fx, y: fy - 0.06, z: fz, yaw, s: 1.0 });
+        }
+      }
+    }
+    if (meadowFenceSpots.length) {
+      mountInstancedWorldProp(scene, 'prop_wood_fence', meadowFenceSpots, {});
+      for (const f of meadowFenceSpots) {
+        appRef.Collision?.registerStatic?.({
+          kind: 'obb', x: f.x, z: f.z, hx: 2.15 * f.s, hz: 0.30 * f.s, yaw: f.yaw,
+          baseY: f.y - 0.5, topY: f.y + 1.45 * f.s,
+          jumpable: true, camBlock: false, tag: 'wood_fence'
+        });
+        extraInnerLandmarks.push({ x: f.x, z: f.z, r: 2.8 });
+      }
+    }
+  }
+
+  // 6. Intentional Warm Glowing Stone Toro Lanterns lining village terraces, bridge, winding avenues & inner biomes!
+  const lanternSpots = [];
+  const addLantern = (lx, lz, s = 1.0, checkRoad = false) => {
+    const ly = terrainY(lx, lz);
+    if (ly < WATER_Y + 0.35) return;
+    if (checkRoad && samplePathMask(lx, lz) > 0.25) return;
+    lanternSpots.push({ x: lx, y: ly, z: lz, yaw: Math.atan2(-lx, -lz), s });
+  };
+  // Framing Ryokan Staircase & Terrace
+  for (const [lx, lz] of [
+    [-5.8, -19.5], [5.8, -19.5], [-6.8, -36.5], [6.8, -36.5], [-14.2, -44.0], [14.2, -44.0],
+    // Framing Mimi's Boutique Terrace & East Market Plaza
+    [-25.5, -13.5], [-25.5, -2.5], [-38.5, -14.5], [22.0, 7.5], [22.0, 21.0], [41.5, 10.5],
+    // Framing East Arched Bridge approaches
+    [122.5, 2.0], [122.5, 10.0], [153.5, 2.0], [153.5, 10.0],
+    // Scenic pairs flanking each of the 4 Grand Torii Passes
+    [-106, -1.5], [-106, 13.5], [104, -1.5], [104, 13.5], [-7.5, 102], [7.5, 102], [-7.5, -102], [7.5, -102]
+  ]) addLantern(lx, lz, 1.05, false);
+  // Framing Meadow Waystone, Sakura Shrines, Lagoon Sunny/Waystone/Cabanas, Marsh Pip/Waystone/Cottages & Cavern Waystone/Arches
+  for (const [lx, lz] of [
+    // Bubblegum Meadow
+    [-253, 2], [-241, 26], [-222, 29],
+    [-324, -85], [-314, -76], [-332, -96], [-251, 35], [-239, 35],
+    // Sunset Sparkle Lagoon
+    [178, -16], [184, 3], [231, -22], [246, -15],
+    [255, -28], [244, -24], [298, 66], [284, 68], [214, 18], [214, 27],
+    // Neon Slime Marsh
+    [-33, 243], [-15, 251], [-23, 224], [-2, 230],
+    [-55, 242], [-55, 249], [42, 269], [46, 273], [24, 351], [31, 351],
+    // Crystal Glow Cavern
+    [16, -238], [38, -244], [13, -256], [31, -260], [6, -288], [24, -292], [-4, -337], [14, -341]
+  ]) addLantern(lx, lz, 1.02, true);
+  // Intentional roadside lantern pairs spacing smoothly along the 4 inner avenues!
+  for (let rIdx = 0; rIdx < 4; rIdx++) {
+    const pts = WORLD_LAYOUT.ROADS[rIdx].pts;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [x0, z0] = pts[i - 1], [x1, z1] = pts[i];
+      const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz) || 1;
+      const px = -dz / len, pz = dx / len;
+      const mx = (x0 + x1) * 0.5, mz = (z0 + z1) * 0.5;
+      if (dist2(mx, mz, 0, 0) < 26 || Math.abs(mx - 138) < 18) continue;
+      const side = (i % 2 === 0) ? 1 : -1;
+      addLantern(mx + px * 6.8 * side, mz + pz * 6.8 * side, 0.96, true);
+    }
+  }
+  mountInstancedWorldProp(scene, 'prop_stone_lantern', lanternSpots, {});
+  for (const l of lanternSpots) {
+    appRef.Collision?.registerStatic?.({
+      kind: 'circle', x: l.x, z: l.z, r: 0.56 * l.s,
+      baseY: l.y - 0.4, topY: l.y + 2.5 * l.s,
+      jumpable: false, camBlock: false, tag: 'lantern'
+    });
+  }
+
+  // 7. Lush Painted Pixar Hydrangea & Azalea Bushes framing terraces, plazas, shrines, cottages & sakura gardens!
+  const bushRng = seeded(442026);
+  const bushSpots = [];
+  const canPlaceBush = (bx, bz) => {
+    if (dist2(bx, bz, 0, 0) < 22 || dist2(bx, bz, -32, -10) < 10 || dist2(bx, bz, 0, -50) < 18) return false;
+    if (dist2(bx, bz, WORLD_LAYOUT.BOSS.arenaX, WORLD_LAYOUT.BOSS.arenaZ) < 28) return false;
+    if (samplePathMask(bx, bz) > 0.22) return false;
+    const by = terrainY(bx, bz);
+    if (by < WATER_Y + 0.55) return false;
+    const b = biomeAt(bx, bz);
+    if (b === 'cavern' || b === 'lagoon' || b === 'grotto' || b === 'boardwalk') return false;
+    if (SQUISHIES.some(s => dist2(bx, bz, s.x, s.z) < 6.5)) return false;
+    for (const lm of extraInnerLandmarks) {
+      if (dist2(bx, bz, lm.x, lm.z) < Math.max(4.5, lm.r - 1.5)) return false;
+    }
+    for (const bd of BIOME_DEFS) {
+      if (bd.waystone && dist2(bx, bz, bd.waystone[0], bd.waystone[1]) < 6.0) return false;
+      if (bd.questBoard && dist2(bx, bz, bd.questBoard[0], bd.questBoard[1]) < 6.0) return false;
+    }
+    for (const npc of Object.values(WORLD_LAYOUT.NPCS || {})) {
+      if (dist2(bx, bz, npc.x, npc.z) < 5.5) return false;
+    }
+    if (lanternSpots.some(l => dist2(bx, bz, l.x, l.z) < 2.6)) return false;
+    return true;
+  };
+  for (const [bx, bz, bs] of [
+    // Hub Spa Town terraces & plazas
+    [-16.5, 11.5, 1.25], [16.8, 11.2, 1.25], [-18.5, -1.5, 1.2], [18.5, -2.5, 1.2],
+    [-26.5, -16.5, 1.35], [-38.5, -15.0, 1.35], [-39.0, -4.5, 1.30], [-23.5, -14.5, 1.15],
+    [-12.5, -22.5, 1.35], [12.5, -22.5, 1.35], [-15.5, -39.5, 1.40], [15.5, -39.5, 1.40],
+    [28.5, 5.5, 1.25], [40.5, 6.5, 1.30], [38.5, 25.5, 1.25], [-19.5, 23.5, 1.25],
+    [16.5, 25.5, 1.20], [-28.5, 14.5, 1.25], [26.5, -14.5, 1.30],
+    // Meadow Sakura Shrines & Blossom Garden beds
+    [-310, -84, 1.35], [-312, -74, 1.28], [-324, -76, 1.32], [-328, -88, 1.22],
+    [-253, 45, 1.35], [-237, 45, 1.35], [-253, 39, 1.22], [-237, 39, 1.22],
+    [-266, 31, 1.18], [-278, 37, 1.25], [-322, -52, 1.28], [-334, -60, 1.22],
+    [-236, 26, 1.22], [-254, 19, 1.26], [-218, 30, 1.20],
+    // Marsh Mushroom Cottages & Pip's Clearing
+    [-68, 240, 1.35], [-68, 251, 1.28], [-58, 252, 1.24],
+    [54, 261, 1.32], [53, 271, 1.26], [42, 260, 1.22],
+    [34, 362, 1.30], [22, 362, 1.26], [34, 354, 1.22],
+    [-40, 252, 1.24], [-18, 255, 1.20]
+  ]) {
+    const by = terrainY(bx, bz);
+    if (by >= WATER_Y + 0.45 && samplePathMask(bx, bz) <= 0.25) {
+      bushSpots.push({ x: bx, y: by, z: bz, yaw: bushRng() * TAU, s: bs });
+    }
+  }
+  // Clustered hydrangea beds along Hub/Meadow/Marsh roadsides & valley hills (up to 320 total!)
+  const bushHubAnchors = [
+    [-160, 18], [-200, -4], [-265, -24], [-310, 20], [-365, -4], [-395, -52], [-450, 10], [-290, 68],
+    [-50, 165], [35, 185], [-75, 290], [65, 315], [-25, 395], [15, 325],
+    [-70, 58], [66, 54], [-72, -56], [70, -52]
+  ];
+  for (const [ax, az] of bushHubAnchors) {
+    for (let k = 0; k < 5 && bushSpots.length < 320; k++) {
+      const a = bushRng() * TAU, rad = 2.5 + bushRng() * 14.0;
+      const bx = ax + Math.cos(a) * rad, bz = az + Math.sin(a) * rad;
+      if (!canPlaceBush(bx, bz)) continue;
+      if (bushSpots.some(o => dist2(bx, bz, o.x, o.z) < 2.8)) continue;
+      bushSpots.push({ x: bx, y: terrainY(bx, bz), z: bz, yaw: bushRng() * TAU, s: 0.95 + bushRng() * 0.62 });
+    }
+  }
+  for (let i = 0; i < 1600 && bushSpots.length < 320; i++) {
+    const inner = i < 720;
+    const bx = inner ? (bushRng() * 1160 - 580) : (bushRng() * 2120 - 1060);
+    const bz = inner ? (bushRng() * 940 - 470) : (bushRng() * 1920 - 960);
+    if (!canPlaceBush(bx, bz)) continue;
+    if (bushSpots.some(o => dist2(bx, bz, o.x, o.z) < 3.2)) continue;
+    bushSpots.push({ x: bx, y: terrainY(bx, bz), z: bz, yaw: bushRng() * TAU, s: 0.95 + bushRng() * 0.65 });
+  }
+  mountInstancedWorldProp(scene, 'prop_flower_bush', bushSpots, { windSway: 0.05 });
+  for (const b of bushSpots) {
+    appRef.Collision?.registerStatic?.({
+      kind: 'circle', x: b.x, z: b.z, r: 1.05 * b.s,
+      baseY: b.y - 0.3, topY: b.y + 1.05 * b.s,
+      jumpable: true, camBlock: false, tag: 'bush'
+    });
+  }
+
+  // Register East River Arched Bridge side-curb rails
+  const ebCfg = WORLD_LAYOUT.EAST_BRIDGE;
+  for (const rz of [ebCfg.z - ebCfg.halfW, ebCfg.z + ebCfg.halfW]) {
+    appRef.Collision?.registerStatic?.({
+      kind: 'obb', x: ebCfg.x, z: rz, hx: ebCfg.halfLen, hz: 0.25, yaw: 0,
       baseY: -0.4, topY: 1.56, jumpable: true, camBlock: false, tag: 'bridge_rail'
     });
   }
 
-  // Register Mimi's 8 actual gazebo perimeter posts around (-18, -8) (removing old buggy fake blob on Mimi!)
-  const mimiBaseY = terrainY(-18, -8);
+  // Register Mimi's 8 gazebo perimeter posts at WORLD_LAYOUT.MIMI_PAVILION
+  const mpCfg = WORLD_LAYOUT.MIMI_PAVILION;
+  const mimiBaseY = terrainY(mpCfg.x, mpCfg.z);
   for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * TAU + Math.PI / 8;
-    const px = -18 + Math.sin(a) * 3.92;
-    const pz = -8 + Math.cos(a) * 3.92;
+    const a = (i / 8) * TAU + Math.PI / 8 + (mpCfg.yaw || 0);
+    const px = mpCfg.x + Math.sin(a) * 4.15;
+    const pz = mpCfg.z + Math.cos(a) * 4.15;
     appRef.Collision?.registerStatic?.({
-      kind: 'circle', x: px, z: pz, r: 0.28,
-      baseY: mimiBaseY - 0.5, topY: mimiBaseY + 3.6,
+      kind: 'circle', x: px, z: pz, r: 0.30,
+      baseY: mimiBaseY - 0.5, topY: mimiBaseY + 3.8,
       jumpable: false, camBlock: true, tag: 'mimi_post'
     });
     worldObstacles.push({ x: px, z: pz, r: 0.45 });
@@ -1462,11 +1837,11 @@ export function setupStaticWorld(scene, appRef, heightTex) {
   );
   beaconBeam.position.y = 15;
   beaconRing = new THREE.Mesh(
-    new THREE.TorusGeometry(1.5, 0.14, 10, 32),
-    new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: '#ffaa22', emissiveIntensity: 0.38, roughness: 0.40 })
+    new THREE.TorusGeometry(1.38, 0.036, 10, 40),
+    new THREE.MeshBasicMaterial({ color: '#ffe082', transparent: true, opacity: 0.62, depthWrite: false })
   );
   beaconRing.rotation.x = Math.PI / 2;
-  beaconRing.position.y = 0.6;
+  beaconRing.position.y = 0.18;
   beaconGroup.add(beaconBeam, beaconRing);
   scene.add(beaconGroup);
 
@@ -1531,33 +1906,51 @@ export function setupStaticWorld(scene, appRef, heightTex) {
   appRef.initWorld = initWorld;
 }
 
-function isNearInnerLandmark(x, z, pad = 6.5) {
+function isNearInnerLandmark(x, z, pad = 7.5) {
+  if (dist2(x, z, 0, 0) < 28) return true;
+  if (dist2(x, z, WORLD_LAYOUT.RYOKAN.x, WORLD_LAYOUT.RYOKAN.z) < 20) return true;
+  if (dist2(x, z, WORLD_LAYOUT.MIMI_PAVILION.x, WORLD_LAYOUT.MIMI_PAVILION.z) < 12) return true;
+  if (dist2(x, z, WORLD_LAYOUT.TEA_STALL.x, WORLD_LAYOUT.TEA_STALL.z) < 8) return true;
+  if (dist2(x, z, WORLD_LAYOUT.BOSS.arenaX, WORLD_LAYOUT.BOSS.arenaZ) < 30) return true;
+  for (const ar of WORLD_LAYOUT.TORII_ARCHES) if (dist2(x, z, ar.x, ar.z) < 11) return true;
   for (let i = 0; i < BIOME_DEFS.length; i++) {
     const b = BIOME_DEFS[i];
-    if (b.waystone && Math.abs(b.waystone[0]) < 140 && Math.abs(b.waystone[1]) < 120) {
-      if (dist2(x, z, b.waystone[0], b.waystone[1]) < pad) return true;
-    }
-    if (b.questBoard && Math.abs(b.questBoard[0]) < 140 && Math.abs(b.questBoard[1]) < 120) {
-      if (dist2(x, z, b.questBoard[0], b.questBoard[1]) < pad) return true;
-    }
+    if (b.waystone && dist2(x, z, b.waystone[0], b.waystone[1]) < pad) return true;
+    if (b.questBoard && dist2(x, z, b.questBoard[0], b.questBoard[1]) < pad) return true;
   }
   for (let i = 0; i < GOLDEN_CHEST_SPOTS.length; i++) {
     const ch = GOLDEN_CHEST_SPOTS[i];
-    if (Math.abs(ch.x) < 140 && Math.abs(ch.z) < 120 && dist2(x, z, ch.x, ch.z) < 6.0) return true;
+    if (dist2(x, z, ch.x, ch.z) < 7.0) return true;
   }
   for (const val of Object.values(ARCADE_SPOTS || {})) {
     if (!val) continue;
     if (typeof val.x === 'number' && typeof val.z === 'number') {
-      if (Math.abs(val.x) < 140 && Math.abs(val.z) < 120 && dist2(x, z, val.x, val.z) < 6.0) return true;
+      if (dist2(x, z, val.x, val.z) < 7.0) return true;
     } else if (Array.isArray(val)) {
       for (let i = 0; i < val.length; i++) {
         const it = val[i];
-        if (it && typeof it.x === 'number' && Math.abs(it.x) < 140 && Math.abs(it.z) < 120 && dist2(x, z, it.x, it.z) < 6.0) return true;
+        if (it && typeof it.x === 'number' && dist2(x, z, it.x, it.z) < 7.0) return true;
       }
     }
   }
   for (const bp of ARCADE_SPOTS?.puzzles?.buried || []) {
-    if (Math.abs(bp.x) < 140 && Math.abs(bp.z) < 120 && dist2(x, z, bp.x, bp.z) < 5.0) return true;
+    if (dist2(x, z, bp.x, bp.z) < 5.5) return true;
+  }
+  for (const npc of Object.values(WORLD_LAYOUT.NPCS || {})) {
+    if (dist2(x, z, npc.x, npc.z) < 7.0) return true;
+  }
+  for (const tt of WORLD_LAYOUT.TOTEMS || []) {
+    if (dist2(x, z, tt.x, tt.z) < 7.5) return true;
+  }
+  for (const hw of WORLD_LAYOUT.HIGHWAYS || []) {
+    if (dist2(x, z, hw.hub[0], hw.hub[1]) < 6.5 || dist2(x, z, hw.out[0], hw.out[1]) < 6.5) return true;
+  }
+  for (const sl of WORLD_LAYOUT.SLIMES || []) {
+    if (dist2(x, z, sl.x, sl.z) < 6.2) return true;
+  }
+  for (let i = 0; i < extraInnerLandmarks.length; i++) {
+    const lm = extraInnerLandmarks[i];
+    if (dist2(x, z, lm.x, lm.z) < lm.r) return true;
   }
   return false;
 }
@@ -1569,22 +1962,183 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
   const rng = seeded(202611);
   const tex = ensurePBRTextures();
   const colApi = appRef.Collision;
-  const sakuraPos = [], palmPos = [], shroomPos = [], crystalPos = [];
+  const sakuraPos = [], palmPos = [], shroomPos = [], crystalPos = [], hubPinePos = [];
   const dummy = new THREE.Object3D();
 
-  for (let i = 0; i < 200; i++) {
-    const x = rng() * 260 - 130, z = rng() * 220 - 110;
-    if (dist2(x, z, 0, 0) < 22 || dist2(x, z, -18, -8) < 10 || dist2(x, z, 0, -102) < 24) continue;
-    if (Math.abs(z - 3) < 7 && x > -85 && x < 75) continue;
-    if (Math.abs(x) < 7 && z > -100 && z < 75) continue;
-    if (terrainY(x, z) < WATER_Y + 0.35) continue;
-    if (SQUISHIES.some(s => dist2(x, z, s.x, s.z) < 8)) continue;
-    if (isNearInnerLandmark(x, z, 7.0)) continue;
-    const b = biomeAt(x, z), s = 0.85 + rng() * 0.6;
-    if (b === 'cavern') crystalPos.push({ x, z, s });
-    else if (b === 'lagoon') palmPos.push({ x, z, s });
-    else if (b === 'marsh') shroomPos.push({ x, z, s: 0.68 + rng() * 0.22 });
-    else sakuraPos.push({ x, z, s });
+  // A. Intentional Hub Spa Village & Sheltering Caldera Rim Botanical Composition!
+  // Curated sakura trees framing the Hot Spring Valley, Ryokan flanks & Mimi's Garden Terrace
+  for (const [sx, sz, ss] of [
+    [-25, 10, 1.25], [-42, -2, 1.32], [-38, -22, 1.28], [-22, -26, 1.18],
+    [24, -22, 1.26], [38, -12, 1.32], [44, 6, 1.22], [32, 32, 1.20],
+    [-26, 34, 1.28], [-16, 44, 1.22], [18, 44, 1.18], [-58, -16, 1.38],
+    [56, -18, 1.35], [-52, 38, 1.30], [52, 34, 1.28], [-26, -54, 1.40], [26, -54, 1.40]
+  ]) {
+    sakuraPos.push({ x: sx, z: sz, s: ss });
+  }
+  // Lush pine & sakura crown along the Hub Caldera Rim hills (creates rich Spirited-Away skyline!)
+  for (let i = 0; i < 160; i++) {
+    const ang = (i / 160) * TAU + (rng() - 0.5) * 0.04;
+    const rad = 84 + rng() * 76;
+    const x = Math.cos(ang) * rad, z = Math.sin(ang) * rad;
+    if (samplePathMask(x, z) > 0.12) continue;
+    if (isNearInnerLandmark(x, z, 9.5)) continue;
+    if (SQUISHIES.some(s => dist2(x, z, s.x, s.z) < 10)) continue;
+    const gy = terrainY(x, z);
+    if (gy < WATER_Y + 0.8) continue;
+    const s = 1.05 + rng() * 0.72;
+    if (i % 3 === 0) sakuraPos.push({ x, z, s });
+    else hubPinePos.push({ x, z, y: gy, s: s * 1.18, yaw: rng() * TAU });
+  }
+  // Intentional Blossom Avenue sakura tunnels lining Meadow Road (ROADS[0])!
+  const canPlaceProp = (x, z, minWater = 0.55, maxPath = 0.16, lmPad = 8.5, sqPad = 9.5) => {
+    if (dist2(x, z, 0, 0) < 80) return false;
+    if (samplePathMask(x, z) > maxPath) return false;
+    if (terrainY(x, z) < WATER_Y + minWater) return false;
+    if (isNearInnerLandmark(x, z, lmPad)) return false;
+    if (SQUISHIES.some(s => dist2(x, z, s.x, s.z) < sqPad)) return false;
+    return true;
+  };
+  const tooClose = (list, x, z, minD) => {
+    for (let i = 0; i < list.length; i++) {
+      if (dist2(x, z, list[i].x, list[i].z) < minD) return true;
+    }
+    return false;
+  };
+  {
+    const mPts = WORLD_LAYOUT.ROADS[0].pts;
+    for (let seg = 2; seg < mPts.length - 1; seg++) {
+      const [x0, z0] = mPts[seg], [x1, z1] = mPts[seg + 1];
+      const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz) || 1;
+      const nx = -dz / len, nz = dx / len;
+      const count = Math.max(2, Math.floor(len / 15));
+      for (let k = 0; k < count; k++) {
+        const f = (k + 0.5) / count;
+        for (const side of [-1, 1]) {
+          const off = 11.8 + rng() * 5.2;
+          const x = x0 + dx * f + nx * side * off;
+          const z = z0 + dz * f + nz * side * off;
+          if (!canPlaceProp(x, z, 0.55, 0.18, 8.0, 9.5)) continue;
+          if (biomeAt(x, z) !== 'meadow' || tooClose(sakuraPos, x, z, 6.2)) continue;
+          sakuraPos.push({ x, z, s: 1.05 + rng() * 0.52 });
+        }
+      }
+    }
+    // Curated Sakura Rings framing Heart Island Lake & both Meadow Sakura Shrines!
+    for (const [cx, cz, rMin, rMax, n] of [
+      [-355, -115, 30, 46, 22], // Heart Island Lake blossom rim
+      [-318, -82,  11, 22, 10], // Lake Shrine blossom backdrop
+      [-245, 42,   11, 24, 10]  // Waystone Garden Shrine grove
+    ]) {
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * TAU + (rng() - 0.5) * 0.25;
+        const rad = rMin + rng() * (rMax - rMin);
+        const x = cx + Math.cos(a) * rad, z = cz + Math.sin(a) * rad;
+        if (!canPlaceProp(x, z, 0.55, 0.18, 8.0, 9.0)) continue;
+        if (biomeAt(x, z) !== 'meadow' || tooClose(sakuraPos, x, z, 5.8)) continue;
+        sakuraPos.push({ x, z, s: 1.02 + rng() * 0.58 });
+      }
+    }
+  }
+
+  // B. Curated Coastal, Marsh & Canyon Landmark Framing Groves!
+  // Sunset Sparkle Lagoon: lush palm clusters framing the 3 Beach Cabanas, Sunny's Cove & Golden Crescent Bay
+  for (const [cx, cz, rMin, rMax, n] of [
+    [248, -32, 10, 22, 10], // Cabana 1 oasis
+    [292, 72,  10, 22, 10], // Cabana 2 oasis
+    [208, 22,  10, 22, 10], // Cabana 3 oasis
+    [185, -8,  10, 24, 10], // Sunny's camp & East Bridge landing
+    [342, 18,  52, 72, 26], // Golden Crescent Bay shoreline palms
+    [388, 28,  10, 18, 6]   // Sunset Island palms
+  ]) {
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * TAU + (rng() - 0.5) * 0.28;
+      const rad = rMin + rng() * (rMax - rMin);
+      const x = cx + Math.cos(a) * rad, z = cz + Math.sin(a) * rad;
+      if (!canPlaceProp(x, z, 0.42, 0.18, 7.5, 8.5)) continue;
+      if (biomeAt(x, z) !== 'lagoon' || tooClose(palmPos, x, z, 5.2)) continue;
+      palmPos.push({ x, z, s: 0.96 + rng() * 0.62 });
+    }
+  }
+  // Neon Slime Marsh: fairytale bioluminescent mushroom rings around all 3 Mushroom Cottages & Pip's Clearing
+  for (const [cx, cz, rMin, rMax, n] of [
+    [-62, 245, 9, 22, 14], // Cottage 1 fairytale ring
+    [48,  265, 9, 22, 14], // Cottage 2 fairytale ring
+    [28,  358, 9, 22, 14], // Cottage 3 fairytale ring
+    [-24, 245, 11, 24, 10] // Pip's luminous marsh clearing
+  ]) {
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * TAU + (rng() - 0.5) * 0.25;
+      const rad = rMin + rng() * (rMax - rMin);
+      const x = cx + Math.cos(a) * rad, z = cz + Math.sin(a) * rad;
+      if (!canPlaceProp(x, z, 0.42, 0.18, 7.0, 8.5)) continue;
+      if (biomeAt(x, z) !== 'marsh' || tooClose(shroomPos, x, z, 4.6)) continue;
+      shroomPos.push({ x, z, s: 0.78 + rng() * 0.44 });
+    }
+  }
+  // Crystal Glow Cavern: crystalline outcrops flanking the 3 Crystal Arches, Cavern Waystone & Chimes Shore
+  for (const [cx, cz, rMin, rMax, n] of [
+    [22.0, -257.5, 10, 22, 12], // Crystal Arch 1 outcrops
+    [15.0, -290.0, 10, 22, 12], // Crystal Arch 2 outcrops
+    [5.0,  -339.0, 10, 22, 12], // Crystal Arch 3 outcrops
+    [26.0, -240.0, 11, 24, 10], // Cavern Waystone prism garden
+    [-74.0, -264.0, 28, 42, 16] // Chimes Island lagoon rim
+  ]) {
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * TAU + (rng() - 0.5) * 0.25;
+      const rad = rMin + rng() * (rMax - rMin);
+      const x = cx + Math.cos(a) * rad, z = cz + Math.sin(a) * rad;
+      if (!canPlaceProp(x, z, 0.45, 0.18, 7.5, 9.0)) continue;
+      if (biomeAt(x, z) !== 'cavern' || tooClose(crystalPos, x, z, 5.2)) continue;
+      crystalPos.push({ x, z, s: 0.95 + rng() * 0.68 });
+    }
+  }
+
+  // C. Organic Clustered Inner-Biome Groves (Meadow ~360 Sakura, Lagoon ~220 Palms, Marsh ~220 Shrooms, Cavern ~200 Crystals!)
+  const populateBiomeGrove = (targetBiome, list, targetCount, bounds, groveCount, minSpace, scaleFn) => {
+    const [xMin, xMax, zMin, zMax] = bounds;
+    // First create lush multi-tree organic grove clusters so biomes have rich groves & sunny clearings!
+    for (let g = 0; g < groveCount && list.length < targetCount; g++) {
+      let gx = 0, gz = 0, found = false;
+      for (let t = 0; t < 24; t++) {
+        const cx = xMin + rng() * (xMax - xMin);
+        const cz = zMin + rng() * (zMax - zMin);
+        if (biomeAt(cx, cz) === targetBiome && terrainY(cx, cz) > WATER_Y + 0.5 && samplePathMask(cx, cz) < 0.15) {
+          gx = cx; gz = cz; found = true; break;
+        }
+      }
+      if (!found) continue;
+      const perGrove = Math.min(14, targetCount - list.length);
+      for (let k = 0; k < perGrove * 3 && list.length < targetCount; k++) {
+        const a = rng() * TAU, rad = 4.0 + Math.pow(rng(), 0.72) * 38.0;
+        const x = gx + Math.cos(a) * rad, z = gz + Math.sin(a) * rad;
+        if (biomeAt(x, z) !== targetBiome) continue;
+        if (!canPlaceProp(x, z, 0.45, 0.16, 8.2, 9.2)) continue;
+        if (tooClose(list, x, z, minSpace)) continue;
+        list.push({ x, z, s: scaleFn() });
+      }
+    }
+    // Fill any remaining budget cleanly across the biome's dry terrain
+    for (let i = 0; i < 1800 && list.length < targetCount; i++) {
+      const x = xMin + rng() * (xMax - xMin);
+      const z = zMin + rng() * (zMax - zMin);
+      if (biomeAt(x, z) !== targetBiome) continue;
+      if (!canPlaceProp(x, z, 0.45, 0.16, 8.2, 9.2)) continue;
+      if (tooClose(list, x, z, minSpace)) continue;
+      list.push({ x, z, s: scaleFn() });
+    }
+  };
+  populateBiomeGrove('meadow', sakuraPos, 360, [-610, -165, -335, 315], 18, 5.6, () => 0.92 + rng() * 0.66);
+  populateBiomeGrove('lagoon', palmPos,   220, [130, 650, -340, 330],   14, 5.0, () => 0.92 + rng() * 0.66);
+  populateBiomeGrove('marsh',  shroomPos, 220, [-300, 290, 115, 465],   14, 4.6, () => 0.76 + rng() * 0.42);
+  populateBiomeGrove('cavern', crystalPos, 200, [-320, 330, -485, -150], 14, 5.2, () => 0.92 + rng() * 0.68);
+  if (hubPinePos.length) {
+    mountInstancedWorldProp(scene, 'prop_pine_tree', hubPinePos, { yOffset: -0.26, windSway: 0.10 });
+    hubPinePos.forEach(p => {
+      colApi?.registerStatic?.({
+        kind: 'circle', x: p.x, z: p.z, r: 0.72 * p.s,
+        baseY: p.y - 0.5, topY: p.y + 6.5 * p.s, jumpable: false, camBlock: true, tag: 'caldera_pine'
+      });
+    });
   }
   sakuraPos.forEach(p => {
     const gy = terrainY(p.x, p.z);
@@ -1707,9 +2261,11 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
     leafCards.receiveShadow = true;
 
     const canopyTints = ['#ffb3c6', '#ffc8dd', '#ffd6e5', '#ff9ebb'];
+    const sakuraGlbPlacements = [];
     sakuraPos.forEach((p, i) => {
       const y = terrainY(p.x, p.z);
       const yaw = rng() * TAU;
+      sakuraGlbPlacements.push({ x: p.x, y, z: p.z, yaw, s: p.s * 1.06 });
       dummy.position.set(p.x, y, p.z);
       dummy.scale.setScalar(p.s);
       dummy.rotation.set(0, yaw, 0);
@@ -1746,9 +2302,14 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
     if (leafCards.instanceColor) leafCards.instanceColor.needsUpdate = true;
     leafCards.computeBoundingSphere();
     scene.add(trk, leafCards);
+    mountInstancedWorldProp(scene, 'prop_sakura_tree', sakuraGlbPlacements, {
+      yOffset: -0.26,
+      windSway: 0.14,
+      fallbackMeshes: [trk, leafCards]
+    });
 
-    // Falling Sakura Petals (THREE.Points, 1 call, 320 petals)
-    petalMax = 320;
+    // Falling Sakura Petals (THREE.Points, 1 call, 420 petals)
+    petalMax = 420;
     petalGeo = new THREE.BufferGeometry();
     const pPos = new Float32Array(petalMax * 3);
     const pSeed = new Float32Array(petalMax * 4);
@@ -1772,18 +2333,15 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
     petalGeo.setAttribute('aSeed', new THREE.BufferAttribute(pSeed, 4));
     petalGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
 
-    const petalUniforms = THREE.UniformsUtils.merge([
-      THREE.UniformsLib.fog,
-      { uTime: windUniforms.uTime, uMap: { value: makePetalParticleTex() } }
-    ]);
-    petalPoints = new THREE.Points(
-      petalGeo,
-      new THREE.ShaderMaterial({
+    const petalMat = new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: false,
         fog: true,
         vertexColors: true,
-        uniforms: petalUniforms,
+        uniforms: THREE.UniformsUtils.merge([
+          THREE.UniformsLib.fog,
+          { uTime: windUniforms.uTime, uMap: { value: null } }
+        ]),
         vertexShader: `
           #include <fog_pars_vertex>
           uniform float uTime;
@@ -1824,8 +2382,9 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
             #include <fog_fragment>
           }
         `
-      })
-    );
+      });
+    bindSafeImageUniform(petalMat.uniforms.uMap, './assets/capy/textures/vfx_petal.png');
+    petalPoints = new THREE.Points(petalGeo, petalMat);
     petalPoints.frustumCulled = false;
     petalPoints.renderOrder = 3;
     scene.add(petalPoints);
@@ -1904,9 +2463,11 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
     fronds.receiveShadow = true;
 
     const frondTints = ['#5fd18e', '#76dc85', '#4ec492'];
+    const palmGlbPlacements = [];
     palmPos.forEach((p, i) => {
       const y = terrainY(p.x, p.z);
       const yaw = rng() * TAU;
+      palmGlbPlacements.push({ x: p.x, y, z: p.z, yaw, s: p.s * 1.05 });
       dummy.position.set(p.x, y, p.z);
       dummy.scale.setScalar(p.s);
       dummy.rotation.set(0, yaw, 0);
@@ -1948,6 +2509,11 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
     fronds.computeBoundingSphere();
     scene.add(palmTrk, cocoInst, fronds);
     staticReflectionSkips.push(cocoInst);
+    mountInstancedWorldProp(scene, 'prop_palm_tree', palmGlbPlacements, {
+      yOffset: -0.24,
+      windSway: 0.16,
+      fallbackMeshes: [palmTrk, cocoInst, fronds]
+    });
   }
 
   // 3. BIOLUMINESCENT MARSH MUSHROOMS (1 InstancedMesh, glowing underside gills + satin pastel cap)
@@ -1978,16 +2544,25 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
     shroomInst = new THREE.InstancedMesh(shroomGeo, shroomMat, shroomPos.length);
     shroomInst.castShadow = true;
     shroomInst.receiveShadow = true;
+    const shroomGlbPlacements = [];
     shroomPos.forEach((p, i) => {
-      dummy.position.set(p.x, terrainY(p.x, p.z), p.z);
+      const sy = terrainY(p.x, p.z);
+      const yaw = rng() * TAU;
+      const rx = rand(-0.08, 0.08), rz = rand(-0.08, 0.08);
+      shroomGlbPlacements.push({ x: p.x, y: sy, z: p.z, yaw, rotX: rx, rotZ: rz, s: p.s * 1.06 });
+      dummy.position.set(p.x, sy, p.z);
       dummy.scale.setScalar(p.s);
-      dummy.rotation.set(rand(-0.08, 0.08), rng() * TAU, rand(-0.08, 0.08));
+      dummy.rotation.set(rx, yaw, rz);
       dummy.updateMatrix();
       shroomInst.setMatrixAt(i, dummy.matrix);
     });
     shroomInst.instanceMatrix.needsUpdate = true;
     shroomInst.computeBoundingSphere();
     scene.add(shroomInst);
+    mountInstancedWorldProp(scene, 'prop_mushroom', shroomGlbPlacements, {
+      emissive: '#ff9ebb', emissiveIntensity: 0.08,
+      fallbackMeshes: [shroomInst]
+    });
   }
 
   // 4. CAVERN CRYSTALS (Iridescent Fresnel Quartz — transmission=0 avoids hidden 2nd opaque pass!)
@@ -2027,16 +2602,26 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
     crystalInst = new THREE.InstancedMesh(crystalGeo, crystalMat, crystalPos.length);
     crystalInst.castShadow = true;
     crystalInst.receiveShadow = true;
+    const crystalGlbPlacements = [];
     crystalPos.forEach((p, i) => {
-      dummy.position.set(p.x, terrainY(p.x, p.z), p.z);
+      const cy = terrainY(p.x, p.z);
+      const yaw = rng() * TAU;
+      const rx = rand(-0.14, 0.14), rz = rand(-0.14, 0.14);
+      crystalGlbPlacements.push({ x: p.x, y: cy, z: p.z, yaw, rotX: rx, rotZ: rz, s: p.s * 1.08 });
+      dummy.position.set(p.x, cy, p.z);
       dummy.scale.setScalar(p.s);
-      dummy.rotation.set(rand(-0.14, 0.14), rng() * TAU, rand(-0.14, 0.14));
+      dummy.rotation.set(rx, yaw, rz);
       dummy.updateMatrix();
       crystalInst.setMatrixAt(i, dummy.matrix);
     });
     crystalInst.instanceMatrix.needsUpdate = true;
     crystalInst.computeBoundingSphere();
     scene.add(crystalInst);
+    mountInstancedWorldProp(scene, 'prop_crystal_cluster', crystalGlbPlacements, {
+      roughness: 0.28, metalness: 0.06,
+      emissive: '#48bfe3', emissiveIntensity: 0.24,
+      fallbackMeshes: [crystalInst]
+    });
   }
 
   // 5. SCULPTED MOSSY BOULDERS (2 Instanced Variations ~80 total, Triplanar Rock + Biome Moss)
@@ -2122,21 +2707,32 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
     };
 
     const rockPlacements = [];
-    for (let i = 0; i < 240 && rockPlacements.length < 80; i++) {
-      const rx = rng() * 246 - 123, rz = rng() * 206 - 103;
-      if (dist2(rx, rz, 0, 0) < 16 || dist2(rx, rz, -18, -8) < 9 || dist2(rx, rz, 0, -102) < 18) continue;
-      if (Math.abs(rz - 3) < 6.5 && rx > -82 && rx < 72) continue;
-      if (Math.abs(rx) < 6.5 && rz > -98 && rz < 74) continue;
-      if (SQUISHIES.some(s => dist2(rx, rz, s.x, s.z) < 5.5)) continue;
-      if (isNearInnerLandmark(rx, rz, 5.5)) continue;
+    // Intentional mossy cliff boulders flanking the Twin Ryokan Waterfalls!
+    for (const [rx, rz, sx, sy, sz] of [
+      [-12.2, -25.0, 1.5, 1.3, 1.4], [12.2, -25.0, 1.5, 1.3, 1.4],
+      [-24.2, -26.5, 2.0, 1.9, 1.8], [24.2, -26.5, 2.0, 1.9, 1.8],
+      [-14.2, -35.5, 2.2, 2.0, 1.9], [14.2, -35.5, 2.2, 2.0, 1.9],
+      [-26.5, -34.5, 2.3, 2.2, 2.0], [26.5, -34.5, 2.3, 2.2, 2.0]
+    ]) {
+      rockPlacements.push({ x: rx, y: terrainY(rx, rz) - 0.18, z: rz, yaw: rng() * TAU, sx, sy, sz });
+    }
+    for (let i = 0; i < 1400 && rockPlacements.length < 340; i++) {
+      const inner = i < 550;
+      const rx = inner ? (rng() * 960 - 480) : (rng() * 2140 - 1070);
+      const rz = inner ? (rng() * 860 - 430) : (rng() * 1940 - 970);
+      if (dist2(rx, rz, 0, 0) < 26 || samplePathMask(rx, rz) > 0.18) continue;
+      if (SQUISHIES.some(s => dist2(rx, rz, s.x, s.z) < 7.0)) continue;
+      if (isNearInnerLandmark(rx, rz, 7.0)) continue;
+      const ry = terrainY(rx, rz);
+      if (ry < WATER_Y - 0.1) continue;
       rockPlacements.push({
         x: rx,
-        y: terrainY(rx, rz) + 0.05,
+        y: ry + 0.05,
         z: rz,
         yaw: rng() * TAU,
-        sx: 0.75 + rng() * 1.15,
-        sy: 0.52 + rng() * 0.62,
-        sz: 0.75 + rng() * 1.10
+        sx: 0.85 + rng() * 1.45,
+        sy: 0.62 + rng() * 0.82,
+        sz: 0.85 + rng() * 1.40
       });
     }
     const half = Math.ceil(rockPlacements.length / 2);
@@ -2155,10 +2751,15 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
       inst.computeBoundingSphere();
       return inst;
     };
-    scene.add(
-      makeRockMesh(makeDisplacedBoulderGeo(1.7), rockPlacements.slice(0, half)),
-      makeRockMesh(makeDisplacedBoulderGeo(9.3), rockPlacements.slice(half))
-    );
+    const rockMeshA = makeRockMesh(makeDisplacedBoulderGeo(1.7), rockPlacements.slice(0, half));
+    const rockMeshB = makeRockMesh(makeDisplacedBoulderGeo(9.3), rockPlacements.slice(half));
+    scene.add(rockMeshA, rockMeshB);
+    mountInstancedWorldProp(scene, 'prop_mossy_boulder_a', rockPlacements.slice(0, half), {
+      scaleMul: 1.05, yOffset: -0.20, fallbackMeshes: [rockMeshA]
+    });
+    mountInstancedWorldProp(scene, 'prop_mossy_boulder_b', rockPlacements.slice(half), {
+      scaleMul: 1.05, yOffset: -0.20, fallbackMeshes: [rockMeshB]
+    });
     rockPlacements.forEach(r => {
       const rr = Math.max(r.sx, r.sz) * 1.02;
       const gy = r.y - 0.05;
@@ -2171,20 +2772,20 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
     });
   }
 
-  // 6. SUBSURFACE PBR WRAPPING GRASS CARPET (12,000 Curved 4-Blade Tufts, 128m x 128m Organic Radial Tile)
+  // 6. VELVETY PIXAR CLOVER-MEADOW GRASS CARPET (12,000 Lush Curved 5-Blade Tufts, Clean Around Stone Paths!)
   const tuftCount = 12000;
   const blades = [];
-  for (let b = 0; b < 4; b++) {
-    const bg = new THREE.PlaneGeometry(0.15, 1.06, 1, 3);
-    bg.translate(0, 0.53, 0);
+  for (let b = 0; b < 5; b++) {
+    const bg = new THREE.PlaneGeometry(0.22, 0.64, 1, 3);
+    bg.translate(0, 0.32, 0);
     const bp = bg.attributes.position;
     for (let k = 0; k < bp.count; k++) {
-      const h = bp.getY(k) / 1.06;
-      bp.setX(k, bp.getX(k) * (1.0 - h * 0.92));
-      bp.setZ(k, h * h * 0.24);
+      const h = bp.getY(k) / 0.64;
+      bp.setX(k, bp.getX(k) * (1.0 - Math.pow(h, 1.35) * 0.90));
+      bp.setZ(k, h * h * 0.28);
     }
-    bg.rotateY((b / 4) * TAU + (b % 2) * 0.28);
-    bg.translate(Math.cos(b * 1.57) * 0.08, 0, Math.sin(b * 1.57) * 0.08);
+    bg.rotateY((b / 5) * TAU + (b % 2) * 0.24);
+    bg.translate(Math.cos(b * 1.256) * 0.11, 0, Math.sin(b * 1.256) * 0.11);
     bg.computeVertexNormals();
     blades.push({ geo: bg });
   }
@@ -2199,36 +2800,36 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
   }
   mergedGrassGeo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seedArr, 3));
 
+  const { biomeColorTex: grassBiomeColTex } = getContinentTextures();
   const gMat = new THREE.MeshStandardMaterial({
     color: '#ffffff',
-    roughness: 0.56,
+    roughness: 0.76,
     metalness: 0.0,
     side: THREE.DoubleSide
   });
-  gMat.customProgramCacheKey = () => 'pbr_sss_grass_v3';
+  gMat.customProgramCacheKey = () => 'pbr_sss_grass_v4';
   gMat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = windUniforms.uTime;
     shader.uniforms.uPlayerPos = windUniforms.uPlayerPos;
     shader.uniforms.uSingWave = windUniforms.uSingWave;
     shader.uniforms.uSlideBoost = windUniforms.uSlideBoost;
     shader.uniforms.uHeightMap = { value: heightTex };
+    shader.uniforms.uBiomeColorMap = { value: grassBiomeColTex };
     shader.uniforms.uWorldSize = { value: new THREE.Vector2(WORLD_W, WORLD_D) };
-    shader.uniforms.uMarshCode = { value: BIOME_CODE_BY_ID.marsh ?? 2 };
-    shader.uniforms.uForestCode = { value: BIOME_CODE_BY_ID.forest ?? 5 };
-    shader.uniforms.uHillsCode = { value: BIOME_CODE_BY_ID.hills ?? 6 };
-    shader.uniforms.uPeaksCode = { value: BIOME_CODE_BY_ID.peaks ?? 8 };
-    shader.uniforms.uCanyonCode = { value: BIOME_CODE_BY_ID.canyon ?? 10 };
+    shader.uniforms.uMarshCode = { value: BIOME_CODE_BY_ID.marsh ?? 3 };
     shader.vertexShader = `
       uniform float uTime;
       uniform vec3 uPlayerPos;
       uniform vec4 uSingWave;
       uniform float uSlideBoost;
       uniform sampler2D uHeightMap;
+      uniform sampler2D uBiomeColorMap;
       uniform vec2 uWorldSize;
       attribute vec3 aSeed;
       varying float vBladeH;
       varying float vBiomeCode;
       varying float vHueShift;
+      varying vec3 vGroundTint;
       varying vec3 vGrassNormV;
       varying vec3 vGrassSunV;
     ` + shader.vertexShader
@@ -2250,13 +2851,14 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
          float tuftRot = tuftHash * 6.2831853;
          float cRot = cos(tuftRot);
          float sRot = sin(tuftRot);
-         float tuftScaleXZ = 0.84 + fract(tuftHash * 17.31) * 0.48;
+         float tuftScaleXZ = 0.88 + fract(tuftHash * 17.31) * 0.52;
          transformed.xz *= tuftScaleXZ;
          transformed.xz = vec2(transformed.x * cRot - transformed.z * sRot, transformed.x * sRot + transformed.z * cRot);
          float tile = 128.0;
          vec2 worldXZ = mod(baseXZ - uPlayerPos.xz + tile * 0.5, tile) - tile * 0.5 + uPlayerPos.xz;
          vec2 hUv = clamp(worldXZ / uWorldSize + 0.5, 0.0, 1.0);
          vec4 hSample = texture2D(uHeightMap, hUv);
+         vGroundTint = texture2D(uBiomeColorMap, hUv).rgb;
          vec2 hSnapUv = clamp((floor(hUv * 1024.0) + 0.5) / 1024.0, 0.0, 1.0);
          vBiomeCode = floor(texture2D(uHeightMap, hSnapUv).g * 10.0 + 0.5);
          float groundY = hSample.r;
@@ -2265,9 +2867,10 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
          vHueShift = aSeed.x;
          float edgeDist = length(worldXZ - uPlayerPos.xz) + (fract(tuftHash * 19.7) - 0.5) * 14.0;
          float edgeTaper = 1.0 - smoothstep(38.0, 60.0, edgeDist);
-         float inPavilion = length(worldXZ - vec2(-18.0, -8.0)) < 5.3 ? 1.0 : 0.0;
-         float hide = (groundY < ${WATER_Y.toFixed(2)} + 0.35 || grassMask < 0.35 || pathMask > 0.45 || length(worldXZ) < 12.5 || inPavilion > 0.5 || edgeTaper <= 0.02) ? 0.0 : 1.0;
-         float h = clamp(position.y / 1.06, 0.0, 1.0);
+         float inPavilion = length(worldXZ - vec2(${WORLD_LAYOUT.MIMI_PAVILION.x.toFixed(1)}, ${WORLD_LAYOUT.MIMI_PAVILION.z.toFixed(1)})) < 6.4 ? 1.0 : 0.0;
+         float inRyokan = (abs(worldXZ.x) < 13.0 && abs(worldXZ.y - (${WORLD_LAYOUT.RYOKAN.z.toFixed(1)})) < 9.5) ? 1.0 : 0.0;
+         float hide = (groundY < ${WATER_Y.toFixed(2)} + 0.35 || grassMask < 0.36 || pathMask > 0.24 || length(worldXZ) < 17.5 || inPavilion > 0.5 || inRyokan > 0.5 || edgeTaper <= 0.02) ? 0.0 : 1.0;
+         float h = clamp(position.y / 0.64, 0.0, 1.0);
          vBladeH = h;
          transformed.y *= aSeed.y * (0.9 + 0.25 * fract(tuftHash * 7.13)) * edgeTaper;
          float gust = sin(uTime * 2.2 + worldXZ.x * 0.18 + worldXZ.y * 0.15) * 0.26
@@ -2299,36 +2902,19 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
       );
     shader.fragmentShader = `
       uniform float uMarshCode;
-      uniform float uForestCode;
-      uniform float uHillsCode;
-      uniform float uPeaksCode;
-      uniform float uCanyonCode;
       varying float vBladeH;
       varying float vBiomeCode;
       varying float vHueShift;
+      varying vec3 vGroundTint;
       varying vec3 vGrassNormV;
       varying vec3 vGrassSunV;
     ` + shader.fragmentShader
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-         float wMarsh = step(abs(vBiomeCode - uMarshCode), 0.25);
-         float wForest = step(abs(vBiomeCode - uForestCode), 0.25);
-         float wHills = step(abs(vBiomeCode - uHillsCode), 0.25);
-         float wPeaks = step(abs(vBiomeCode - uPeaksCode), 0.25);
-         float wCanyon = step(abs(vBiomeCode - uCanyonCode), 0.25);
-         vec3 rootCol = vec3(0.16, 0.29, 0.08);
-         vec3 tipCol  = vec3(0.42, 0.58, 0.19);
-         rootCol = mix(rootCol, vec3(0.28, 0.16, 0.44), wMarsh);
-         tipCol  = mix(tipCol,  vec3(0.64, 0.45, 0.78), wMarsh);
-         rootCol = mix(rootCol, vec3(0.08, 0.24, 0.11), wForest);
-         tipCol  = mix(tipCol,  vec3(0.24, 0.52, 0.26), wForest);
-         rootCol = mix(rootCol, vec3(0.22, 0.34, 0.11), wHills);
-         tipCol  = mix(tipCol,  vec3(0.50, 0.64, 0.25), wHills);
-         rootCol = mix(rootCol, vec3(0.16, 0.32, 0.24), wPeaks);
-         tipCol  = mix(tipCol,  vec3(0.56, 0.72, 0.58), wPeaks);
-         rootCol = mix(rootCol, vec3(0.20, 0.30, 0.14), wCanyon);
-         tipCol  = mix(tipCol,  vec3(0.54, 0.60, 0.28), wCanyon);
+         // Seamlessly derive lush grass root & sunlit tip colors directly from the blended continent ground albedo!
+         vec3 rootCol = vGroundTint * 0.52;
+         vec3 tipCol  = clamp(vGroundTint * 1.38 + vec3(0.06, 0.08, -0.02), vec3(0.0), vec3(1.12));
          tipCol += vec3(vHueShift * 0.04, vHueShift * 0.03, -vHueShift * 0.02);
          diffuseColor.rgb *= mix(rootCol, tipCol, pow(max(vBladeH, 0.0001), 0.72));`
       )
@@ -2364,20 +2950,21 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
   appRef.World.grassMesh = grass;
   appRef.World.grassMaxCount = tuftCount;
 
-  // 7. STATIC GROUND DRESSING: ~850 CLOVER ROSETTES, ~650 3D WILDFLOWERS, ~480 RIVER PEBBLES
-  cloverMax = 850;
-  const cloverMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.62, side: THREE.DoubleSide });
+  // 7. STATIC GROUND DRESSING: ~1400 CLOVER ROSETTES, ~3600 3D WILDFLOWERS, ~780 RIVER PEBBLES
+  cloverMax = 1400;
+  const cloverMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.68, side: THREE.DoubleSide });
   cloverInst = new THREE.InstancedMesh(makeCloverGeo(), cloverMat, cloverMax);
   cloverInst.receiveShadow = true;
   let clPlaced = 0;
-  for (let i = 0; i < 4000 && clPlaced < cloverMax; i++) {
-    const x = rng() * 236 - 118, z = rng() * 196 - 98;
+  for (let i = 0; i < 12000 && clPlaced < cloverMax; i++) {
+    const inner = i < 4200;
+    const x = inner ? (rng() * 940 - 470) : (rng() * 2120 - 1060);
+    const z = inner ? (rng() * 820 - 410) : (rng() * 1920 - 960);
     const y = terrainY(x, z);
-    if (y < WATER_Y + 0.4 || dist2(x, z, 0, 0) < 13.5 || dist2(x, z, -18, -8) < 5.5) continue;
-    if ((Math.abs(z - 3) < 3.6 && x > -76 && x < 66) || (Math.abs(x) < 3.6 && z > -94 && z < 70)) continue;
-    if (isNearInnerLandmark(x, z, 4.2)) continue;
+    if (y < WATER_Y + 0.45 || dist2(x, z, 0, 0) < 18.0 || samplePathMask(x, z) > 0.22) continue;
+    if (isNearInnerLandmark(x, z, 5.5)) continue;
     const b = biomeAt(x, z);
-    if (b === 'cavern' || b === 'lagoon') continue;
+    if (b === 'cavern' || b === 'lagoon' || b === 'grotto' || b === 'boardwalk') continue;
     dummy.position.set(x, y + 0.02, z);
     dummy.rotation.set(0, rng() * TAU, 0);
     dummy.scale.setScalar(0.45 + rng() * 0.45);
@@ -2393,7 +2980,7 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
   cloverInst.computeBoundingSphere();
   scene.add(cloverInst);
 
-  flowerMax = 2400;
+  flowerMax = 3600;
   const flowerMat = new THREE.MeshStandardMaterial({
     color: '#ffffff',
     vertexColors: true,
@@ -2433,19 +3020,27 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
   flowerInst = new THREE.InstancedMesh(makeWildflowerGeo(), flowerMat, flowerMax);
   flowerInst.receiveShadow = true;
   const flColors = ['#e8669b', '#ff85b3', '#fff7f9', '#f7d165', '#f272a8'];
+  const flowerGlbPlacements = [];
   let flPlaced = 0;
-  for (let i = 0; i < 12000 && flPlaced < flowerMax; i++) {
-    const x = rng() * 240 - 120, z = rng() * 200 - 100, y = terrainY(x, z);
-    if (y < WATER_Y + 0.35 || dist2(x, z, 0, 0) < 13.5 || dist2(x, z, -18, -8) < 5.5) continue;
-    if ((Math.abs(z - 3) < 3.8 && x > -76 && x < 66) || (Math.abs(x) < 3.8 && z > -94 && z < 70)) continue;
-    if (isNearInnerLandmark(x, z, 4.5)) continue;
+  for (let i = 0; i < 28000 && flPlaced < flowerMax; i++) {
+    const inner = i < 10500;
+    const x = inner ? (rng() * 960 - 480) : (rng() * 2120 - 1060);
+    const z = inner ? (rng() * 840 - 420) : (rng() * 1920 - 960);
+    const y = terrainY(x, z);
+    if (y < WATER_Y + 0.40 || dist2(x, z, 0, 0) < 18.5 || samplePathMask(x, z) > 0.22) continue;
+    if (isNearInnerLandmark(x, z, 5.5)) continue;
     const b = biomeAt(x, z);
-    if (b === 'cavern' || b === 'lagoon') continue;
-    const patchWave = Math.sin(x * 0.13 + 0.4) * Math.cos(z * 0.13 - 0.3);
-    if (patchWave < -0.18 && rng() < 0.72) continue;
+    if (b === 'cavern' || b === 'lagoon' || b === 'grotto' || b === 'boardwalk') continue;
+    const patchWave = Math.sin(x * 0.065 + 0.4) * Math.cos(z * 0.065 - 0.3);
+    if (patchWave < -0.15 && rng() < 0.70) continue;
+    const yaw = rng() * TAU;
+    const sc = 0.90 + rng() * 0.78;
+    if (flowerGlbPlacements.length < 1900 && flPlaced % 2 === 0) {
+      flowerGlbPlacements.push({ x, y, z, yaw, s: sc * 1.20 });
+    }
     dummy.position.set(x, y, z);
-    dummy.rotation.set(rand(-0.08, 0.08), rng() * TAU, rand(-0.08, 0.08));
-    dummy.scale.setScalar(0.85 + rng() * 0.72);
+    dummy.rotation.set(rand(-0.08, 0.08), yaw, rand(-0.08, 0.08));
+    dummy.scale.setScalar(sc);
     dummy.updateMatrix();
     flowerInst.setMatrixAt(flPlaced, dummy.matrix);
     const patchColIdx = patchWave > 0.22 ? (flPlaced % 3 === 0 ? 2 : flPlaced % 2) : (flPlaced % flColors.length);
@@ -2458,24 +3053,30 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
   if (flowerInst.instanceColor) flowerInst.instanceColor.needsUpdate = true;
   flowerInst.computeBoundingSphere();
   scene.add(flowerInst);
+  mountInstancedWorldProp(scene, 'prop_wildflower_cluster', flowerGlbPlacements, {
+    castShadow: false, windSway: 0.06, fallbackMeshes: [flowerInst]
+  });
 
-  const pebbleCount = 480;
+  const pebbleCount = 780;
   const pebbleInst = new THREE.InstancedMesh(
     makePebbleGeo(),
-    new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.55, metalness: 0.04 }),
+    new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.72, metalness: 0.02 }),
     pebbleCount
   );
   pebbleInst.receiveShadow = true;
   const pbCols = ['#e6dcd2', '#cfc7d9', '#dcd3c7', '#bcc8cf', '#eed9c6'];
   let pbPlaced = 0;
-  for (let i = 0; i < 6000 && pbPlaced < pebbleCount; i++) {
-    const x = rng() * 250 - 125, z = rng() * 210 - 105, y = terrainY(x, z);
-    const nearEW = Math.abs(z - 3) >= 3.6 && Math.abs(z - 3) <= 5.4 && x > -78 && x < 68;
-    const nearNS = Math.abs(x) >= 3.6 && Math.abs(x) <= 5.4 && z > -96 && z < 72;
-    const nearSpa = dist2(x, z, 0, 0) >= 11.8 && dist2(x, z, 0, 0) <= 17.5;
-    const nearShore = y >= WATER_Y - 0.1 && y <= WATER_Y + 0.62;
-    if (!(nearEW || nearNS || nearSpa || nearShore)) continue;
-    if (x >= 32 && x <= 60 && Math.abs(z - 3) < 4) continue;
+  for (let i = 0; i < 15000 && pbPlaced < pebbleCount; i++) {
+    const inner = i < 6500;
+    const x = inner ? (rng() * 920 - 460) : (rng() * 2120 - 1060);
+    const z = inner ? (rng() * 820 - 410) : (rng() * 1920 - 960);
+    const y = terrainY(x, z);
+    const pm = samplePathMask(x, z);
+    const nearRoadEdge = pm > 0.08 && pm < 0.45;
+    const nearSpa = dist2(x, z, 0, 0) >= 15.0 && dist2(x, z, 0, 0) <= 23.0;
+    const nearShore = y >= WATER_Y - 0.08 && y <= WATER_Y + 0.62;
+    if (!(nearRoadEdge || nearSpa || nearShore)) continue;
+    if (Math.abs(x - WORLD_LAYOUT.EAST_BRIDGE.x) < 15 && Math.abs(z - WORLD_LAYOUT.EAST_BRIDGE.z) < 5) continue;
     dummy.position.set(x, y + 0.01, z);
     dummy.rotation.set(rand(-0.15, 0.15), rng() * TAU, rand(-0.15, 0.15));
     dummy.scale.setScalar(0.55 + rng() * 0.9);
@@ -2491,8 +3092,8 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
   scene.add(pebbleInst);
   staticReflectionSkips.push(pebbleInst);
 
-  // 8. INSTANCED AMBIENT WILDLIFE: 36 BUTTERFLIES, 160 FIREFLIES, 16 CIRCLING BIRDS
-  const bfCount = 36;
+  // 8. INSTANCED AMBIENT WILDLIFE: 72 BUTTERFLIES, 220 FIREFLIES, 28 SOARING VALLEY BIRDS
+  const bfCount = 72;
   const bfGeo = makeButterflyGeo();
   const bfPhases = new Float32Array(bfCount);
   const bfMat = new THREE.MeshBasicMaterial({
@@ -2524,8 +3125,9 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
   const bfPalette = ['#ff85a1', '#ffd166', '#72efdd', '#c77dff', '#ffafcc', '#a0c4ff'];
   bfMeta.length = 0;
   for (let i = 0; i < bfCount; i++) {
-    const bx = rand(-110, 110), bz = rand(-90, 90);
-    const by = Math.max(terrainY(bx, bz), WATER_Y) + rand(1.4, 3.6);
+    const bx = i < 24 ? rand(-95, 95) : rand(-960, 960);
+    const bz = i < 24 ? rand(-90, 90) : rand(-860, 860);
+    const by = Math.max(terrainY(bx, bz), WATER_Y) + rand(1.4, 3.8);
     const ph = rand(0, TAU);
     bfPhases[i] = ph;
     bfMeta.push({ bx, by, bz, ph, r: rand(2.2, 6.2), spd: rand(0.55, 1.05) });
@@ -2535,8 +3137,8 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
   if (bfInst.instanceColor) bfInst.instanceColor.needsUpdate = true;
   scene.add(bfInst);
 
-  // Fireflies (160 additive twinkling motes wrapping toroidally across all 11 biomes)
-  fireflyMax = 160;
+  // Fireflies (220 additive twinkling motes wrapping toroidally across all 11 biomes)
+  fireflyMax = 220;
   fireflyGeo = new THREE.BufferGeometry();
   const ffPos = new Float32Array(fireflyMax * 3);
   const ffSeed = new Float32Array(fireflyMax * 3);
@@ -2570,7 +3172,7 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
         uWorldSize: { value: new THREE.Vector2(WORLD_W, WORLD_D) },
         uBoardwalkCode: { value: BIOME_CODE_BY_ID.boardwalk ?? 9 },
         uLagoonCode: { value: BIOME_CODE_BY_ID.lagoon ?? 3 },
-        uMap: { value: makeFireflyTex() }
+        uMap: makeFireflyTex()
       },
       vertexShader: `
         uniform float uTime;
@@ -2625,8 +3227,8 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
   fireflyPoints.renderOrder = 4;
   scene.add(fireflyPoints);
 
-  // Distant Birds (1 InstancedMesh of 16 circling birds at y ~ 34..52)
-  const birdCount = 16;
+  // Distant Birds (1 InstancedMesh of 28 circling birds soaring over the mountain valley)
+  const birdCount = 28;
   const birdGeo = makeBirdGeo();
   const birdPhases = new Float32Array(birdCount);
   const birdMat = new THREE.MeshStandardMaterial({ color: '#fff8fb', roughness: 0.7, side: THREE.DoubleSide });
@@ -2648,9 +3250,10 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
   birdInst.frustumCulled = false;
   birdMeta.length = 0;
   for (let i = 0; i < birdCount; i++) {
-    const cx = rand(-65, 65), cz = rand(-55, 55);
-    const cy = rand(34, 52);
-    const r = rand(24, 58);
+    const cx = i < 10 ? rand(-110, 110) : rand(-960, 960);
+    const cz = i < 10 ? rand(-110, 110) : rand(-860, 860);
+    const cy = rand(38, 66);
+    const r = rand(30, 82);
     const spd = rand(0.14, 0.28) * (i % 2 === 0 ? 1 : -1);
     const ph = rand(0, TAU);
     birdPhases[i] = ph;
@@ -2733,55 +3336,85 @@ export function initWorld() {
   const { G, World, Boss } = _app;
   World.particles = [];
 
-  // 1. Sculpted Bounce Slime Pads (9)
-  World.slimes = [
-    { x: -16, z: 15,  r: 2.8, col: '#ff70a6' }, { x: 16,  z: 14,  r: 2.6, col: '#70d6ff' },
-    { x: -89, z: 8,   r: 2.8, col: '#ffd166' }, { x: -104, z: 16, r: 2.8, col: '#ff70a6' },
-    { x: 8,   z: 64,  r: 3.0, col: '#80ffdb' }, { x: 20,  z: 76,  r: 3.0, col: '#c77dff' },
-    { x: 29,  z: 82,  r: 3.0, col: '#ff70a6' }, { x: -18, z: -94, r: 2.8, col: '#ff9ebb' },
-    { x: 18,  z: -94, r: 2.8, col: '#72efdd' }
-  ].map(s => {
-    const domePts = [];
-    for (let i = 10; i >= 0; i--) {
-      const t = i / 10;
-      const rr = s.r * Math.sin(t * Math.PI * 0.56);
-      const yy = Math.cos(t * Math.PI * 0.56) * s.r * 0.56 + 0.16;
-      domePts.push(new THREE.Vector2(rr, yy));
+  // 1. Sculpted Bounce Launch Blossoms (9) synced to WORLD_LAYOUT
+  World.slimes = WORLD_LAYOUT.SLIMES.map(s => {
+    // Sculpted Multi-Tiered Layered Sakura Waterlily Launch Blossom (replaces flat bathmat cushion!)
+    const parts = [];
+    const uniqueGeos = [];
+    const trackGeo = (g) => { uniqueGeos.push(g); return g; };
+    // Broad scalloped emerald lily-pad collar resting gently on ground
+    parts.push({ geo: trackGeo(new THREE.CylinderGeometry(s.r * 1.14, s.r * 1.18, 0.14, 24)), pos: [0, 0.07, 0], color: '#4c9a5e' });
+    parts.push({ geo: trackGeo(new THREE.TorusGeometry(s.r * 1.08, 0.08, 7, 24)), pos: [0, 0.14, 0], rot: [Math.PI / 2, 0, 0], color: '#3b7d4c' });
+
+    // Sculpted plump curved cupped waterlily petal geometry (smooth spoon-rounded tip)
+    const makePetalGeo = (len, wid, thick) => {
+      const g = new THREE.SphereGeometry(1, 14, 10);
+      const pAttr = g.attributes.position;
+      for (let vi = 0; vi < pAttr.count; vi++) {
+        const px = pAttr.getX(vi), py = pAttr.getY(vi), pz = pAttr.getZ(vi);
+        const u = (pz + 1) * 0.5;
+        const taper = Math.sin(Math.pow(u, 0.58) * Math.PI);
+        const cup = (px * px) * 0.22 * taper + u * u * 0.44;
+        pAttr.setXYZ(vi, px * wid * taper, py * thick * (1 - u * 0.35) + cup, u * len);
+      }
+      g.computeVertexNormals();
+      return trackGeo(g);
+    };
+    const outerPetalGeo = makePetalGeo(s.r * 0.90, s.r * 0.46, 0.16);
+    const innerPetalGeo = makePetalGeo(s.r * 0.70, s.r * 0.36, 0.15);
+    for (let p = 0; p < 10; p++) {
+      const a = (p / 10) * TAU;
+      parts.push({
+        geo: outerPetalGeo,
+        pos: [Math.cos(a) * s.r * 0.24, 0.18, Math.sin(a) * s.r * 0.24],
+        rot: [0.14, -a + Math.PI / 2, 0],
+        color: p % 2 === 0 ? '#f7a4be' : '#f089ac'
+      });
     }
-    const parts = [{ geo: new THREE.LatheGeometry(domePts, 20), color: s.col }];
-    const puffGeo = new THREE.SphereGeometry(s.r * 0.24, 8, 6);
-    for (let p = 0; p < 12; p++) {
-      const a = (p / 12) * TAU;
-      parts.push({ geo: puffGeo, pos: [Math.cos(a) * s.r * 0.94, 0.20, Math.sin(a) * s.r * 0.94], scale: [1, 0.72, 1], color: '#fff5f8' });
+    for (let p = 0; p < 8; p++) {
+      const a = ((p + 0.5) / 8) * TAU;
+      parts.push({
+        geo: innerPetalGeo,
+        pos: [Math.cos(a) * s.r * 0.22, 0.28, Math.sin(a) * s.r * 0.22],
+        rot: [-0.28, -a + Math.PI / 2, 0],
+        color: '#ffc6d8'
+      });
+    }
+    // Plump golden-yellow bouncy pollen dome + miniature raised cream-gold stamen beads
+    parts.push({ geo: trackGeo(new THREE.SphereGeometry(s.r * 0.50, 18, 12)), pos: [0, 0.34, 0], scale: [1.0, 0.68, 1.0], color: '#ffd166' });
+    const budGeo = trackGeo(new THREE.SphereGeometry(s.r * 0.088, 8, 6));
+    for (let b = 0; b < 9; b++) {
+      const a = (b / 9) * TAU;
+      const rad = b === 0 ? 0 : s.r * 0.29;
+      parts.push({ geo: budGeo, pos: [Math.cos(a) * rad, 0.72 - (b === 0 ? -0.04 : 0.06), Math.sin(a) * rad], color: '#fff3b0' });
     }
     const mergedGeo = mergeParts(parts);
-    parts.forEach(p => p.geo.dispose());
+    uniqueGeos.forEach(g => g.dispose());
     const m = new THREE.Mesh(
       mergedGeo,
-      new THREE.MeshPhysicalMaterial({
-        color: '#ffffff',
-        vertexColors: true,
-        emissive: s.col,
-        emissiveIntensity: 0.16,
-        roughness: 0.42,
-        clearcoat: 0.25,
-        clearcoatRoughness: 0.32,
-        transparent: true,
-        opacity: 0.94
-      })
+      applyCelRimShader(
+        new THREE.MeshStandardMaterial({
+          color: '#ffffff',
+          vertexColors: true,
+          emissive: '#ff9ebb',
+          emissiveIntensity: 0.10,
+          roughness: 0.56,
+          metalness: 0.02
+        }),
+        { rimStrength: 0.20 }
+      )
     );
-    m.position.set(s.x, terrainY(s.x, s.z) - 0.12, s.z);
-    m.castShadow = false;
+    const padGroup = new THREE.Group();
+    padGroup.position.set(s.x, terrainY(s.x, s.z) - 0.04, s.z);
+    m.castShadow = true;
     m.receiveShadow = true;
-    dynamicGroup.add(m);
-    return { ...s, w: 0, mesh: m };
+    padGroup.add(m);
+    dynamicGroup.add(padGroup);
+    return { ...s, w: 0, mesh: padGroup };
   });
 
-  // 2. Sculpted Magic Gate Barriers (2)
-  World.barriers = [
-    { id: 'north', x: 0, z: -34, r: 6.5, open: G.barriers.north, col: '#72efdd' },
-    { id: 'marsh', x: -38, z: 88, r: 5.5, open: G.barriers.marsh, col: '#ff70a6' }
-  ].map(b => {
+  // 2. Sculpted Magic Gate Barriers (2) synced to WORLD_LAYOUT
+  World.barriers = WORLD_LAYOUT.BARRIERS.map(b => ({ ...b, open: G.barriers[b.id] })).map(b => {
     const gy = terrainY(b.x, b.z);
     // Permanent crystal/coral gateway arch pillars flanking the barrier
     const archParts = [];
@@ -2801,6 +3434,11 @@ export function initWorld() {
     archMesh.castShadow = true;
     archParts.forEach(p => p.geo.dispose());
     dynamicGroup.add(archMesh);
+    // Swap cyan torus gateway to Blender-crafted Enchanted Stone & Crystal Archway!
+    mountHeroLandmark(dynamicGroup, 'prop_gate_arch', [b.x, gy, b.z], {
+      scale: [b.r * 0.88, b.r * 0.46, b.r * 0.48],
+      fallbackMeshes: [archMesh]
+    });
 
     const curtain = new THREE.Mesh(
       new THREE.CylinderGeometry(b.r * 0.94, b.r * 0.96, 4.6, 24, 1, true),
@@ -2838,9 +3476,10 @@ export function initWorld() {
   // 4. Musical Blossom Pads (5) — pad.mesh MUST be THREE.Mesh with .material.color & .emissiveIntensity
   const ringRimParts = [];
   const ringRimGeo = new THREE.TorusGeometry(2.15, 0.20, 6, 16);
+  const ringCenter = SQUISHIES[1];
   World.ring = Array.from({ length: 5 }, (_, i) => {
     const a = (i / 5) * TAU - Math.PI / 2;
-    const x = -72 + Math.cos(a) * 8.5, z = -12 + Math.sin(a) * 7.5;
+    const x = ringCenter.x + Math.cos(a) * 9.5, z = ringCenter.z + Math.sin(a) * 8.5;
     const col = ['#ff85a1', '#fbb1bd', '#ffd166', '#95f2d9', '#c8b6ff'][i];
     const lotusParts = [{ geo: new THREE.CylinderGeometry(1.15, 1.35, 0.34, 12) }];
     const petalGeo = new THREE.SphereGeometry(0.75, 8, 6);
@@ -2886,11 +3525,9 @@ export function initWorld() {
     { geo: tadEyeBase, pos: [0.26, 0.20, 0.56] }
   ]);
   tadEyeBase.dispose();
-  World.tads = [
-    { x: -30, z: 64, follow: false, home: G.squishies[4], col: '#80ffdb' },
-    { x: -25, z: 82, follow: false, home: G.squishies[4], col: '#ff9ebb' },
-    { x: 4,   z: 76, follow: false, home: G.squishies[4], col: '#ffd166' }
-  ].map(td => {
+  World.tads = WORLD_LAYOUT.TADPOLES.map(td => ({
+    ...td, follow: false, home: G.squishies[4]
+  })).map(td => {
     const grp = new THREE.Group();
     const body = new THREE.Mesh(
       new THREE.SphereGeometry(0.62, 12, 10),
@@ -2924,7 +3561,7 @@ export function initWorld() {
   // 6. Giant Clamshells (3) — c.mesh MUST be THREE.Mesh with .material.emissive
   const innerPearlGeo = new THREE.SphereGeometry(0.55, 14, 12);
   const innerPearlMat = new THREE.MeshPhysicalMaterial({ color: '#ffeef6', emissive: '#ffd166', emissiveIntensity: 0.22, clearcoat: 0.28, iridescence: 0.35, roughness: 0.28 });
-  World.clams = [{ x: 74, z: -20 }, { x: 90, z: -17 }, { x: 82, z: -32 }].map(c => {
+  World.clams = WORLD_LAYOUT.CLAMS.map(([x, z]) => ({ x, z })).map(c => {
     const open = G.squishies[7];
     const makeValve = () => {
       const v = new THREE.SphereGeometry(1.75, 20, 10, 0, TAU, 0, Math.PI * 0.48);
@@ -2974,7 +3611,7 @@ export function initWorld() {
   });
 
   // 7. Water Boost Rings (3) & Beach Hoops (5)
-  World.rings = [{ x: 94, z: 4 }, { x: 105, z: 10 }, { x: 115, z: 15 }].map(r => {
+  World.rings = WORLD_LAYOUT.SPEED_RINGS.map(([x, z]) => ({ x, z })).map(r => {
     const rParts = [{ geo: new THREE.TorusGeometry(2.2, 0.22, 10, 26), color: '#ffd166' }];
     const starGeo = new THREE.OctahedronGeometry(0.32, 0);
     for (let k = 0; k < 8; k++) {
@@ -2992,7 +3629,7 @@ export function initWorld() {
     return { ...r, mesh: m };
   });
 
-  World.hoops = [{ x: 82, z: 34, start: true }, { x: 89, z: 40 }, { x: 98, z: 44 }, { x: 105, z: 40 }, { x: 110, z: 50 }].map(h => {
+  World.hoops = WORLD_LAYOUT.BEACH_HOOPS.map(h => ({ ...h })).map(h => {
     const hParts = [{ geo: new THREE.TorusGeometry(2.4, 0.22, 10, 26) }];
     const flGeo = new THREE.SphereGeometry(0.30, 6, 5);
     flGeo.scale(1.1, 1.1, 0.5);
@@ -3013,7 +3650,7 @@ export function initWorld() {
   });
 
   // 8. Crystal Chimes (3) & Yuzu Buds (3)
-  World.chimes = [{ x: -35, z: -76, col: '#ff70a6' }, { x: -44, z: -72, col: '#72efdd' }, { x: -40, z: -65, col: '#ffd166' }].map(ch => {
+  World.chimes = WORLD_LAYOUT.CHIMES.map(ch => ({ ...ch })).map(ch => {
     const lit = G.squishies[10];
     const shaft = new THREE.CylinderGeometry(0.85, 0.55, 2.2, 6);
     const tipTop = new THREE.ConeGeometry(0.85, 0.75, 6); tipTop.translate(0, 1.47, 0);
@@ -3043,7 +3680,7 @@ export function initWorld() {
     return { ...ch, lit, baseY: terrainY(ch.x, ch.z) + 2.2, mesh: m };
   });
 
-  World.buds = [{ x: -14, z: -90 }, { x: 14, z: -90 }, { x: 0, z: -85 }].map(b => {
+  World.buds = WORLD_LAYOUT.BOSS_BUDS.map(([x, z]) => ({ x, z })).map(b => {
     const budParts = [];
     const fruit = new THREE.SphereGeometry(1.18, 14, 12);
     fruit.scale(1.05, 0.92, 1.05);
@@ -3077,7 +3714,7 @@ export function initWorld() {
   const pedBaseGeo = new THREE.CylinderGeometry(1.15, 1.35, 0.45, 8);
   const pedTopGeo = new THREE.CylinderGeometry(0.75, 0.95, 0.55, 8);
   const allPedParts = [];
-  const statuePositions = [[-55, -28], [-116, 40], [58, -36], [128, -14], [32, -88]];
+  const statuePositions = WORLD_LAYOUT.YUZU_STATUES;
   for (const [x, z] of statuePositions) {
     const gy = terrainY(x, z);
     allPedParts.push({ geo: pedBaseGeo, pos: [x, gy + 0.22, z], color: '#d8cfe0' });
@@ -3128,33 +3765,49 @@ export function initWorld() {
   });
   initStaticCollidersDone = true;
 
-  // 11. Dewdrop Pearls (90) — 1 InstancedMesh pearlInstMesh with .mesh { visible, position } contract
+  // 11. Dewdrop Pearls (240) — breadcrumb trails along winding roads + scenic exploration clusters!
   World.pearls = [];
   const rng = seeded(884422);
   const pearlData = [];
-  for (let i = 0; i < 90; i++) {
-    const x = rng() * 240 - 120, z = rng() * 200 - 100;
-    if (dist2(x, z, 0, 0) < 13) continue;
+  const pushPearl = (x, z, i) => {
+    if (dist2(x, z, 0, 0) < 16) return;
     const col = ['#ff9ebb', '#56cfe1', '#d0a9f5', '#ffd166'][i % 4];
     const y0 = Math.max(surfaceY(x, z), WATER_Y) + 0.85;
     const proxy = { visible: true, position: new THREE.Vector3(x, y0, z) };
     const bob = rng() * TAU;
     pearlData.push({ x, z, col, bob, proxy });
     World.pearls.push({ x, z, got: false, resp: 0, bob, col, mesh: proxy });
+  };
+  let pIdx = 0;
+  // Guide trails along our handcrafted winding roads!
+  for (const rd of WORLD_LAYOUT.ROADS) {
+    const pts = rd.pts;
+    for (let k = 0; k < pts.length - 1; k++) {
+      const [x0, z0] = pts[k], [x1, z1] = pts[k + 1];
+      const steps = Math.max(1, Math.min(4, Math.floor(Math.hypot(x1 - x0, z1 - z0) / 36)));
+      for (let s = 0; s < steps; s++) {
+        const f = (s + 0.5) / steps;
+        pushPearl(x0 + (x1 - x0) * f, z0 + (z1 - z0) * f, pIdx++);
+      }
+    }
+  }
+  for (let i = 0; i < 160; i++) {
+    const x = rng() * 980 - 490, z = rng() * 860 - 430;
+    pushPearl(x, z, pIdx++);
   }
 
   if (!pearlGeoShared) {
-    pearlGeoShared = new THREE.SphereGeometry(0.46, 14, 12);
-    pearlGeoShared.scale(1.0, 1.14, 1.0);
+    pearlGeoShared = new THREE.SphereGeometry(0.42, 18, 14);
+    pearlGeoShared.scale(1.0, 1.06, 1.0);
   }
   if (!pearlMatShared) {
     pearlMatShared = new THREE.MeshPhysicalMaterial({
       color: '#ffffff',
-      clearcoat: 0.28,
-      clearcoatRoughness: 0.28,
-      iridescence: 0.35,
-      roughness: 0.30,
-      envMapIntensity: 0.55,
+      clearcoat: 0.38,
+      clearcoatRoughness: 0.22,
+      iridescence: 0.55,
+      roughness: 0.24,
+      envMapIntensity: 0.65,
       emissive: '#ffffff',
       emissiveIntensity: 0.16
     });
@@ -3169,9 +3822,29 @@ export function initWorld() {
       );
     };
   }
+  // Delicate orbiting brushed-gold celestial star-filigree ring around every Dewdrop Pearl!
+  if (!pearlHaloGeoShared) {
+    const hParts = [
+      { geo: new THREE.TorusGeometry(0.62, 0.032, 8, 28), rot: [Math.PI / 2, 0, 0], color: '#f6c867' },
+      { geo: new THREE.OctahedronGeometry(0.11, 0), pos: [0.62, 0, 0], scale: [1.0, 1.35, 0.55], color: '#fff3b0' },
+      { geo: new THREE.OctahedronGeometry(0.085, 0), pos: [-0.62, 0, 0], scale: [1.0, 1.25, 0.55], color: '#ffd166' }
+    ];
+    pearlHaloGeoShared = mergeParts(hParts);
+    hParts.forEach(p => p.geo.dispose());
+    pearlHaloMatShared = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      color: '#ffffff',
+      emissive: '#ffd166',
+      emissiveIntensity: 0.24,
+      roughness: 0.30,
+      metalness: 0.55
+    });
+  }
   const dummy = new THREE.Object3D();
   pearlInstMesh = new THREE.InstancedMesh(pearlGeoShared, pearlMatShared, pearlData.length);
   pearlInstMesh.frustumCulled = false;
+  pearlHaloInstMesh = new THREE.InstancedMesh(pearlHaloGeoShared, pearlHaloMatShared, pearlData.length);
+  pearlHaloInstMesh.frustumCulled = false;
   pearlData.forEach((pd, i) => {
     dummy.position.copy(pd.proxy.position);
     dummy.rotation.set(0, pd.bob, 0);
@@ -3179,10 +3852,14 @@ export function initWorld() {
     dummy.updateMatrix();
     pearlInstMesh.setMatrixAt(i, dummy.matrix);
     pearlInstMesh.setColorAt(i, _tmpCol.set(pd.col));
+    dummy.rotation.set(0.32, pd.bob, -0.22);
+    dummy.updateMatrix();
+    pearlHaloInstMesh.setMatrixAt(i, dummy.matrix);
   });
   pearlInstMesh.instanceMatrix.needsUpdate = true;
   if (pearlInstMesh.instanceColor) pearlInstMesh.instanceColor.needsUpdate = true;
-  dynamicGroup.add(pearlInstMesh);
+  pearlHaloInstMesh.instanceMatrix.needsUpdate = true;
+  dynamicGroup.add(pearlInstMesh, pearlHaloInstMesh);
   rebuildReflectionSkips(_app);
 }
 
@@ -3195,6 +3872,7 @@ export function updateWorld(t, appRef = _app) {
   const { P, World } = appRef;
   if (World && !World.windUniforms) World.windUniforms = windUniforms;
   windUniforms.uTime.value = t;
+  updateWorldGlbTime(t);
   windUniforms.uPlayerPos.value.set(P.x, P.y, P.z);
   const sw = windUniforms.uSingWave.value;
   if ((P.singT || 0) > 0) {
@@ -3210,7 +3888,7 @@ export function updateWorld(t, appRef = _app) {
     windUniforms.uCamPos.value.set(P.x, P.y, P.z);
   }
 
-  // Sync Dewdrop Pearls InstancedMesh
+  // Sync Dewdrop Pearls + Celestial Gold Filigree Rings
   if (pearlInstMesh && World.pearls.length) {
     const pearls = World.pearls;
     for (let i = 0; i < pearls.length; i++) {
@@ -3220,8 +3898,14 @@ export function updateWorld(t, appRef = _app) {
       _uDummy.scale.setScalar(pr.mesh.visible ? 1 : 0);
       _uDummy.updateMatrix();
       pearlInstMesh.setMatrixAt(i, _uDummy.matrix);
+      if (pearlHaloInstMesh) {
+        _uDummy.rotation.set(0.32 + Math.sin(t * 1.8 + pr.bob) * 0.14, -(t * 1.6 + pr.bob), -0.22);
+        _uDummy.updateMatrix();
+        pearlHaloInstMesh.setMatrixAt(i, _uDummy.matrix);
+      }
     }
     pearlInstMesh.instanceMatrix.needsUpdate = true;
+    if (pearlHaloInstMesh) pearlHaloInstMesh.instanceMatrix.needsUpdate = true;
   }
 
   // Animate 36 Instanced Butterflies

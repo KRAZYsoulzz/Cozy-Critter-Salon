@@ -2,8 +2,9 @@
 // 3D KING WOBBLE BOSS (3-PHASE ENCOUNTER + CORAL GROUND TELEGRAPH SHOCKWAVES)
 // ============================================================================
 import * as THREE from 'three';
-import { clamp, lerp, lerpColor, dist2, TAU } from './config.js';
+import { clamp, lerp, lerpColor, dist2, TAU, WORLD_LAYOUT } from './config.js';
 import { smoothStep, mergeVertexParts, addEmissiveGlowShader, makeHeartShapeGeo, makeStarShapeGeo, makeTubeArc } from './npcs3d.js';
+import { loadGlbCharacter } from './glb-models.js';
 
 function buildBossJellyGeo() {
   const pts = [
@@ -154,16 +155,23 @@ export function createBoss3D(parentGroup, App) {
     group, squashPivot, jellyBodyMesh, crownAndCharmsMesh, mouthMesh, mouthGeos, dizzyHalo,
     ...tele, meshes: [jellyBodyMesh, crownAndCharmsMesh, mouthMesh],
     _cured: Boolean(Boss.cured), _hits: Boss.hits || 0, _scale: Boss.cured ? 0.62 : 1,
-    _wobbleAmp: 0, _yaw: 0, _prevT: NaN,
+    _wobbleAmp: 0, _yaw: 0, _prevT: NaN, _glb: null,
     _ai: {
-      mode: 'patrol', timer: 1.4, tx: 0, tz: -106, sx: 0, teleR: 6.5, shockT: 0, shockMax: 0.42, shockR: 6.5, shockHit: false,
-      dizzyT: 0, waveActive: false, waveR: 0, waveHit: false, wx: 0, wz: -106
+      mode: 'patrol', timer: 1.4, tx: WORLD_LAYOUT.BOSS.x, tz: WORLD_LAYOUT.BOSS.z, sx: WORLD_LAYOUT.BOSS.x, teleR: 6.5, shockT: 0, shockMax: 0.42, shockR: 6.5, shockHit: false,
+      dizzyT: 0, waveActive: false, waveR: 0, waveHit: false, wx: WORLD_LAYOUT.BOSS.x, wz: WORLD_LAYOUT.BOSS.z
     }
   };
   Boss.group = Boss.sprite = group;
   Boss.texObj = null;
   Boss.phase = Boss.cured ? 0 : 1;
   App.Boss3D = rig;
+  loadGlbCharacter('boss_king_wobble', { castShadow: true }).then(ctrl => {
+    rig._glb = ctrl;
+    squashPivot.add(ctrl.root);
+    jellyBodyMesh.visible = false;
+    crownAndCharmsMesh.visible = false;
+    mouthMesh.visible = false;
+  }).catch(() => {});
   return rig;
 }
 
@@ -216,13 +224,14 @@ function updateBossArenaWave(rig, dt, App) {
 function stepBossPhaseAI(rig, dt, t, App) {
   const { Boss, G, P } = App;
   const ai = rig._ai;
-  const near = !Boss.cured && App.state === 'play' && dist2(P.x, P.z, 0, -106) < 35;
+  const bx0 = WORLD_LAYOUT.BOSS.x, bz0 = WORLD_LAYOUT.BOSS.z;
+  const near = !Boss.cured && App.state === 'play' && dist2(P.x, P.z, bx0, bz0) < 38;
   if (!near) {
     ai.mode = 'patrol'; ai.timer = 1.2;
     ai.waveActive = false; rig.waveMesh.visible = false;
     rig.teleRing.visible = rig.teleFill.visible = false;
     Boss.phase = Boss.cured ? 0 : clamp((Boss.hits || 0) + 1, 1, 3);
-    if (Boss.cured) Boss.x = lerp(Boss.x, 0, clamp(dt * 4, 0, 1));
+    if (Boss.cured) Boss.x = lerp(Boss.x, bx0, clamp(dt * 4, 0, 1));
     return 0;
   }
   const phase = clamp((Boss.hits || 0) + 1, 1, 3);
@@ -231,11 +240,11 @@ function stepBossPhaseAI(rig, dt, t, App) {
   ai.timer -= dt;
   if (ai.mode === 'patrol') {
     rig.teleRing.visible = rig.teleFill.visible = false;
-    Boss.x = Math.sin(t * (0.95 + phase * 0.35)) * (7.5 + phase * 1.4);
+    Boss.x = bx0 + Math.sin(t * (0.95 + phase * 0.35)) * (7.5 + phase * 1.4);
     if (ai.timer <= 0) {
       ai.mode = 'telegraph'; ai.timer = windup; ai.sx = Boss.x;
-      ai.tx = clamp(P.x * 0.45 + Boss.x * 0.55, -13, 13);
-      ai.tz = clamp(-106 + Math.sin(t) * 2.5, -110, -101);
+      ai.tx = clamp(P.x * 0.45 + Boss.x * 0.55, bx0 - 13, bx0 + 13);
+      ai.tz = clamp(bz0 + Math.sin(t) * 2.5, bz0 - 4, bz0 + 5);
       ai.teleR = 5.4 + phase * 1.45;
       App.Quests?.playSfx?.('telegraph');
     }
@@ -308,5 +317,9 @@ export function updateBoss3D(t, App) {
   if (Boolean(Boss.cured) !== rig._cured) {
     rig._cured = Boolean(Boss.cured);
     rig.mouthMesh.geometry = rig._cured ? rig.mouthGeos.smile : rig.mouthGeos.hiccup;
+  }
+  if (rig._glb) {
+    rig._glb.play(Boss.cured ? 'happy' : 'idle');
+    rig._glb.update(dt);
   }
 }

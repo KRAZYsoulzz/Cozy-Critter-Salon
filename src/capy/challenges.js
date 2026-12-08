@@ -4,37 +4,58 @@
 //  • Adds Runaway Star-Wisp trials for Story Memories + 6 Guardian Totems
 // ============================================================================
 import * as THREE from 'three';
-import { TAU, clamp, lerp, dist2, COSMETICS, WATER_Y } from './config.js';
+import { TAU, clamp, lerp, dist2, COSMETICS, WATER_Y, SQUISHIES, WORLD_LAYOUT } from './config.js';
 import { SFX } from './audio.js';
+import { Input } from './input.js';
 import { burst3D } from './world.js';
 import { rescueSquishy } from './gameplay.js';
+import { initActivities } from './activities.js';
 
-export const TOTEM_DEFS = [
-  { id: 'totem_hub',       idx: 0, biome: 'hub',       x: 16,   z: 22,   name: 'Jump-Rope Blitz',      mode: 'rings',     goal: 8,  time: 28, pearls: 30, tokens: 3, xp: 75,  cos: { cat: 'hat', id: 'jacuzzi' }, col: '#56cfe1' },
-  { id: 'totem_meadow',    idx: 1, biome: 'meadow',    x: -96,  z: -16,  name: 'Turbo Sprite Tag',     mode: 'chase',     goal: 4,  time: 30, pearls: 35, tokens: 3, xp: 85,  cos: { cat: 'hat', id: 'sundae' },  col: '#ff8fab' },
-  { id: 'totem_forest',    idx: 2, biome: 'forest',    x: -288, z: -62,  name: 'Over-Under Shrine',    mode: 'overunder', goal: 9,  time: 30, pearls: 45, tokens: 4, xp: 105, cos: { cat: 'hat', id: 'wizard' },  col: '#80ed99' },
-  { id: 'totem_hills',     idx: 3, biome: 'hills',     x: -272, z: 248,  name: 'Gale-Force Scramble',  mode: 'gusts',     goal: 9,  time: 30, pearls: 50, tokens: 4, xp: 115, cos: { cat: 'hat', id: 'ramen' },   col: '#cdb4db' },
-  { id: 'totem_peaks',     idx: 4, biome: 'peaks',     x: 268,  z: -232, name: 'Frost-Boulder Dodge',  mode: 'boulders',  goal: 10, time: 30, pearls: 60, tokens: 5, xp: 135, cos: { cat: 'hat', id: 'ufo' },     col: '#72efdd' },
-  { id: 'totem_boardwalk', idx: 5, biome: 'boardwalk', x: 304,  z: 162,  name: 'Disco Spotlight Groove', mode: 'spotlight', goal: 10, time: 28, pearls: 70, tokens: 6, xp: 150, cos: { cat: 'hat', id: 'disco' },   col: '#ffd166' }
-];
+export const TOTEM_DEFS = WORLD_LAYOUT.TOTEMS;
+export { PHOTO_SPOTS, FISHING_SPOTS, FISH_CATALOG, DUCKLING_SPOTS, SHRINE_BELL_PUZZLES } from './activities.js';
 
-function makeTotemMesh(colHex) {
+function makeTotemMesh(def) {
+  const colHex = def.col || '#ffd166';
   const g = new THREE.Group();
   const baseMat = new THREE.MeshStandardMaterial({ color: '#efe6dd', roughness: 0.72 });
-  const gemMat = new THREE.MeshStandardMaterial({ color: colHex, emissive: colHex, emissiveIntensity: 0.30, roughness: 0.36 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: colHex, roughness: 0.48 });
+  const gemMat = new THREE.MeshStandardMaterial({ color: colHex, emissive: colHex, emissiveIntensity: 0.32, roughness: 0.34 });
   const goldMat = new THREE.MeshStandardMaterial({ color: '#ffd166', roughness: 0.30, metalness: 0.45 });
-  const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.25, 0.75, 8), baseMat);
-  ped.position.y = 0.38;
-  const col = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.78, 1.85, 8), baseMat);
+  const haloMat = new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: colHex, emissiveIntensity: 0.24, roughness: 0.32, metalness: 0.42 });
+
+  const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.38, 0.72, 8), baseMat);
+  ped.position.y = 0.36;
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.80, 1.88, 8), baseMat);
   col.position.y = 1.62;
-  const trim = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.10, 8, 16), goldMat);
-  trim.rotation.x = Math.PI / 2; trim.position.y = 2.48;
-  const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.58, 0), gemMat);
-  gem.scale.set(0.85, 1.35, 0.85); gem.position.y = 3.25;
-  const halo = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.06, 8, 24), goldMat);
-  halo.position.y = 3.25;
-  g.add(ped, col, trim, gem, halo);
-  g.userData = { gem, halo, gemMat };
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.76, 0.32, 8), accentMat);
+  band.position.y = 1.55;
+  const trim = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.10, 8, 16), goldMat);
+  trim.rotation.x = Math.PI / 2; trim.position.y = 2.50;
+
+  // Biome-distinct totem crown geometry!
+  let gem;
+  if (def.mode === 'spotlight') {
+    gem = new THREE.Mesh(new THREE.IcosahedronGeometry(0.62, 1), gemMat); // Disco ball
+  } else if (def.mode === 'boulders') {
+    gem = new THREE.Mesh(new THREE.DodecahedronGeometry(0.60, 0), gemMat); // Alpine crystal
+  } else if (def.mode === 'gusts') {
+    gem = new THREE.Mesh(new THREE.TorusKnotGeometry(0.42, 0.13, 36, 8), gemMat); // Wind swirl
+  } else {
+    gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.58, 0), gemMat);
+    gem.scale.set(0.85, 1.35, 0.85);
+  }
+  gem.position.y = 3.30;
+
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(0.96, 0.065, 8, 24), haloMat);
+  halo.position.y = 3.30;
+
+  // Ground biome aura ring around the totem base so it reads from far away
+  const baseAuraMat = new THREE.MeshBasicMaterial({ color: colHex, transparent: true, opacity: 0.55 });
+  const baseAura = new THREE.Mesh(new THREE.TorusGeometry(1.72, 0.07, 8, 28).rotateX(Math.PI / 2), baseAuraMat);
+  baseAura.position.y = 0.14;
+
+  g.add(ped, col, band, trim, gem, halo, baseAura);
+  g.userData = { gem, halo, gemMat, haloMat, baseAura, baseAuraMat };
   return g;
 }
 
@@ -51,12 +72,31 @@ function createArenaVisuals(root) {
   const trialWaveA = makeRing('#ff4d88');
   const trialWaveB = makeRing('#00f5d4');
   const spotlightRing = makeRing('#ffe66d');
+  const arenaRing = makeRing('#ffd166');
+  const gustRing = makeRing('#cdb4db');
+  const wispHalo = makeRing('#ffd166');
 
-  // Sweeping laser bar (used on Lagoon Hoops & Forest Over-Under Totem)
-  const sweepBar = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.14, 0.14, 9.5, 10).rotateZ(Math.PI / 2),
+  // Disco Spotlight vertical translucent light cone (Boardwalk Spotlight Totem)
+  const spotBeam = new THREE.Mesh(
+    new THREE.ConeGeometry(2.75, 10.5, 18, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: '#ffe66d', transparent: true, opacity: 0.22,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    })
+  );
+  spotBeam.visible = false; root.add(spotBeam);
+
+  // Sweeping laser bar with glowing end-caps (Forest Over-Under Totem)
+  const sweepBar = new THREE.Group();
+  const sweepShaft = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.15, 0.15, 10.2, 10).rotateZ(Math.PI / 2),
     new THREE.MeshBasicMaterial({ color: '#00f5d4' })
   );
+  const capGeo = new THREE.SphereGeometry(0.32, 10, 8);
+  const capMat = new THREE.MeshBasicMaterial({ color: '#fff3b0' });
+  const capL = new THREE.Mesh(capGeo, capMat); capL.position.x = -5.1;
+  const capR = new THREE.Mesh(capGeo, capMat); capR.position.x = 5.1;
+  sweepBar.add(sweepShaft, capL, capR);
   sweepBar.visible = false; root.add(sweepBar);
 
   // Hoop Sweeper Bars (2 bars for Lagoon hoops #2 and #4)
@@ -76,16 +116,14 @@ function createArenaVisuals(root) {
     );
     m.visible = false; root.add(m); return m;
   });
-  const geysers = [
-    { x: -22, z: 68 }, { x: -16, z: 74 }, { x: -6, z: 69 }
-  ].map(pos => {
+  const geysers = WORLD_LAYOUT.MARSH_GEYSERS.map(([x, z]) => {
     const ring = makeRing('#80ffdb');
     const col = new THREE.Mesh(
       new THREE.CylinderGeometry(0.75, 1.15, 4.2, 10),
       new THREE.MeshStandardMaterial({ color: '#80ffdb', emissive: '#00f5d4', emissiveIntensity: 0.28, roughness: 0.40, transparent: true, opacity: 0.76 })
     );
     col.visible = false; root.add(col);
-    return { ...pos, ring, col, phase: Math.random() * TAU };
+    return { x, z, ring, col, phase: Math.random() * TAU };
   });
 
   // Shared Trial Orbs / Boulders / Runaway Sprite
@@ -100,10 +138,11 @@ function createArenaVisuals(root) {
   const boulders = Array.from({ length: 4 }, () => {
     const m = new THREE.Mesh(
       new THREE.DodecahedronGeometry(0.95, 1),
-      new THREE.MeshStandardMaterial({ color: '#caf0f8', emissive: '#48bfe3', emissiveIntensity: 0.18, roughness: 0.46 })
+      new THREE.MeshStandardMaterial({ color: '#caf0f8', emissive: '#48bfe3', emissiveIntensity: 0.22, roughness: 0.44 })
     );
+    const warn = makeRing('#72efdd');
     m.visible = false; root.add(m);
-    return { x: 0, z: 0, vx: 0, vz: 0, active: false, mesh: m };
+    return { x: 0, z: 0, vx: 0, vz: 0, warnT: 0, active: false, mesh: m, warn };
   });
   const wisp = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.72, 1),
@@ -113,9 +152,7 @@ function createArenaVisuals(root) {
 
   // Puddles (#2) Aerial Dew-Hoops + Jiggly (#5) Spore-Bounce Chain
   const puddlesHoopGeo = new THREE.TorusGeometry(2.15, 0.16, 10, 28);
-  const puddlesHoops = [
-    { x: -89, z: 8, h: 4.3 }, { x: -96.5, z: 12, h: 5.1 }, { x: -104, z: 16, h: 4.3 }
-  ].map(def => {
+  const puddlesHoops = WORLD_LAYOUT.PUDDLES_HOOPS.map(def => {
     const mesh = new THREE.Mesh(
       puddlesHoopGeo,
       new THREE.MeshStandardMaterial({ color: '#72efdd', emissive: '#00b4d8', emissiveIntensity: 0.28, roughness: 0.38 })
@@ -126,9 +163,7 @@ function createArenaVisuals(root) {
 
   const jigglyRingGeo = new THREE.TorusGeometry(2.6, 0.12, 8, 28);
   jigglyRingGeo.rotateX(Math.PI / 2);
-  const jigglyPads = [
-    { x: 8, z: 64 }, { x: 15, z: 70, spore: true }, { x: 20, z: 76 }, { x: 29, z: 82 }
-  ].map(def => {
+  const jigglyPads = WORLD_LAYOUT.JIGGLY_PADS.map(def => {
     const ring = new THREE.Mesh(jigglyRingGeo, new THREE.MeshBasicMaterial({ color: '#c77dff' }));
     ring.visible = false; root.add(ring);
     let capMesh = null;
@@ -149,8 +184,9 @@ function createArenaVisuals(root) {
 
   // Gummy (#3) Heart Lake Lily Rings + Whirlpool Spinners; Fizz (#6) Echo Bubbles
   const gummyRingGeo = new THREE.TorusGeometry(2.1, 0.16, 10, 28).rotateX(Math.PI / 2);
+  const gx = SQUISHIES[3].x, gz = SQUISHIES[3].z;
   const gummyRings = [
-    { x: -80.5, z: -42 }, { x: -92, z: -30.5 }, { x: -103.5, z: -42 }, { x: -92, z: -53.5 }
+    { x: gx + 13.5, z: gz }, { x: gx, z: gz + 13.5 }, { x: gx - 13.5, z: gz }, { x: gx, z: gz - 13.5 }
   ].map(def => {
     const mesh = new THREE.Mesh(
       gummyRingGeo,
@@ -173,12 +209,13 @@ function createArenaVisuals(root) {
       new THREE.MeshStandardMaterial({ color: '#72efdd', emissive: '#ff70a6', emissiveIntensity: 0.22, roughness: 0.36, transparent: true, opacity: 0.74 })
     );
     mesh.visible = false; root.add(mesh);
-    return { idx, pop: false, x: -46, z: 94, mesh };
+    return { idx, pop: false, x: SQUISHIES[6].x, z: SQUISHIES[6].z, mesh };
   });
   const fizzWave = makeRing('#ff70a6');
 
   return {
     targetBeacon, meadowWave, chimeWave, trialWaveA, trialWaveB, spotlightRing,
+    arenaRing, gustRing, wispHalo, spotBeam,
     sweepBar, hoopBars, mines, geysers, orbs, boulders, wisp,
     puddlesHoops, jigglyPads, jigglyWave, gummyRings, gummySpinners, fizzOrbs, fizzWave
   };
@@ -211,7 +248,8 @@ function stepMeadowRingChallenge(st, vis, dt, t, app) {
     if (st.beaconOwner === 'meadow') vis.targetBeacon.visible = false;
     return;
   }
-  const near = dist2(P.x, P.z, -72, -12) < 28;
+  const mx = SQUISHIES[1].x, mz = SQUISHIES[1].z;
+  const near = dist2(P.x, P.z, mx, mz) < 34;
   if (!near) { vis.meadowWave.visible = false; return; }
   const nextIdx = World.ring.findIndex(p => !p.lit);
   if (nextIdx >= 0) {
@@ -238,17 +276,17 @@ function stepMeadowRingChallenge(st, vis, dt, t, app) {
       app.Quests?.pushToast?.('Petal Combo Faded!', 'Step on each glowing Target Petal before the rhythm fades!', '#ff9ebb', 2.4);
     }
   }
-  // Expanding Jump-Over Shockwave Ring from (-72, -12)
+  // Expanding Jump-Over Shockwave Ring from Meadow Blossom Circle
   const spd = G.cozy ? 4.4 : 6.0;
   const prevR = st.meadowWaveR;
-  st.meadowWaveR = (st.meadowWaveR + spd * dt) % 12.5;
-  const gy = app.terrainY(-72, -12);
+  st.meadowWaveR = (st.meadowWaveR + spd * dt) % 13.5;
+  const gy = app.terrainY(mx, mz);
   vis.meadowWave.visible = true;
-  vis.meadowWave.position.set(-72, gy + 0.42, -12);
+  vis.meadowWave.position.set(mx, gy + 0.42, mz);
   vis.meadowWave.scale.setScalar(Math.max(0.4, st.meadowWaveR));
-  vis.meadowWave.material.opacity = clamp(1 - st.meadowWaveR / 12.5, 0.15, 0.92);
-  if (st.meadowWaveR > prevR && checkRingHit(P, -72, -12, gy, st.meadowWaveR, prevR)) {
-    bumpPlayer(app, -72, -12, { title: 'Jump the Shockwave!', sub: 'Press [Space] to hop over the Blossom Pulse!' });
+  vis.meadowWave.material.opacity = clamp(1 - st.meadowWaveR / 13.5, 0.15, 0.92);
+  if (st.meadowWaveR > prevR && checkRingHit(P, mx, mz, gy, st.meadowWaveR, prevR)) {
+    bumpPlayer(app, mx, mz, { title: 'Jump the Shockwave!', sub: 'Press [Space] to hop over the Blossom Pulse!' });
   }
 }
 
@@ -287,7 +325,7 @@ function stepStarlaSpeedRings(st, dt, app) {
       st.starlaTimer = 0;
       app.Quests?.advanceRescueStage?.(8, app, 2);
       SFX.fanfare();
-      app.Quests?.pushToast?.('Lagoon Rings Charged!', 'Swim up to Starla (#8) at (126, 18) to rescue her!', '#a0c4ff', 3.4);
+      app.Quests?.pushToast?.('Lagoon Rings Charged!', 'Swim up to Starla (#8) on Reef Island to rescue her!', '#a0c4ff', 3.4);
     }
   });
 }
@@ -295,8 +333,9 @@ function stepStarlaSpeedRings(st, dt, app) {
 function stepLagoonChallenges(st, vis, dt, t, app) {
   const { G, P, World } = app;
   // 1. Reef Urchin Mines patrolling the Speed Ring channel (until Starla #8 rescued)
-  const showMines = !G.squishies[8] && dist2(P.x, P.z, 105, 10) < 38;
-  const mineAnchors = [[99, 7], [109, 12], [119, 17]];
+  const mineAnchors = WORLD_LAYOUT.REEF_MINES;
+  const mMid = mineAnchors[1] || [354, 18];
+  const showMines = !G.squishies[8] && dist2(P.x, P.z, mMid[0], mMid[1]) < 56;
   vis.mines.forEach((m, i) => {
     m.visible = showMines;
     if (!showMines) return;
@@ -316,7 +355,8 @@ function stepLagoonChallenges(st, vis, dt, t, app) {
     vis.hoopBars.forEach(b => { b.visible = false; });
     return;
   }
-  const nearHoops = dist2(P.x, P.z, 96, 42) < 42;
+  const midHoop = WORLD_LAYOUT.BEACH_HOOPS[2];
+  const nearHoops = dist2(P.x, P.z, midHoop.x, midHoop.z) < 56;
   World.hoops.forEach((h, i) => {
     if (h.ox === undefined) { h.ox = h.x; h.oz = h.z; }
     if (!nearHoops) return;
@@ -359,7 +399,8 @@ function stepLagoonChallenges(st, vis, dt, t, app) {
 
 function stepMarshTadpolesChallenge(st, vis, dt, t, app) {
   const { G, P, World } = app;
-  const active = !G.squishies[4] && World.tads?.length > 0 && dist2(P.x, P.z, -14, 72) < 42;
+  const pip = WORLD_LAYOUT.NPCS.pip;
+  const active = !G.squishies[4] && World.tads?.length > 0 && dist2(P.x, P.z, pip.x - 8, pip.z + 24) < 58;
   vis.geysers.forEach((gy, i) => {
     if (!active) { gy.ring.visible = gy.col.visible = false; return; }
     const cyc = (t * 0.75 + i * 0.33) % 1;
@@ -394,12 +435,12 @@ function stepMarshTadpolesChallenge(st, vis, dt, t, app) {
       const lunging = P.slideT > 0 || P.singT > 0 || !P.grounded;
       if (d < 4.0 && lunging) {
         td.follow = true; SFX.boing(1.35); burst3D(td.x, P.y + 0.5, td.z, td.col, 12);
-        app.Quests?.pushToast?.('Glow-Tadpole Charmed!', 'Lead it past the Slime Geysers to Pip (-12, 60)!', td.col, 2.2);
+        app.Quests?.pushToast?.('Glow-Tadpole Charmed!', 'Lead it past the Slime Geysers back to Pip!', td.col, 2.2);
       } else if (d < 5.6 && !lunging) {
         // Skittish dart away if player just walks slowly at it!
         const away = Math.atan2(td.z - P.z, td.x - P.x);
-        td.x = lerp(td.x, clamp(td.x + Math.cos(away) * 5.5, -42, 24), dt * 3.8);
-        td.z = lerp(td.z, clamp(td.z + Math.sin(away) * 5.5, 52, 96), dt * 3.8);
+        td.x = lerp(td.x, clamp(td.x + Math.cos(away) * 5.5, pip.x - 45, pip.x + 42), dt * 3.8);
+        td.z = lerp(td.z, clamp(td.z + Math.sin(away) * 5.5, pip.z - 10, pip.z + 65), dt * 3.8);
         const ty = Math.max(app.terrainY(td.x, td.z), WATER_Y) + 0.7 + Math.abs(Math.sin(t * 9)) * 0.35;
         td.mesh.position.set(td.x, ty, td.z);
         td.mesh.rotation.y = Math.PI / 2 - away;
@@ -414,7 +455,7 @@ function stepMarshTadpolesChallenge(st, vis, dt, t, app) {
     td.x = lerp(td.x, P.x - Math.cos(P.ang) * (2.5 * followIdx), dt * 5.2);
     td.z = lerp(td.z, P.z - Math.sin(P.ang) * (2.5 * followIdx), dt * 5.2);
     td.mesh.position.set(td.x, Math.max(app.terrainY(td.x, td.z), WATER_Y) + 0.7, td.z);
-    if (dist2(td.x, td.z, -12, 60) < 6.5) {
+    if (dist2(td.x, td.z, pip.x, pip.z) < 7.0) {
       td.home = true; td.follow = false; burst3D(td.x, P.y + 0.8, td.z, '#95f2d9', 14); SFX.pearl(followIdx + 2);
     }
   });
@@ -441,7 +482,8 @@ function stepClamsAndChimes(st, vis, dt, t, app) {
     if (st.beaconOwner === 'chimes') vis.targetBeacon.visible = false;
     return;
   }
-  const near = dist2(P.x, P.z, -40, -71) < 28;
+  const cx = SQUISHIES[10].x, cz = SQUISHIES[10].z;
+  const near = dist2(P.x, P.z, cx, cz) < 34;
   if (!near) { vis.chimeWave.visible = false; return; }
   const nextChime = World.chimes.findIndex(c => !c.lit);
   if (nextChime >= 0) {
@@ -453,14 +495,14 @@ function stepClamsAndChimes(st, vis, dt, t, app) {
     vis.targetBeacon.material.color.set(ch.col);
   }
   const prevR = st.chimeWaveR;
-  st.chimeWaveR = (st.chimeWaveR + (G.cozy ? 4.2 : 5.6) * dt) % 13.0;
-  const gy = app.terrainY(-40, -71);
+  st.chimeWaveR = (st.chimeWaveR + (G.cozy ? 4.2 : 5.6) * dt) % 14.0;
+  const gy = app.terrainY(cx, cz);
   vis.chimeWave.visible = true;
-  vis.chimeWave.position.set(-40, gy + 0.45, -71);
+  vis.chimeWave.position.set(cx, gy + 0.45, cz);
   vis.chimeWave.scale.setScalar(Math.max(0.4, st.chimeWaveR));
-  vis.chimeWave.material.opacity = clamp(1 - st.chimeWaveR / 13.0, 0.15, 0.9);
-  if (st.chimeWaveR > prevR && checkRingHit(P, -40, -71, gy, st.chimeWaveR, prevR)) {
-    bumpPlayer(app, -40, -71, { title: 'Prism Resonance Wave!', sub: 'Jump [Space] over the crystal pulse!' });
+  vis.chimeWave.material.opacity = clamp(1 - st.chimeWaveR / 14.0, 0.15, 0.9);
+  if (st.chimeWaveR > prevR && checkRingHit(P, cx, cz, gy, st.chimeWaveR, prevR)) {
+    bumpPlayer(app, cx, cz, { title: 'Prism Resonance Wave!', sub: 'Jump [Space] over the crystal pulse!' });
   }
 }
 
@@ -481,9 +523,28 @@ function spawnTrialOrbs(trial, vis, app) {
 
 function hideTrialProps(vis) {
   vis.trialWaveA.visible = vis.trialWaveB.visible = vis.spotlightRing.visible = false;
+  vis.arenaRing.visible = vis.gustRing.visible = vis.wispHalo.visible = vis.spotBeam.visible = false;
   vis.sweepBar.visible = vis.wisp.visible = false;
   vis.orbs.forEach(o => { o.active = false; o.mesh.visible = false; });
-  vis.boulders.forEach(b => { b.active = false; b.mesh.visible = false; });
+  vis.boulders.forEach(b => { b.active = false; b.warnT = 0; b.mesh.visible = false; b.warn.visible = false; });
+}
+
+function respawnSafelyNearTotem(tr, app) {
+  if (!tr || tr.kind !== 'totem') return;
+  const { P } = app;
+  const d = dist2(P.x, P.z, tr.cx, tr.cz);
+  const floorY = app.surfaceY(P.x, P.z);
+  if (d > 14.5 || floorY < WATER_Y - 0.1) {
+    const rx = tr.cx, rz = tr.cz + 3.8;
+    const ry = app.surfaceY(rx, rz);
+    P.x = rx; P.z = rz; P.y = Math.max(ry, WATER_Y) + 0.15;
+    P.vx = 0; P.vy = 0; P.vz = 0;
+    P.grounded = true;
+    app.cam._snapped = true;
+  } else {
+    P.vx *= 0.25; P.vz *= 0.25;
+  }
+  P.iFrames = Math.max(P.iFrames || 0, 0.5);
 }
 
 function finishActiveTrial(st, vis, app, won) {
@@ -491,8 +552,9 @@ function finishActiveTrial(st, vis, app, won) {
   st.trial = null;
   hideTrialProps(vis);
   if (!won) {
+    respawnSafelyNearTotem(tr, app);
     SFX.bump();
-    app.Quests?.pushToast?.(`${tr.name} Time Up!`, 'Walk up and press [Space / A] to try again!', '#ff5c8a', 3.0);
+    app.Quests?.pushToast?.(`${tr.name} Time Up!`, 'Walk up and press [F] to try again!', '#ff5c8a', 3.0);
     return;
   }
   SFX.fanfare();
@@ -523,6 +585,13 @@ function finishActiveTrial(st, vis, app, won) {
 
 function stepChaseMode(tr, vis, dt, t, app) {
   const { P } = app;
+  const gy = app.surfaceY(tr.cx, tr.cz);
+  vis.arenaRing.visible = true;
+  vis.arenaRing.position.set(tr.cx, gy + 0.24, tr.cz);
+  vis.arenaRing.scale.setScalar(11.6);
+  vis.arenaRing.material.color.set(tr.col || '#ff8fab');
+  vis.arenaRing.material.opacity = 0.52 + Math.sin(t * 4) * 0.14;
+
   vis.wisp.visible = true;
   const d = dist2(P.x, P.z, tr.wx, tr.wz);
   if (d < 7.5) {
@@ -539,11 +608,15 @@ function stepChaseMode(tr, vis, dt, t, app) {
     const a = Math.atan2(tr.wz - tr.cz, tr.wx - tr.cx);
     tr.wx = tr.cx + Math.cos(a) * 10.5; tr.wz = tr.cz + Math.sin(a) * 10.5;
   }
-  const wy = Math.max(app.surfaceY(tr.wx, tr.wz), WATER_Y) + 1.15 + Math.abs(Math.sin(t * 7)) * 0.55;
+  const wGround = Math.max(app.surfaceY(tr.wx, tr.wz), WATER_Y);
+  const wy = wGround + 1.15 + Math.abs(Math.sin(t * 7)) * 0.55;
   vis.wisp.position.set(tr.wx, wy, tr.wz);
   vis.wisp.rotation.y = t * 4.5;
+  vis.wispHalo.visible = true;
+  vis.wispHalo.position.set(tr.wx, wGround + 0.24, tr.wz);
+  vis.wispHalo.scale.setScalar(1.65 + Math.sin(t * 8) * 0.22);
   if ((tr.hitCd || 0) > 0) tr.hitCd -= dt;
-  if ((tr.hitCd || 0) <= 0 && dist2(P.x, P.z, tr.wx, tr.wz) < 2.55) {
+  if ((tr.hitCd || 0) <= 0 && dist2(P.x, P.z, tr.wx, tr.wz) < 2.65) {
     tr.score++; tr.hitCd = 0.85;
     SFX.pearl(tr.score * 2); burst3D(tr.wx, wy, tr.wz, '#ffd166', 16);
     const jumpAng = Math.random() * TAU;
@@ -554,6 +627,13 @@ function stepChaseMode(tr, vis, dt, t, app) {
 function stepOrbCollectAndHazards(tr, vis, dt, t, app) {
   const { G, P } = app;
   const gy = app.surfaceY(tr.cx, tr.cz);
+  // Crisp biome-tinted arena boundary ring so the trial footprint is always clear
+  vis.arenaRing.visible = true;
+  vis.arenaRing.position.set(tr.cx, gy + 0.24, tr.cz);
+  vis.arenaRing.scale.setScalar(12.2);
+  vis.arenaRing.material.color.set(tr.col || '#ffd166');
+  vis.arenaRing.material.opacity = 0.52 + Math.sin(t * 3.8) * 0.14;
+
   // Collect orbs (except spotlight mode which scores by staying in the spotlight!)
   if (tr.mode !== 'spotlight') {
     vis.orbs.forEach(o => {
@@ -561,7 +641,7 @@ function stepOrbCollectAndHazards(tr, vis, dt, t, app) {
       const oy = Math.max(app.surfaceY(o.x, o.z), WATER_Y) + 1.1 + Math.sin(t * 5 + o.x) * 0.22;
       o.mesh.position.set(o.x, oy, o.z);
       o.mesh.rotation.y = t * 3.2;
-      if (dist2(P.x, P.z, o.x, o.z) < 2.35 && Math.abs((P.y + 0.8) - oy) < 2.4) {
+      if (dist2(P.x, P.z, o.x, o.z) < 2.45 && Math.abs((P.y + 0.8) - oy) < 2.4) {
         o.active = false; o.mesh.visible = false;
         tr.score++; SFX.pearl(tr.score); burst3D(o.x, oy, o.z, '#ffe66d', 12);
       }
@@ -569,20 +649,21 @@ function stepOrbCollectAndHazards(tr, vis, dt, t, app) {
     if (vis.orbs.every(o => !o.active) && tr.score < tr.goal) spawnTrialOrbs(tr, vis, app);
   }
 
-  // Mode-specific 3D hazards!
+  // Mode-specific 3D hazards with crisp telegraphing!
   if (tr.mode === 'rings' || tr.mode === 'overunder' || tr.mode === 'spotlight') {
     const spd = (G.cozy ? 5.2 : 7.0) + tr.score * 0.22;
     const prevA = tr.rA;
-    tr.rA = (tr.rA + spd * dt) % 12.0;
+    tr.rA = (tr.rA + spd * dt) % 12.2;
     vis.trialWaveA.visible = true;
     vis.trialWaveA.position.set(tr.cx, gy + 0.42, tr.cz);
     vis.trialWaveA.scale.setScalar(Math.max(0.4, tr.rA));
+    vis.trialWaveA.material.color.set(tr.mode === 'overunder' ? '#ff70a6' : '#ff4d88');
     if (tr.rA > prevA && checkRingHit(P, tr.cx, tr.cz, gy, tr.rA, prevA)) {
       bumpPlayer(app, tr.cx, tr.cz, { title: 'Jump-Rope Ring!', sub: 'Jump [Space] cleanly over the ring!' });
     }
     if (tr.mode === 'rings') {
       const prevB = tr.rB;
-      tr.rB = (tr.rB + spd * dt) % 12.0;
+      tr.rB = (tr.rB + spd * dt) % 12.2;
       vis.trialWaveB.visible = true;
       vis.trialWaveB.position.set(tr.cx, gy + 0.42, tr.cz);
       vis.trialWaveB.scale.setScalar(Math.max(0.4, tr.rB));
@@ -594,48 +675,87 @@ function stepOrbCollectAndHazards(tr, vis, dt, t, app) {
     const ang = t * (G.cozy ? 1.55 : 2.15);
     vis.sweepBar.position.set(tr.cx, gy + 1.38, tr.cz);
     vis.sweepBar.rotation.y = ang;
-    // Distance from player to rotating 9.5m line segment
+    // Distance from player to rotating 10.2m line segment
     const dx = P.x - tr.cx, dz = P.z - tr.cz;
     const along = dx * Math.cos(ang) - dz * Math.sin(ang);
     const perp = Math.abs(dx * Math.sin(ang) + dz * Math.cos(ang));
-    if (Math.abs(along) < 4.8 && perp < 0.85 && P.slideT <= 0 && P.y < gy + 1.75) {
+    if (Math.abs(along) < 5.1 && perp < 0.85 && P.slideT <= 0 && P.y < gy + 1.75) {
       bumpPlayer(app, tr.cx, tr.cz, { title: 'Sweeper Beam!', sub: 'Slide [Shift] underneath the cyan beam!' });
     }
   }
   if (tr.mode === 'gusts') {
     const gust = Math.sin(t * 1.9);
-    if (Math.abs(gust) > 0.55 && P.slideT <= 0) {
+    const blowing = Math.abs(gust) > 0.55;
+    const warning = !blowing && Math.abs(gust) > 0.35;
+    vis.gustRing.visible = blowing || warning;
+    if (vis.gustRing.visible) {
+      const dir = Math.sign(gust) || 1;
+      vis.gustRing.position.set(tr.cx + dir * (blowing ? 2.4 : 0.8), gy + 0.85 + Math.sin(t * 10) * 0.25, tr.cz);
+      vis.gustRing.scale.setScalar(blowing ? 11.4 : 6.0 + Math.abs(gust) * 6.5);
+      vis.gustRing.material.color.set(blowing ? '#fff3b0' : '#cdb4db');
+      vis.gustRing.material.opacity = blowing ? 0.78 : 0.44;
+    }
+    if (blowing && !tr._wasGust) SFX.play('telegraph');
+    tr._wasGust = blowing;
+    if (blowing && P.slideT <= 0) {
       const push = (G.cozy ? 6.5 : 9.8) * Math.sign(gust);
       P.x += push * dt; P.z += push * 0.45 * dt;
+      if (Math.random() < dt * 10) {
+        app.Juice?.spawnSparkle?.(P.x - Math.sign(gust) * 2.5, P.y + 0.9, P.z, push * 1.4, 0.5, push * 0.5, '#e8fbff', 0.45, 0.9);
+      }
     }
   }
   if (tr.mode === 'boulders') {
     vis.boulders.forEach((b, i) => {
       if (!b.active) {
         const a = (i / 4) * TAU + t * 0.7;
-        b.x = tr.cx + Math.cos(a) * 11.5; b.z = tr.cz + Math.sin(a) * 11.5;
+        b.x = tr.cx + Math.cos(a) * 11.8; b.z = tr.cz + Math.sin(a) * 11.8;
         const ta = Math.atan2(P.z - b.z, P.x - b.x);
         const sp = G.cozy ? 7.5 : 10.5;
         b.vx = Math.cos(ta) * sp; b.vz = Math.sin(ta) * sp;
-        b.active = true; b.mesh.visible = true;
+        b.warnT = G.cozy ? 0.75 : 0.52;
+        b.active = true;
+        b.mesh.visible = false;
+        b.warn.visible = true;
+      }
+      const by = app.surfaceY(b.x, b.z) + 0.95;
+      if (b.warnT > 0) {
+        b.warnT -= dt;
+        b.warn.visible = true;
+        b.warn.position.set(b.x, by - 0.65, b.z);
+        b.warn.scale.setScalar(1.35 + Math.sin(t * 18 + i) * 0.25);
+        b.warn.material.color.set('#72efdd');
+        if (b.warnT <= 0) {
+          b.warn.visible = false;
+          b.mesh.visible = true;
+          b.mesh.position.set(b.x, by, b.z);
+        }
+        return;
       }
       b.x += b.vx * dt; b.z += b.vz * dt;
-      const by = app.surfaceY(b.x, b.z) + 0.95;
-      b.mesh.position.set(b.x, by, b.z);
+      const rollY = app.surfaceY(b.x, b.z) + 0.95;
+      b.mesh.position.set(b.x, rollY, b.z);
       b.mesh.rotation.x += dt * 5; b.mesh.rotation.z += dt * 4;
-      if (dist2(P.x, P.z, b.x, b.z) < 1.75 && P.y < by + 0.9 && P.slideT <= 0) {
+      if (dist2(P.x, P.z, b.x, b.z) < 1.75 && P.y < rollY + 0.9 && P.slideT <= 0) {
         bumpPlayer(app, b.x, b.z, { title: 'Frost Boulder!', sub: 'Dodge or Jump over rolling boulders!' });
       }
-      if (dist2(b.x, b.z, tr.cx, tr.cz) > 13.5) b.active = false;
+      if (dist2(b.x, b.z, tr.cx, tr.cz) > 13.8) { b.active = false; b.mesh.visible = false; }
     });
   }
   if (tr.mode === 'spotlight') {
-    const sx = tr.cx + Math.cos(t * 1.15) * 5.2 + Math.sin(t * 2.1) * 1.8;
-    const sz = tr.cz + Math.sin(t * 1.35) * 5.2;
+    const sx = tr.cx + Math.cos(t * 1.15) * 5.4 + Math.sin(t * 2.1) * 1.8;
+    const sz = tr.cz + Math.sin(t * 1.35) * 5.4;
+    const sy = app.surfaceY(sx, sz);
+    const inside = dist2(P.x, P.z, sx, sz) < 2.95;
     vis.spotlightRing.visible = true;
-    vis.spotlightRing.position.set(sx, app.surfaceY(sx, sz) + 0.25, sz);
-    vis.spotlightRing.scale.setScalar(2.65);
-    if (dist2(P.x, P.z, sx, sz) < 2.85) {
+    vis.spotlightRing.position.set(sx, sy + 0.26, sz);
+    vis.spotlightRing.scale.setScalar(inside ? 2.85 + Math.sin(t * 10) * 0.14 : 2.65);
+    vis.spotlightRing.material.color.set(inside ? '#80ffdb' : '#ffe66d');
+    vis.spotBeam.visible = true;
+    vis.spotBeam.position.set(sx, sy + 5.25, sz);
+    vis.spotBeam.material.color.set(inside ? '#80ffdb' : '#ffe66d');
+    vis.spotBeam.material.opacity = inside ? 0.30 : 0.18;
+    if (inside) {
       tr.spotAcc = (tr.spotAcc || 0) + dt * 1.15;
       if (tr.spotAcc >= 1.0) {
         tr.spotAcc -= 1.0; tr.score++;
@@ -647,7 +767,8 @@ function stepOrbCollectAndHazards(tr, vis, dt, t, app) {
 
 function stepPuddlesBounceChallenge(st, vis, dt, t, app) {
   const { G, P } = app;
-  const hide = G.squishies[2] || (G.sqStage[2] || 0) >= 1 || dist2(P.x, P.z, -96.5, 12) > 58;
+  const midP = WORLD_LAYOUT.PUDDLES_HOOPS[1];
+  const hide = G.squishies[2] || (G.sqStage[2] || 0) >= 1 || dist2(P.x, P.z, midP.x, midP.z) > 66;
   if (hide) {
     vis.puddlesHoops.forEach(h => { h.mesh.visible = false; if ((G.sqStage[2] || 0) < 1) h.lit = false; });
     st.puddlesTimer = 0;
@@ -662,7 +783,8 @@ function stepPuddlesBounceChallenge(st, vis, dt, t, app) {
       return;
     }
   }
-  const yaw = Math.atan2(-15, 8);
+  const p0 = WORLD_LAYOUT.PUDDLES_HOOPS[0], p2 = WORLD_LAYOUT.PUDDLES_HOOPS[2];
+  const yaw = Math.atan2(p2.x - p0.x, p2.z - p0.z);
   vis.puddlesHoops.forEach((h, i) => {
     const hy = app.terrainY(h.x, h.z) + h.h + Math.sin(t * 2.6 + i) * 0.25;
     h.mesh.visible = true;
@@ -687,23 +809,24 @@ function stepPuddlesBounceChallenge(st, vis, dt, t, app) {
 
 function stepJigglyPadsChallenge(st, vis, dt, t, app) {
   const { G, P } = app;
-  const hide = G.squishies[5] || (G.sqStage[5] || 0) >= 2 || dist2(P.x, P.z, 19, 74) > 58;
+  const jMid = WORLD_LAYOUT.JIGGLY_PADS[2];
+  const hide = G.squishies[5] || (G.sqStage[5] || 0) >= 2 || dist2(P.x, P.z, jMid.x, jMid.z) > 66;
   if (hide) {
     vis.jigglyWave.visible = false;
     vis.jigglyPads.forEach(p => { p.ring.visible = false; if ((G.sqStage[5] || 0) < 1) p.lit = false; });
     st.jigglyTimer = 0;
     return;
   }
-  const cy = app.surfaceY(19, 74);
+  const cy = app.surfaceY(jMid.x, jMid.z);
   const spd = G.cozy ? 4.8 : 6.4;
   const prevR = st.jigglyWaveR;
-  st.jigglyWaveR = (st.jigglyWaveR + spd * dt) % 22;
+  st.jigglyWaveR = (st.jigglyWaveR + spd * dt) % 24;
   vis.jigglyWave.visible = true;
-  vis.jigglyWave.position.set(19, cy + 0.4, 74);
+  vis.jigglyWave.position.set(jMid.x, cy + 0.4, jMid.z);
   vis.jigglyWave.scale.setScalar(Math.max(0.5, st.jigglyWaveR));
-  vis.jigglyWave.material.opacity = clamp(1 - st.jigglyWaveR / 22, 0.14, 0.9);
-  if (st.jigglyWaveR > prevR && checkRingHit(P, 19, 74, cy, st.jigglyWaveR, prevR)) {
-    bumpPlayer(app, 19, 74, { title: 'Marsh Spore Pulse!', sub: 'Jump [Space] or bounce between pads over orange waves!' });
+  vis.jigglyWave.material.opacity = clamp(1 - st.jigglyWaveR / 24, 0.14, 0.9);
+  if (st.jigglyWaveR > prevR && checkRingHit(P, jMid.x, jMid.z, cy, st.jigglyWaveR, prevR)) {
+    bumpPlayer(app, jMid.x, jMid.z, { title: 'Marsh Spore Pulse!', sub: 'Jump [Space] or bounce between pads over orange waves!' });
   }
   if (st.jigglyTimer > 0) {
     st.jigglyTimer -= dt;
@@ -734,7 +857,7 @@ function stepJigglyPadsChallenge(st, vis, dt, t, app) {
         st.jigglyTimer = 0;
         app.Quests?.advanceRescueStage?.(5, app, 2);
         SFX.fanfare();
-        app.Quests?.pushToast?.('Spore Chain Complete!', 'Hop over to Jiggly (#5) at (34, 88) to rescue her!', '#ffe97f', 3.4);
+        app.Quests?.pushToast?.('Spore Chain Complete!', 'Hop over to Jiggly (#5) on the Marsh ridge to rescue her!', '#ffe97f', 3.4);
         vis.jigglyWave.visible = false;
         vis.jigglyPads.forEach(p => { p.ring.visible = false; });
       }
@@ -744,7 +867,8 @@ function stepJigglyPadsChallenge(st, vis, dt, t, app) {
 
 function stepGummyIslandChallenge(st, vis, dt, t, app) {
   const { G, P } = app;
-  if (G.squishies[3] || (G.sqStage[3] || 0) >= 1 || dist2(P.x, P.z, -92, -42) > 40) {
+  const gx = SQUISHIES[3].x, gz = SQUISHIES[3].z;
+  if (G.squishies[3] || (G.sqStage[3] || 0) >= 1 || dist2(P.x, P.z, gx, gz) > 48) {
     vis.gummyRings.forEach(r => { r.mesh.visible = false; if ((G.sqStage[3] || 0) < 1) r.lit = false; });
     vis.gummySpinners.forEach(s => { s.visible = false; });
     st.gummyTimer = 0;
@@ -753,7 +877,7 @@ function stepGummyIslandChallenge(st, vis, dt, t, app) {
   const spinSpd = G.cozy ? 0.95 : 1.35;
   vis.gummySpinners.forEach((s, i) => {
     const a = t * spinSpd + i * Math.PI;
-    const sx = -92 + Math.cos(a) * 11.5, sz = -42 + Math.sin(a) * 11.5;
+    const sx = gx + Math.cos(a) * 13.5, sz = gz + Math.sin(a) * 13.5;
     s.visible = true;
     s.position.set(sx, WATER_Y + 0.55 + Math.sin(t * 4 + i) * 0.16, sz);
     s.rotation.y = t * 2.8;
@@ -776,7 +900,7 @@ function stepGummyIslandChallenge(st, vis, dt, t, app) {
     r.mesh.position.set(r.x, ry, r.z);
     r.mesh.material.color.set(r.lit ? '#80ffdb' : '#d0a9f5');
     r.mesh.material.emissive.set(r.lit ? '#00f5d4' : '#9d4edd');
-    if (r.lit || dist2(P.x, P.z, r.x, r.z) >= 3.0 || Math.abs(P.y - WATER_Y) >= 2.6) return;
+    if (r.lit || dist2(P.x, P.z, r.x, r.z) >= 3.2 || Math.abs(P.y - WATER_Y) >= 2.6) return;
     r.lit = true;
     if (st.gummyTimer <= 0) st.gummyTimer = G.cozy ? 26 : 20;
     SFX.pearl(i); burst3D(r.x, ry + 0.3, r.z, '#80ffdb', 14);
@@ -786,29 +910,30 @@ function stepGummyIslandChallenge(st, vis, dt, t, app) {
       vis.gummySpinners.forEach(s => { s.visible = false; });
       app.Quests?.advanceRescueStage?.(3, app, 1);
       SFX.fanfare();
-      app.Quests?.pushToast?.('Heart Lake Cleared!', 'Swim onto Heart Island (-92, -42) to rescue Gummy (#3)!', '#d0a9f5', 3.4);
+      app.Quests?.pushToast?.('Heart Lake Cleared!', 'Swim onto Heart Island to rescue Gummy (#3)!', '#d0a9f5', 3.4);
     }
   });
 }
 
 function stepFizzEchoChallenge(st, vis, dt, t, app) {
   const { G, P } = app;
+  const fx = SQUISHIES[6].x, fz = SQUISHIES[6].z;
   if (!G.barriers?.marsh) st.fizzCleared = false;
-  if (G.squishies[6] || !G.barriers?.marsh || st.fizzCleared || dist2(P.x, P.z, -46, 94) > 38) {
+  if (G.squishies[6] || !G.barriers?.marsh || st.fizzCleared || dist2(P.x, P.z, fx, fz) > 44) {
     vis.fizzWave.visible = false;
     vis.fizzOrbs.forEach(o => { o.mesh.visible = false; if (!st.fizzCleared) o.pop = false; });
     st.fizzTimer = 0;
     return;
   }
-  const cy = Math.max(app.terrainY(-46, 94), WATER_Y);
+  const cy = Math.max(app.terrainY(fx, fz), WATER_Y);
   const prevR = st.fizzWaveR;
   st.fizzWaveR = (st.fizzWaveR + (G.cozy ? 4.5 : 6.0) * dt) % 18;
   vis.fizzWave.visible = true;
-  vis.fizzWave.position.set(-46, cy + 0.38, 94);
+  vis.fizzWave.position.set(fx, cy + 0.38, fz);
   vis.fizzWave.scale.setScalar(Math.max(0.5, st.fizzWaveR));
   vis.fizzWave.material.opacity = clamp(1 - st.fizzWaveR / 18, 0.15, 0.9);
-  if (st.fizzWaveR > prevR && checkRingHit(P, -46, 94, cy, st.fizzWaveR, prevR)) {
-    bumpPlayer(app, -46, 94, { title: 'Harmonic Bubble Pulse!', sub: 'Jump [Space] over pink waves while popping Echo Bubbles!' });
+  if (st.fizzWaveR > prevR && checkRingHit(P, fx, fz, cy, st.fizzWaveR, prevR)) {
+    bumpPlayer(app, fx, fz, { title: 'Harmonic Bubble Pulse!', sub: 'Jump [Space] over pink waves while popping Echo Bubbles!' });
   }
   if (st.fizzTimer > 0) {
     st.fizzTimer -= dt;
@@ -822,7 +947,7 @@ function stepFizzEchoChallenge(st, vis, dt, t, app) {
   vis.fizzOrbs.forEach((orb, i) => {
     if (orb.pop) { orb.mesh.visible = false; return; }
     const a = t * 1.15 + (i * TAU) / 3;
-    const ox = -46 + Math.cos(a) * 6.8, oz = 94 + Math.sin(a) * 6.8;
+    const ox = fx + Math.cos(a) * 6.8, oz = fz + Math.sin(a) * 6.8;
     const oy = cy + 1.15 + Math.sin(t * 3 + i * 2) * 0.25;
     orb.x = ox; orb.z = oz;
     orb.mesh.visible = true; orb.mesh.position.set(ox, oy, oz);
@@ -836,7 +961,7 @@ function stepFizzEchoChallenge(st, vis, dt, t, app) {
     if (vis.fizzOrbs.every(o => o.pop)) {
       st.fizzCleared = true; st.fizzTimer = 0; vis.fizzWave.visible = false;
       SFX.fanfare();
-      app.Quests?.pushToast?.('Echo Bubbles Popped!', 'Sing [E] or hop to Fizz (#6) at (-46, 94) to rescue him!', '#9bf6ff', 3.4);
+      app.Quests?.pushToast?.('Echo Bubbles Popped!', 'Sing [E] or hop to Fizz (#6) to rescue him!', '#9bf6ff', 3.4);
     }
   });
 }
@@ -856,7 +981,7 @@ export function initChallenges(scene, app) {
     });
   }
   const totemObjs = TOTEM_DEFS.map(def => {
-    const mesh = makeTotemMesh(def.col);
+    const mesh = makeTotemMesh(def);
     mesh.position.set(def.x, app.surfaceY(def.x, def.z), def.z);
     root.add(mesh);
     app.Collision?.registerStatic?.({
@@ -866,6 +991,7 @@ export function initChallenges(scene, app) {
     });
     return { def, mesh };
   });
+  const activities = initActivities(scene, app);
   if (app.World) {
     app.World.reflectionSkipMeshes ??= [];
     app.World.reflectionSkipMeshes.push(root);
@@ -879,6 +1005,7 @@ export function initChallenges(scene, app) {
 
   const api = {
     totems: TOTEM_DEFS,
+    activities,
     get activeHud() {
       const tr = st.trial;
       if (tr) return {
@@ -915,21 +1042,28 @@ export function initChallenges(scene, app) {
           remTime: st.fizzTimer, checkpoints: vis.fizzOrbs.filter(o => o.pop).length, total: 3, noQuit: true
         };
       }
-      return null;
+      return activities.activeHud;
     },
     isFizzReady: () => Boolean(st.fizzCleared),
     quitTrial() {
-      if (!st.trial) return;
-      st.trial = null;
-      hideTrialProps(vis);
-      SFX.ui(false);
+      if (st.trial) {
+        const prev = st.trial;
+        st.trial = null;
+        hideTrialProps(vis);
+        respawnSafelyNearTotem(prev, app);
+        SFX.ui(false);
+        return;
+      }
+      activities.cancelActive(app);
     },
     startStoryTrial(actSt, appRef = app) {
       if (st.trial) return true;
+      activities.cancelActive(appRef);
       st.trial = {
         id: `story_${actSt.sqIndex}`, kind: 'story', sqIndex: actSt.sqIndex, sqName: actSt.name,
         name: `${actSt.name}'s Runaway Memory Wisp!`,
         sub: 'Tag the hopping Star-Wisp 3 times!',
+        col: '#ffd166',
         mode: 'chase', cx: actSt.x, cz: actSt.z, wx: actSt.x + 4, wz: actSt.z,
         score: 0, goal: 3, timeLeft: appRef.G.cozy ? 34 : 26, rA: 0, rB: 6
       };
@@ -938,10 +1072,19 @@ export function initChallenges(scene, app) {
       return true;
     },
     startTotemTrial(def, appRef = app) {
+      activities.cancelActive(appRef);
+      const subByMode = {
+        rings: 'Jump over dual neon shockwaves & grab Star Orbs!',
+        chase: 'Chase & tag the Turbo Sprite across the meadow ring!',
+        overunder: 'Jump rings & Slide [Shift] beneath the sweeping cyan beam!',
+        gusts: 'Slide [Shift] through telegraphing wind gusts & grab Orbs!',
+        boulders: 'Watch icy spawn rings & dodge rolling Frost Boulders!',
+        spotlight: 'Groove inside the moving Disco Beam & hop pink rings!'
+      };
       st.trial = {
-        id: def.id, kind: 'totem', def,
+        id: def.id, kind: 'totem', def, col: def.col,
         name: `Guardian Trial: ${def.name}`,
-        sub: def.mode === 'chase' ? 'Tag the Turbo Sprite!' : (def.mode === 'spotlight' ? 'Stay in the moving Spotlight & jump rings!' : 'Grab Star Orbs & dodge hazards!'),
+        sub: subByMode[def.mode] || 'Grab Star Orbs & dodge hazards!',
         mode: def.mode, cx: def.x, cz: def.z, wx: def.x + 5, wz: def.z,
         score: 0, goal: def.goal, timeLeft: appRef.G.cozy ? def.time + 8 : def.time, rA: 0, rB: 6
       };
@@ -954,14 +1097,16 @@ export function initChallenges(scene, app) {
     getNearbyPrompt(appRef = app) {
       if (st.trial) return null;
       const { P, G } = appRef;
+      const key = Input.usingGP ? 'A' : 'F';
+      let best = activities.getNearbyPrompt(appRef);
       for (const { def } of totemObjs) {
         const d = dist2(P.x, P.z, def.x, def.z);
-        if (d < 5.0) {
+        if (d < 5.0 && (!best || d < best.dist)) {
           const done = G.totemsCleared?.[def.idx];
-          return { text: `${done ? 'Replay' : 'Challenge'} ${def.name} Totem`, key: 'A', x: def.x, y: appRef.surfaceY(def.x, def.z) + 3.6, z: def.z, dist: d, _owner: 'totem' };
+          best = { text: `${done ? 'Replay' : 'Challenge'} ${def.name} Totem`, key, x: def.x, y: appRef.surfaceY(def.x, def.z) + 3.6, z: def.z, dist: d, _owner: 'totem' };
         }
       }
-      return null;
+      return best;
     },
     interactNearby(appRef = app) {
       if (st.trial) return false;
@@ -969,7 +1114,7 @@ export function initChallenges(scene, app) {
       for (const { def } of totemObjs) {
         if (dist2(P.x, P.z, def.x, def.z) < 5.0) return api.startTotemTrial(def, appRef);
       }
-      return false;
+      return activities.interactNearby(appRef);
     },
     onClamSing(clam, appRef = app) {
       if (clam.vulnerable === false) {
@@ -989,14 +1134,19 @@ export function initChallenges(scene, app) {
       return true;
     },
     update(dt, t, appRef = app) {
-      // Spin totem crystals & color cleared totems mint-gold
+      // Spin totem crystals & color cleared totems radiant mint-gold
       totemObjs.forEach(({ def, mesh }) => {
-        const { gem, halo } = mesh.userData;
+        const { gem, halo, haloMat, baseAura, baseAuraMat } = mesh.userData;
+        const cleared = Boolean(appRef.G?.totemsCleared?.[def.idx]);
         gem.rotation.y = t * 1.8 + def.idx;
-        gem.position.y = 3.25 + Math.sin(t * 3 + def.idx) * 0.14;
+        gem.position.y = 3.30 + Math.sin(t * 3 + def.idx) * 0.14;
         halo.rotation.x = Math.sin(t * 1.4 + def.idx) * 0.6;
         halo.rotation.y = t * 1.2;
+        haloMat.color.set(cleared ? '#80ffdb' : '#ffd166');
+        baseAuraMat.color.set(cleared ? '#80ffdb' : def.col);
+        baseAura.scale.setScalar(1.0 + Math.sin(t * 2.8 + def.idx) * 0.08);
       });
+      activities.update(dt, t, appRef);
       if (appRef.state !== 'play' || appRef.Dialog) return;
       if (!appRef.G.barriers?.marsh) st.fizzCleared = false;
       stepMeadowRingChallenge(st, vis, dt, t, appRef);

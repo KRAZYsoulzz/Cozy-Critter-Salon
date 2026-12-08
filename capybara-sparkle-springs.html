@@ -27,6 +27,15 @@
 <canvas id="gl"></canvas>
 <div id="ui-root"></div>
 <canvas id="hud"></canvas>
+<script>
+// Ensure localhost dev reloads always get fresh 3D JS modules & assets (never stale SW cache)
+if ('serviceWorker' in navigator && (location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  navigator.serviceWorker.getRegistrations().then(regs => {
+    for (const r of regs) r.unregister();
+  }).catch(() => {});
+  if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k))).catch(() => {});
+}
+</script>
 <script type="module" src="./src/capy/main.js"></script>
 </body>
 </html>

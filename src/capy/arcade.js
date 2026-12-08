@@ -55,23 +55,56 @@ function clearArcadePrompt(app) {
   if (app.InteractPrompt?._owner === 'arcade') app.InteractPrompt = null;
 }
 
+const COURSE_PROFILES = {
+  mg_meadow_dash: {
+    rings: 9, sway: 7.5, freq: 1.0, accent: '#ff8fab',
+    boostSpd: 31, boostDur: 0.55, aerialOdd: false, liftY: 1.6
+  },
+  mg_lagoon_surf: {
+    rings: 9, sway: 11.5, freq: 1.5, accent: '#48bfe3',
+    boostSpd: 32, boostDur: 0.65, aerialOdd: false, liftY: 1.65
+  },
+  mg_hills_glide: {
+    rings: 11, sway: 8.5, freq: 1.25, accent: '#cdb4db',
+    boostSpd: 30, boostDur: 0.65, aerialOdd: true, liftY: 1.6, aerialLiftY: 3.0, hopVy: 14.5
+  },
+  mg_peaks_slide: {
+    rings: 11, sway: 9.5, freq: 1.5, accent: '#72efdd',
+    boostSpd: 34, boostDur: 0.85, aerialOdd: false, liftY: 1.65
+  }
+};
+
+function getEffectiveParTimes(mg, courseLen, cozy) {
+  const base = Array.isArray(mg.parTimes) && mg.parTimes.length >= 3 ? mg.parTimes : [22, 32, 44];
+  const p0 = Math.max(base[0], Math.round(courseLen / 13.0));
+  const p1 = Math.max(base[1], Math.round(courseLen / 9.5), p0 + 8);
+  const p2 = Math.max(base[2], Math.round(courseLen / 7.0), p1 + 10);
+  const mul = cozy ? 1.35 : 1.0;
+  return [Math.round(p0 * mul), Math.round(p1 * mul), Math.round(p2 * mul)];
+}
+
 function buildCourseCheckpoints(mg, app) {
-  const count = 8;
+  const prof = COURSE_PROFILES[mg.id] || { rings: 9, sway: 6.5, freq: 1.0, accent: '#ff70a6', boostSpd: 30, boostDur: 0.55, aerialOdd: false, liftY: 1.5 };
   const dx = mg.targetX - mg.x, dz = mg.targetZ - mg.z;
   const len = Math.hypot(dx, dz) || 1;
+  const count = clamp(Math.round(len / 26), 8, prof.rings || 11);
   const nx = -dz / len, nz = dx / len;
+  const yaw = Math.atan2(dx, dz);
   const list = [];
   for (let i = 1; i <= count; i++) {
     const u = i / (count + 1);
-    const sway = Math.sin(u * TAU) * 5.2;
+    const sway = Math.sin(u * TAU * prof.freq) * prof.sway;
     const cx = lerp(mg.x, mg.targetX, u) + nx * sway;
     const cz = lerp(mg.z, mg.targetZ, u) + nz * sway;
     const base = Math.max(app.surfaceY(cx, cz), WATER_Y);
-    const lift = mg.id === 'mg_hills_glide' && i % 2 === 1 ? 2.5 : 1.5;
-    list.push({ x: cx, y: base + lift, z: cz, yaw: Math.atan2(dx, dz) });
+    const aerial = Boolean(prof.aerialOdd && i % 2 === 1);
+    const lift = aerial ? (prof.aerialLiftY || 2.9) : (prof.liftY || 1.55);
+    list.push({ x: cx, y: base + lift, z: cz, yaw, aerial, isFinish: false });
   }
   const ty = Math.max(app.surfaceY(mg.targetX, mg.targetZ), WATER_Y);
-  return { list, target: { x: mg.targetX, y: ty, z: mg.targetZ, yaw: Math.atan2(dx, dz) } };
+  const target = { x: mg.targetX, y: ty, z: mg.targetZ, yaw };
+  list.push({ x: mg.targetX, y: ty + 1.85, z: mg.targetZ, yaw, aerial: false, isFinish: true });
+  return { list, target, len, prof };
 }
 
 function pickGachaItem(G, forceUnowned) {
@@ -544,7 +577,7 @@ export function initArcade(_scene, app) {
     if (!mg) return false;
     closeOverlay();
     const { P } = app;
-    const { list, target } = buildCourseCheckpoints(mg, app);
+    const { list, target, len, prof } = buildCourseCheckpoints(mg, app);
     P.x = mg.x;
     P.z = mg.z;
     P.y = Math.max(app.surfaceY(mg.x, mg.z), WATER_Y);
@@ -557,10 +590,15 @@ export function initArcade(_scene, app) {
     const bell = view3d.bells.find(b => b.id === mg.id);
     if (bell) bell.ringT = 1.2;
     SFX.play('medalStar');
+    if (mg.id === 'mg_lagoon_surf' && !app.hasSwim?.()) {
+      pushToast(app, 'Wave Slalom Tip', 'Rescue 3 Squishies to unlock Aqua-Swim for full ocean speed!', '#48bfe3');
+    }
 
     raceDoneTimer = 0;
     race = {
       mg,
+      prof,
+      courseLen: len,
       checkpoints: list,
       target,
       idx: 0,
@@ -570,7 +608,7 @@ export function initArcade(_scene, app) {
       finished: false,
       starsEarned: 0
     };
-    view3d.setCourseHoops(list, 0, target);
+    view3d.setCourseHoops(list, 0, target, prof.accent);
     syncMinigameHud();
     return true;
   }
@@ -593,7 +631,7 @@ export function initArcade(_scene, app) {
       total: race.checkpoints.length,
       starsEarned: race.starsEarned,
       finished: race.finished,
-      parTimes: app.G.cozy ? race.mg.parTimes.map(v => Math.round(v * 1.35)) : race.mg.parTimes,
+      parTimes: getEffectiveParTimes(race.mg, race.courseLen || 240, app.G.cozy),
       quit: quitMinigame
     };
   }
@@ -1131,9 +1169,11 @@ export function initArcade(_scene, app) {
     }
     const { P, G } = app;
     const cp = race.checkpoints[race.idx];
-    const pickupR = G.cozy ? 3.8 * 1.45 : 3.8;
+    const baseR = cp?.isFinish ? 5.2 : 4.25;
+    const pickupR = G.cozy ? baseR * 1.4 : baseR;
+    const vTol = cp?.aerial ? 5.6 : 5.2;
     if (race.countdown > 0) {
-      if (cp && dist2(P.x, P.z, cp.x, cp.z) < pickupR && Math.abs(P.y - cp.y) < 5.0) {
+      if (cp && dist2(P.x, P.z, cp.x, cp.z) < pickupR && Math.abs(P.y - cp.y) < vTol) {
         race.countdown = 0;
         SFX.play('medalStar');
       } else {
@@ -1149,13 +1189,30 @@ export function initArcade(_scene, app) {
       }
     }
     race.elapsed += dt;
-    if (cp && dist2(P.x, P.z, cp.x, cp.z) < pickupR && Math.abs(P.y - cp.y) < 5.0) {
+    if (cp && dist2(P.x, P.z, cp.x, cp.z) < pickupR && Math.abs(P.y - cp.y) < vTol) {
       race.idx++;
+      const prof = race.prof || {};
+      const nextCp = race.checkpoints[race.idx];
+      // Course-distinct ring impulse so every race has its own rhythm & feel!
+      if (!cp.isFinish && nextCp) {
+        const dirA = Math.atan2(nextCp.z - cp.z, nextCp.x - cp.x);
+        const boost = prof.boostSpd || 30;
+        P.vx = Math.cos(dirA) * boost;
+        P.vz = Math.sin(dirA) * boost;
+        P.speedBoostT = Math.max(P.speedBoostT || 0, prof.boostDur || 0.55);
+        if (cp.aerial && prof.hopVy) {
+          P.vy = Math.max(P.vy, prof.hopVy);
+          P.grounded = false;
+          SFX.boing(1.22);
+        } else if (race.mg.id === 'mg_lagoon_surf') {
+          app.Juice?.waterSplash?.(cp.x, WATER_Y, cp.z);
+        }
+      }
       SFX.pearl(race.idx);
       Input.rumble(0.12, 0.22, 80);
-      app.Juice?.collectibleBurst?.(cp.x, cp.y, cp.z, '#ffd166');
+      app.Juice?.collectibleBurst?.(cp.x, cp.y, cp.z, prof.accent || '#ffd166');
       if (race.idx >= race.checkpoints.length) {
-        const par = G.cozy ? race.mg.parTimes.map(v => v * 1.35) : race.mg.parTimes;
+        const par = getEffectiveParTimes(race.mg, race.courseLen || 240, G.cozy);
         const stars = race.elapsed <= par[0] ? 3 : (race.elapsed <= par[1] ? 2 : 1);
         race.finished = true;
         race.starsEarned = stars;
@@ -1168,10 +1225,10 @@ export function initArcade(_scene, app) {
         app.Quests?.awardXp?.(stars * 25, 'minigame');
         app.Quests?.notifyBoardProgress?.('minigame', 1);
         app.saveGame();
-        pushToast(app, `${race.mg.name} - ${stars} Star${stars > 1 ? 's' : ''}!`, `+${stars * 8} Pearls & +${stars} Tokens`, '#ffd166');
+        pushToast(app, `${race.mg.name} - ${stars} Star${stars > 1 ? 's' : ''}!`, `${race.elapsed.toFixed(1)}s · +${stars * 8} Pearls & +${stars} Tokens`, '#ffd166');
         raceDoneTimer = 4.5;
       }
-      view3d.setCourseHoops(race.checkpoints, race.idx, race.target);
+      view3d.setCourseHoops(race.checkpoints, race.idx, race.target, prof.accent);
     }
     syncMinigameHud();
   }
@@ -1254,7 +1311,7 @@ export function initArcade(_scene, app) {
       }
       if (nearestBuried.d < 4.2) {
         const y = Math.max(app.surfaceY(nearestBuried.b.x, nearestBuried.b.z), WATER_Y);
-        setPrompt(app, 'Dig Starry Mound', 'A / X', nearestBuried.b.x, y + 1.5, nearestBuried.b.z, nearestBuried.d);
+        setPrompt(app, 'Dig Starry Mound', Input.usingGP ? 'A / X' : 'F / E', nearestBuried.b.x, y + 1.5, nearestBuried.b.z, nearestBuried.d);
       }
     }
 
@@ -1273,7 +1330,7 @@ export function initArcade(_scene, app) {
       const d = dist2(P.x, P.z, s.x, s.z);
       if (d < s.r && (!best || d < best.d)) best = { ...s, d };
     }
-    if (best) setPrompt(app, best.text, 'A', best.x, best.y, best.z, best.d);
+    if (best) setPrompt(app, best.text, Input.usingGP ? 'A' : 'F', best.x, best.y, best.z, best.d);
 
     if (Input.X()) {
       if (triggerBuriedDig()) return;

@@ -31,6 +31,10 @@ const st = {
   prevYaw: 0,
   baseFov: NaN,
   wasShowcase: false,
+  manualOrbitT: 0,
+  recenterT: 0,
+  recenterTargetYaw: 0,
+  smoothLookY: NaN,
   curPos: new THREE.Vector3(),
   curLook: new THREE.Vector3(),
   tmpPos: new THREE.Vector3(),
@@ -57,24 +61,24 @@ function assignVec3(target, src) {
 
 function buildTitleSplines() {
   const posPts = [
-    new THREE.Vector3(9.5, 5.8, 17.2),
-    new THREE.Vector3(-22.0, 10.2, 12.0),
-    new THREE.Vector3(-52.0, 7.5, -22.0),
-    new THREE.Vector3(-42.0, 10.6, -48.0),
-    new THREE.Vector3(-18.0, 9.2, -58.0),
-    new THREE.Vector3(24.0, 11.4, -26.0),
-    new THREE.Vector3(58.0, 7.2, 14.0),
-    new THREE.Vector3(30.0, 8.8, 22.0)
+    new THREE.Vector3(14.5, 8.2, 29.0),
+    new THREE.Vector3(-19.0, 9.8, 22.5),
+    new THREE.Vector3(-48.0, 12.0, -4.0),
+    new THREE.Vector3(-34.0, 15.8, -52.0),
+    new THREE.Vector3(24.0, 15.2, -50.0),
+    new THREE.Vector3(56.0, 11.8, -6.0),
+    new THREE.Vector3(96.0, 12.4, 24.0),
+    new THREE.Vector3(38.0, 9.6, 30.0)
   ];
   const lookPts = [
-    new THREE.Vector3(0.0, 1.0, 3.2),
-    new THREE.Vector3(-22.0, 2.2, -3.5),
-    new THREE.Vector3(-72.0, 1.5, -12.0),
-    new THREE.Vector3(-24.0, 2.5, -52.0),
-    new THREE.Vector3(-38.0, 2.2, -72.0),
-    new THREE.Vector3(18.0, 1.6, -6.0),
-    new THREE.Vector3(46.0, 0.8, 3.0),
-    new THREE.Vector3(8.0, 1.2, 8.0)
+    new THREE.Vector3(0.0, 3.2, -16.0),
+    new THREE.Vector3(-12.0, 2.6, -18.0),
+    new THREE.Vector3(-28.0, 2.2, -10.0),
+    new THREE.Vector3(0.0, 5.4, -36.0),
+    new THREE.Vector3(0.0, 4.4, -22.0),
+    new THREE.Vector3(22.0, 2.2, 6.0),
+    new THREE.Vector3(138.0, 1.4, 6.0),
+    new THREE.Vector3(8.0, 2.4, -4.0)
   ];
   return {
     pos: new THREE.CatmullRomCurve3(posPts, true, 'centripetal'),
@@ -153,7 +157,7 @@ function syncCameraFov(dt, appRef) {
   if (!Number.isFinite(st.baseFov)) st.baseFov = camera.fov;
   const inPlay = state === 'play' && !CameraOverride && !Dialog;
   const speedFov = inPlay
-    ? ((P?.slideT > 0 || (P?.speedBoostT || 0) > 0) ? 4.8 : clamp(((P?.spd || 0) - 14) * 0.42, 0, 2.6))
+    ? ((P?.slideT > 0 || (P?.speedBoostT || 0) > 0) ? 5.0 : clamp(((P?.spd || 0) - 16) * 0.28, 0, 3.8))
     : 0;
   const targetFov = st.baseFov + (Number(CameraOverride?.fovOffset) || 0) + speedFov;
   if (Math.abs(camera.fov - targetFov) > 0.02) {
@@ -289,11 +293,49 @@ function updateDialogCamera(dt, snap, appRef) {
 
 function updatePlayCamera(dt, snap, appRef) {
   const { P, cam, camera } = appRef;
-  if (Input.wheelDelta && !appRef.Quests?.boardModal && !appRef.Arcade?.overlay) {
+  const modalOpen = Boolean(appRef.Quests?.boardModal || appRef.Arcade?.overlay);
+  if (Input.wheelDelta && !modalOpen) {
     cam.dist = clamp((cam.dist || 11) + Input.wheelDelta * 0.95, 6.5, 16.5);
   }
   const fwdLock = Boolean(cam.forwardLock);
   const spd = Math.hypot(P.vx || 0, P.vz || 0);
+
+  // Track manual orbit so gentle auto-follow never fights player input
+  const manualOrbiting = !modalOpen && (
+    Math.abs(Input.camX) > 0.05 || Math.abs(Input.camY) > 0.05 ||
+    Math.abs(Input.pointer.dragX) > 0.5 || Math.abs(Input.pointer.dragY) > 0.5
+  );
+  if (manualOrbiting) {
+    st.manualOrbitT = 1.8;
+    st.recenterT = 0;
+  } else {
+    st.manualOrbitT = Math.max(0, st.manualOrbitT - dt);
+  }
+
+  // Smooth snap-recenter behind character on R / R3
+  if (!modalOpen && Input.CamReset()) {
+    st.recenterT = 0.35;
+    st.recenterTargetYaw = -(P.ang || 0) - Math.PI / 2;
+    st.manualOrbitT = 0;
+  }
+
+  if (snap) {
+    st.recenterT = 0;
+  } else if (st.recenterT > 0) {
+    st.recenterT = Math.max(0, st.recenterT - dt);
+    const rAlpha = 1 - Math.exp(-dt * 14);
+    cam.yaw += shortestAngleDiff(st.recenterTargetYaw, cam.yaw) * rAlpha;
+    cam.pitch = lerp(cam.pitch, 0.28, rAlpha);
+    if (st.recenterT <= 0 && Math.abs(shortestAngleDiff(st.recenterTargetYaw, cam.yaw)) < 0.02) {
+      cam.yaw = st.recenterTargetYaw;
+    }
+  } else if (!fwdLock && !modalOpen && st.manualOrbitT <= 0 && spd > 3.5 && Math.abs(Input.mx) > 0.15 && Input.my <= 0.4) {
+    // Gentle smart auto-follow behind sideways movement (more helpful for 1-thumb tablet play; pauses when walking toward camera)
+    const targetYaw = -(P.ang || 0) - Math.PI / 2;
+    const followRate = Input.touchMode ? 1.45 : 0.95;
+    cam.yaw += shortestAngleDiff(targetYaw, cam.yaw) * clamp(followRate * dt, 0, 1);
+  }
+
   const aheadMag = spd > 0.25 ? clamp(spd / 18, 0, 1) * 1.8 : 0;
   const targetAX = fwdLock ? -Math.sin(cam.yaw) * 2.6 : (spd > 0.25 ? (P.vx / spd) * aheadMag : 0);
   const targetAZ = fwdLock ? -Math.cos(cam.yaw) * 2.6 : (spd > 0.25 ? (P.vz / spd) * aheadMag : 0);
@@ -301,7 +343,14 @@ function updatePlayCamera(dt, snap, appRef) {
   st.lookAheadX = lerp(st.lookAheadX, targetAX, aheadAlpha);
   st.lookAheadZ = lerp(st.lookAheadZ, targetAZ, aheadAlpha);
 
-  const tx = P.x + st.lookAheadX, ty = P.y + (P.stepSmoothY || 0) + (fwdLock ? 1.55 : 1.35), tz = P.z + st.lookAheadZ;
+  const rawLookY = P.y + (P.stepSmoothY || 0) + (fwdLock ? 1.55 : 1.35);
+  if (snap || !Number.isFinite(st.smoothLookY)) {
+    st.smoothLookY = rawLookY;
+  } else {
+    st.smoothLookY = lerp(st.smoothLookY, rawLookY, 1 - Math.exp(-dt * 12));
+  }
+
+  const tx = P.x + st.lookAheadX, ty = st.smoothLookY, tz = P.z + st.lookAheadZ;
   st.tmpLook.set(tx, ty, tz);
 
   let beatEnv = 0;

@@ -7,7 +7,8 @@
 // ============================================================================
 import * as THREE from 'three';
 import { clamp, lerp, TAU, COSMETICS, WATER_Y } from './config.js';
-import { buildRigHats, updateRigHats, disposeHatMesh } from './capybara3d-hats.js';
+import { buildRigHats, updateRigHats, disposeHatMesh, makePixarHatMat } from './capybara3d-hats.js';
+import { loadGlbCharacter, SPECIES_COSMETIC_RIGS } from './glb-models.js';
 import {
   makeBlob, blobGeo, tubeGeo, decalGeo, mergeDecals, mergeParts,
   faceTile, mouthTile, critterMats, addOutline,
@@ -17,6 +18,10 @@ import {
 export const BODY_Y = 0.74;
 export const NECK_POS = [0, 0.34, 0.36];
 export const HAT_POS = [0, 0.236, 0.09];
+// Exact calibrated crown anchor in capybara_base.glb rest-pose coordinates (from SPECIES_COSMETIC_RIGS)
+const GLB_HAT_POS = SPECIES_COSMETIC_RIGS.capybara_base.hatPos;
+const GLB_HAT_SCALE = SPECIES_COSMETIC_RIGS.capybara_base.hatScale;
+const GLB_HAT_ROTX = SPECIES_COSMETIC_RIGS.capybara_base.hatRotX;
 
 const LEG_F_Y = -0.20;
 const LEG_B_Y = -0.15;
@@ -106,6 +111,24 @@ function applyCoatPattern(pat, px, py, pz, t, outCol) {
   } else if (pat === 'gold' || pat === 'gold24k') {
     const sheen = 0.5 + 0.5 * Math.sin(py * 9 + pz * 5 + t * 1.5);
     outCol.lerp(_cPat.set('#fff8d6'), sheen * 0.45);
+  } else if (pat === 'calicoKoi') {
+    const k1 = Math.sin(px * 6.5 + pz * 5.2);
+    const k2 = Math.cos(pz * 7.0 - px * 6.0);
+    if (k1 > 0.45) outCol.lerp(_cPat.set('#f25c2a'), smooth(0.45, 0.65, k1) * 0.92);
+    else if (k2 > 0.54) outCol.lerp(_cPat.set('#221b26'), smooth(0.54, 0.72, k2) * 0.92);
+  } else if (pat === 'matchaLatte') {
+    const sw = 0.5 + 0.5 * Math.sin(px * 7 + py * 6 + Math.sin(pz * 7) * 1.3);
+    outCol.lerp(_cPat.set('#fbf4e4'), smooth(0.45, 0.78, sw) * 0.85);
+  } else if (pat === 'cottonSwirl') {
+    const sw = 0.5 + 0.5 * Math.sin(px * 6 - pz * 5 + Math.sin(py * 6));
+    outCol.lerp(_cPat.set('#8cd8ff'), smooth(0.32, 0.72, sw) * 0.90);
+  } else if (pat === 'starryMidnight') {
+    const cx = Math.floor((px + 2) * 14), cy = Math.floor((py + 2) * 14), cz = Math.floor((pz + 2) * 14);
+    const h = Math.abs((cx * 73856093) ^ (cy * 19349663) ^ (cz * 83492791)) % 23;
+    if (h < 2) outCol.lerp(_cPat.set(h === 0 ? '#ffd166' : '#ffffff'), 0.92);
+  } else if (pat === 'creamBoba') {
+    const b = Math.sin(px * 18) * Math.cos(py * 18) * Math.sin(pz * 18);
+    if (b > 0.52) outCol.lerp(_cPat.set('#472a1d'), smooth(0.52, 0.68, b) * 0.92);
   }
 }
 
@@ -514,6 +537,7 @@ function drawCreativeBlushSticker(ctx, S, st) {
 
 function capyBlushTile(bl, flip) {
   return faceTile(`capy_blush_${bl.id}_${flip ? 1 : 0}`, (ctx, S) => {
+    if (bl.id === 'none' || bl.alpha === 0) return;
     mirrorCtx(ctx, S, flip);
     const hex = '#' + new THREE.Color(bl.color || '#ff7aa2').getHexString();
     const g = ctx.createRadialGradient(S * 0.5, S * 0.5, S * 0.04, S * 0.5, S * 0.5, S * 0.44);
@@ -588,7 +612,7 @@ function getSharedCapy() {
 }
 
 function getHatMat() {
-  return critterMats().body;
+  return makePixarHatMat();
 }
 
 function makeContactShadow() {
@@ -678,31 +702,67 @@ export function buildCapyInstance({ withLegs = true, castShadow = true } = {}) {
   for (const m of Object.values(hatMeshes)) m.castShadow = castShadow && m.castShadow;
   headGroup.add(headMesh, earL.m, earR.m, snoutMesh, faceGlamMesh, eyesOpenMesh, eyesClosedMesh, singMouthMesh, hatAnchor);
 
+  let glbCtrl = null;
+  const glbSlot = new THREE.Group();
+  squashGroup.add(glbSlot);
+  const procMeshes = [
+    torsoMesh, torsoOut, headMesh, headOut,
+    earL.m, earL.o, earR.m, earR.o,
+    snoutMesh, eyesOpenMesh, eyesClosedMesh, singMouthMesh, faceGlamMesh,
+    ...legs, ...legOutlines
+  ];
+
   let lastFur = '', lastAnimT = -1, lastMk = mk0.id, lastBl = bl0.id, activeHatId = 'yuzu';
+  let lastEqForGlb = { fur: 'cocoa', makeup: mk0.id, blush: bl0.id, hat: 'yuzu' };
+  const applyGlbCosmetics = (eq, t) => {
+    if (!glbCtrl) return;
+    const fur = COSMETICS.fur.find(f => f.id === eq.fur) || COSMETICS.fur[0];
+    glbCtrl.applyFur(fur, t);
+    glbCtrl.cosmetics?.apply(eq);
+  };
+  loadGlbCharacter('capybara_base', { castShadow, scale: 1.05, withCosmetics: true }).then(ctrl => {
+    glbCtrl = ctrl;
+    glbSlot.add(ctrl.root);
+    for (const pm of procMeshes) if (pm) pm.visible = false;
+    // Mount hatAnchor directly onto the animated Head bone's inverse-bind mount so hats follow every nod/bob cleanly!
+    (ctrl.hatMount || ctrl.root).add(hatAnchor);
+    hatAnchor.position.set(...GLB_HAT_POS);
+    hatAnchor.scale.setScalar(GLB_HAT_SCALE);
+    hatAnchor.rotation.set(GLB_HAT_ROTX, 0, 0);
+    applyGlbCosmetics(lastEqForGlb, 0);
+  }).catch(() => {});
+
   const applyCosmetics = (eq = {}, t = 0) => {
+    lastEqForGlb = eq;
     const fur = COSMETICS.fur.find(f => f.id === eq.fur) || COSMETICS.fur[0];
     const animCoat = Boolean(fur.rainbow || fur.pattern === 'magma' || fur.pattern === 'aurora' || fur.pattern === 'gold' || fur.pattern === 'gold24k');
     const animDirty = animCoat && (lastAnimT < 0 || Math.abs(t - lastAnimT) >= 0.05);
+    const mk = COSMETICS.makeup.find(m => m.id === eq.makeup) || mk0;
+    const bl = COSMETICS.blush.find(b => b.id === eq.blush) || bl0;
+    let glbDirty = false;
     if (fur.id !== lastFur || animDirty) {
       lastFur = fur.id;
       if (animCoat) lastAnimT = t;
       for (const g of furGeos) paintFurGeo(g, fur, t);
+      glbDirty = true;
     }
-    const mk = COSMETICS.makeup.find(m => m.id === eq.makeup) || mk0;
     if (mk.id !== lastMk) {
       lastMk = mk.id;
       eyesOpenMesh.geometry = S.getEyesOpen(mk);
       eyesClosedMesh.geometry = S.getEyesClosed(mk);
+      glbDirty = true;
     }
-    const bl = COSMETICS.blush.find(b => b.id === eq.blush) || bl0;
     if (bl.id !== lastBl) {
       lastBl = bl.id;
       faceGlamMesh.geometry = S.getBlush(bl);
+      faceGlamMesh.visible = !glbCtrl && bl.id !== 'none';
+      glbDirty = true;
     }
-    activeHatId = COSMETICS.hat.some(h => h.id === eq.hat) ? eq.hat : 'yuzu';
-    for (const [id, mesh] of Object.entries(hatMeshes)) mesh.visible = id === activeHatId;
+    if (glbDirty) applyGlbCosmetics(eq, t);
+    activeHatId = eq.hat === 'none' ? 'none' : (COSMETICS.hat.some(h => h.id === eq.hat) ? eq.hat : 'yuzu');
+    for (const [id, mesh] of Object.entries(hatMeshes)) mesh.visible = activeHatId !== 'none' && id === activeHatId;
     for (const gill of axolotlGills) gill.visible = activeHatId === 'axolotl';
-    updateRigHats(hatMeshes, activeHatId, t);
+    if (activeHatId !== 'none') updateRigHats(hatMeshes, activeHatId, t);
   };
   applyCosmetics({ fur: 'pink', makeup: 'pinkglam', blush: 'hearts', hat: 'yuzu' }, 0);
 
@@ -715,7 +775,7 @@ export function buildCapyInstance({ withLegs = true, castShadow = true } = {}) {
     group, squashGroup, bodyPivot, headGroup, hatAnchor, hatMeshes, axolotlGills,
     torsoMesh, headMesh, earL: earL.m, earR: earR.m, legs, furGeos,
     snoutMesh, eyesOpenMesh, eyesClosedMesh, singMouthMesh, faceGlamMesh,
-    skipMeshes, applyCosmetics
+    skipMeshes, applyCosmetics, getGlb: () => glbCtrl
   };
 }
 
@@ -773,7 +833,7 @@ export function createCapybara3D(scene, App) {
     meshes: [inst.torsoMesh, legFL, legFR, legBL, legBR, inst.headMesh, inst.earL, inst.earR, inst.snoutMesh, inst.eyesOpenMesh, inst.eyesClosedMesh, inst.singMouthMesh, inst.faceGlamMesh],
     _internal: {
       torsoMesh: inst.torsoMesh, legFL, legFR, legBL, legBR, earL: inst.earL, earR: inst.earR,
-      axolotlGills: inst.axolotlGills, skipMeshes, applyCosmetics: inst.applyCosmetics,
+      axolotlGills: inst.axolotlGills, skipMeshes, applyCosmetics: inst.applyCosmetics, getGlb: inst.getGlb,
       lastPEq: { ...App.P.eq }, lastCosmeticKey: cosmeticKey(App.P.eq),
       reactT: 0, eqOverride: null, prevT: NaN, yaw: Math.PI / 2 - (App.P.ang || 0), yawVel: 0, headGlance: 0
     }
@@ -811,7 +871,8 @@ function updateTurningAndGlance(rig, P, camera, dt, snapPose, showcase, reactSqu
 
 function updateLegsPose(rig, P, t, wAmp, sliding, inSpaFloat, inWaterFloat, showcase) {
   const st = rig._internal;
-  const hideSpaLegs = !showcase && inSpaFloat;
+  const hasGlb = Boolean(st.getGlb?.());
+  const hideSpaLegs = hasGlb || (!showcase && inSpaFloat);
   const pairs = [
     [st.legFL, P.wPh, true], [st.legFR, P.wPh + Math.PI, true],
     [st.legBL, P.wPh + Math.PI, false], [st.legBR, P.wPh, false]
@@ -834,17 +895,27 @@ function updateLegsPose(rig, P, t, wAmp, sliding, inSpaFloat, inWaterFloat, show
 function updateEyesHatAndShadow(rig, App, visualY, t, singing, showcase, reactHop) {
   const { P } = App;
   const st = rig._internal;
-  const blinkMod = (((t + 1.3) % 3.8) + 3.8) % 3.8;
-  const eyesClosed = showcase ? (blinkMod > 3.67) : Boolean(P.zen || singing || blinkMod > 3.67);
-  rig.eyesOpenMesh.visible = !eyesClosed;
-  rig.eyesClosedMesh.visible = eyesClosed;
-  rig.singMouthMesh.visible = !showcase && singing;
-  if (!showcase && singing) rig.singMouthMesh.scale.setScalar(1 + Math.sin(t * 24) * 0.10);
+  const hasGlb = Boolean(st.getGlb?.());
+  if (hasGlb) {
+    rig.eyesOpenMesh.visible = false;
+    rig.eyesClosedMesh.visible = false;
+    rig.singMouthMesh.visible = false;
+    rig.faceGlamMesh.visible = false;
+  } else {
+    const blinkMod = (((t + 1.3) % 3.8) + 3.8) % 3.8;
+    const eyesClosed = showcase ? (blinkMod > 3.67) : Boolean(P.zen || singing || blinkMod > 3.67);
+    rig.eyesOpenMesh.visible = !eyesClosed;
+    rig.eyesClosedMesh.visible = eyesClosed;
+    rig.singMouthMesh.visible = !showcase && singing;
+    if (!showcase && singing) rig.singMouthMesh.scale.setScalar(1 + Math.sin(t * 24) * 0.10);
+  }
 
-  const bobVal = showcase ? reactHop * 0.35 : clamp((P.hatBob || 0) * 0.028, -0.02, 0.16) + reactHop * 0.25;
-  rig.hatAnchor.position.y = HAT_POS[1] + Math.max(-0.02, bobVal);
-  rig.hatAnchor.rotation.z = showcase ? 0 : clamp((P.hatTilt || 0) * 0.8 + st.yawVel * 0.04, -0.25, 0.25);
-  rig.hatAnchor.rotation.x = showcase ? 0 : clamp(-(P.vy || 0) * 0.012, -0.18, 0.18);
+  const bobVal = showcase ? reactHop * 0.25 : clamp((P.hatBob || 0) * 0.022, -0.015, 0.12) + reactHop * 0.18;
+  const baseHatY = hasGlb ? GLB_HAT_POS[1] : HAT_POS[1];
+  const baseHatRotX = hasGlb ? GLB_HAT_ROTX : 0;
+  rig.hatAnchor.position.y = baseHatY + Math.max(-0.015, bobVal);
+  rig.hatAnchor.rotation.z = showcase ? 0 : clamp((P.hatTilt || 0) * 0.65 + st.yawVel * 0.03, -0.22, 0.22);
+  rig.hatAnchor.rotation.x = baseHatRotX + (showcase ? 0 : clamp(-(P.vy || 0) * 0.010, -0.15, 0.15));
   const gw = Math.sin(t * 7) * 0.16;
   st.axolotlGills[0].rotation.y = gw;
   st.axolotlGills[1].rotation.y = -gw;
@@ -925,4 +996,13 @@ export function updateCapybara3D(t, App) {
   st.earR.rotation.set(-0.24 - (sliding ? 0.24 : 0) - earFlop, 0.46, -0.30 - Math.sin(t * 2.1) * 0.04 - reactEar * 0.35);
   updateLegsPose(rig, P, t, wAmp, sliding, inSpaFloat, inWaterFloat, showcase);
   updateEyesHatAndShadow(rig, App, visualY, t, singing, showcase, reactHop);
+  const glb = st.getGlb?.();
+  if (glb) {
+    // Drive smooth Blender-authored skeletal animations (idle / walk / jump / happy)
+    const animName = (!showcase && !P.grounded && !inSpaFloat && !inWaterFloat)
+      ? 'jump'
+      : (rescuing || singing ? 'happy' : (wAmp > 0.10 ? 'walk' : 'idle'));
+    glb.play(animName);
+    glb.update(dt);
+  }
 }

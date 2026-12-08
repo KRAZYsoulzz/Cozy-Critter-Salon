@@ -1,6 +1,8 @@
 // ============================================================================
 // CAPYBARA & THE SPARKLE SPRINGS 3D - CONFIG, CONSTANTS & HELPERS
 // ============================================================================
+import { WORLD_LAYOUT } from './world-layout.js';
+export { WORLD_LAYOUT };
 export const SAVE_KEY = 'capy_sparkle_springs_3d_v3';
 export const QUALITY_KEY = 'capy_sparkle_quality_v1';
 export const QUALITY_TIERS = ['Low', 'Medium', 'High', 'Ultra'];
@@ -64,109 +66,128 @@ export function drawStar(c, x, y, r, col) {
   c.fill();
 }
 
-export const WATER_Y = -0.35;
+export const WATER_Y = WORLD_LAYOUT.WATER_Y;
 
-export const WATERS = [
-  { x: -92, z: -42, r: 17 }, { x: -98, z: -46, r: 11 }, { x: -86, z: -46, r: 11 },
-  { x: 46,  z: 0,   r: 13 }, { x: 46,  z: -14, r: 13 }, { x: 46,  z: 14,  r: 13 },
-  { x: 112, z: 8,   r: 25 }, { x: 126, z: 18,  r: 16 },
-  { x: -32, z: -68, r: 18 }
-];
+export const WATERS = WORLD_LAYOUT.WATERS;
 
-export const BRIDGES = [
-  { x: -92, z: -42, r: 6.5 },
-  { x: 126, z: 18,  r: 7.5 },
-  { x: -40, z: -72, r: 7.5 }
-];
+export const BRIDGES = WORLD_LAYOUT.ISLANDS;
 
 export const COSMETICS = {
   fur: [
-    { id: 'cocoa',     name: 'Classic Cocoa',      cost: 0,   main: '#b57c52', dark: '#875433', belly: '#e3b891', nose: '#4a2c1d' },
-    { id: 'pink',      name: 'Strawberry Milk',    cost: 0,   main: '#f9a8c9', dark: '#d6739d', belly: '#ffe0ee', nose: '#87365a' },
-    { id: 'cow',       name: 'Strawberry Cow',     cost: 18,  main: '#fff7f2', dark: '#ff7aa8', belly: '#ffe3ee', nose: '#d95b8a', pattern: 'cow' },
-    { id: 'tuxedo',    name: 'Dapper Tuxedo',      cost: 24,  main: '#252230', dark: '#14111c', belly: '#fffdf9', nose: '#463f57', pattern: 'tuxedo' },
-    { id: 'lavender',  name: 'Lavender Dream',     cost: 28,  main: '#c8a8f9', dark: '#9872d4', belly: '#efe3ff', nose: '#5b398f' },
-    { id: 'mint',      name: 'Mint Choco-Chip',    cost: 32,  main: '#95ebd5', dark: '#4f3328', belly: '#dcfff5', nose: '#316b5b', pattern: 'cookies' },
-    { id: 'tiger',     name: 'Bengal Marmalade',   cost: 36,  main: '#ff9642', dark: '#3b1d11', belly: '#fff2de', nose: '#5c2614', pattern: 'tiger' },
-    { id: 'matcha',    name: 'Matcha Cream',       cost: 38,  main: '#a3d9a5', dark: '#68a86b', belly: '#f0fae9', nose: '#2f5e34' },
-    { id: 'cookies',   name: 'Cookies & Cream',    cost: 42,  main: '#f5efe6', dark: '#2c2229', belly: '#ffffff', nose: '#3b2835', pattern: 'cookies' },
-    { id: 'blueberry', name: 'Blueberry Milk',     cost: 44,  main: '#9bc4ff', dark: '#5f8ee0', belly: '#e6f0ff', nose: '#2d4a8a' },
-    { id: 'calico',    name: 'Lucky Calico',       cost: 48,  main: '#fff6ea', dark: '#e07a38', belly: '#ffffff', nose: '#3a242b', pattern: 'calico' },
-    { id: 'honey',     name: 'Golden Peach',       cost: 52,  main: '#ffc285', dark: '#d98e4e', belly: '#fff0db', nose: '#7a4419' },
-    { id: 'leopard',   name: 'Snow Leopard',       cost: 58,  main: '#e8ecf2', dark: '#495066', belly: '#ffffff', nose: '#5c3c52', pattern: 'leopard' },
-    { id: 'cherry',    name: 'Cherry Blossom',     cost: 64,  main: '#ffb3c6', dark: '#e06c8e', belly: '#fff0f5', nose: '#7d2846' },
-    { id: 'confetti',  name: 'Birthday Sprinkles', cost: 72,  main: '#fff4dc', dark: '#ff69eb', belly: '#ffffff', nose: '#ff4d88', pattern: 'confetti' },
-    { id: 'magma',     name: 'Molten Lava Fudge',  cost: 80,  main: '#592536', dark: '#ff5400', belly: '#ffb703', nose: '#ff2a5f', pattern: 'magma' },
-    { id: 'galaxy',    name: 'Rainbow Shimmer',    cost: 88,  main: '#ff9ebb', dark: '#9b87f5', belly: '#fff5fa', nose: '#5c2d91', rainbow: true },
-    { id: 'aurora',    name: 'Aurora Borealis',    cost: 96,  main: '#64dfdf', dark: '#7400b8', belly: '#d8f3dc', nose: '#4ea8de', rainbow: true, pattern: 'aurora' },
-    { id: 'starlight', name: 'Starlight Opal',     cost: 105, main: '#d0bfff', dark: '#845ef7', belly: '#f8f0ff', nose: '#42217d', rainbow: true },
-    { id: 'gold24k',   name: '24K Imperial Gold',  cost: 125, main: '#ffd659', dark: '#c98a18', belly: '#fff7cc', nose: '#7a4e08', pattern: 'gold24k' }
+    { id: 'cocoa',          name: 'Classic Cocoa',      cost: 0,   main: '#b57c52', dark: '#875433', belly: '#e3b891', nose: '#4a2c1d' },
+    { id: 'pink',           name: 'Strawberry Milk',    cost: 0,   main: '#f9a8c9', dark: '#d6739d', belly: '#ffe0ee', nose: '#87365a' },
+    { id: 'cow',            name: 'Strawberry Cow',     cost: 18,  main: '#fff7f2', dark: '#ff7aa8', belly: '#ffe3ee', nose: '#d95b8a', pattern: 'cow' },
+    { id: 'tuxedo',         name: 'Dapper Tuxedo',      cost: 24,  main: '#252230', dark: '#14111c', belly: '#fffdf9', nose: '#463f57', pattern: 'tuxedo' },
+    { id: 'lavender',       name: 'Lavender Dream',     cost: 28,  main: '#c8a8f9', dark: '#9872d4', belly: '#efe3ff', nose: '#5b398f' },
+    { id: 'mint',           name: 'Mint Choco-Chip',    cost: 32,  main: '#95ebd5', dark: '#4f3328', belly: '#dcfff5', nose: '#316b5b', pattern: 'cookies' },
+    { id: 'matchaLatte',    name: 'Matcha Latte',       cost: 34,  main: '#9cd498', dark: '#5e965d', belly: '#fbf4e4', nose: '#3d5a3b', pattern: 'matchaLatte' },
+    { id: 'tiger',          name: 'Bengal Marmalade',   cost: 36,  main: '#ff9642', dark: '#3b1d11', belly: '#fff2de', nose: '#5c2614', pattern: 'tiger' },
+    { id: 'matcha',         name: 'Matcha Cream',       cost: 38,  main: '#a3d9a5', dark: '#68a86b', belly: '#f0fae9', nose: '#2f5e34' },
+    { id: 'creamBoba',      name: 'Cream Boba',         cost: 40,  main: '#f2dec0', dark: '#472a1d', belly: '#fff8ec', nose: '#573625', pattern: 'creamBoba' },
+    { id: 'cookies',        name: 'Cookies & Cream',    cost: 42,  main: '#f5efe6', dark: '#2c2229', belly: '#ffffff', nose: '#3b2835', pattern: 'cookies' },
+    { id: 'blueberry',      name: 'Blueberry Milk',     cost: 44,  main: '#9bc4ff', dark: '#5f8ee0', belly: '#e6f0ff', nose: '#2d4a8a' },
+    { id: 'calico',         name: 'Lucky Calico',       cost: 48,  main: '#fff6ea', dark: '#e07a38', belly: '#ffffff', nose: '#3a242b', pattern: 'calico' },
+    { id: 'calicoKoi',      name: 'Calico Koi',         cost: 50,  main: '#fff9f2', dark: '#f25c2a', belly: '#ffffff', nose: '#2b1b24', pattern: 'calicoKoi' },
+    { id: 'honey',          name: 'Golden Peach',       cost: 52,  main: '#ffc285', dark: '#d98e4e', belly: '#fff0db', nose: '#7a4419' },
+    { id: 'cottonSwirl',    name: 'Cotton-Candy Swirl', cost: 56,  main: '#ffb3d9', dark: '#8cd8ff', belly: '#fff4fa', nose: '#a64d79', pattern: 'cottonSwirl' },
+    { id: 'leopard',        name: 'Snow Leopard',       cost: 58,  main: '#e8ecf2', dark: '#495066', belly: '#ffffff', nose: '#5c3c52', pattern: 'leopard' },
+    { id: 'cherry',         name: 'Cherry Blossom',     cost: 64,  main: '#ffb3c6', dark: '#e06c8e', belly: '#fff0f5', nose: '#7d2846' },
+    { id: 'confetti',       name: 'Birthday Sprinkles', cost: 72,  main: '#fff4dc', dark: '#ff69eb', belly: '#ffffff', nose: '#ff4d88', pattern: 'confetti' },
+    { id: 'starryMidnight', name: 'Starry Midnight',    cost: 78,  main: '#272959', dark: '#141538', belly: '#4d4f8c', nose: '#ffd166', pattern: 'starryMidnight' },
+    { id: 'magma',          name: 'Molten Lava Fudge',  cost: 80,  main: '#592536', dark: '#ff5400', belly: '#ffb703', nose: '#ff2a5f', pattern: 'magma' },
+    { id: 'galaxy',         name: 'Rainbow Shimmer',    cost: 88,  main: '#ff9ebb', dark: '#9b87f5', belly: '#fff5fa', nose: '#5c2d91', rainbow: true },
+    { id: 'aurora',         name: 'Aurora Borealis',    cost: 96,  main: '#64dfdf', dark: '#7400b8', belly: '#d8f3dc', nose: '#4ea8de', rainbow: true, pattern: 'aurora' },
+    { id: 'starlight',      name: 'Starlight Opal',     cost: 105, main: '#d0bfff', dark: '#845ef7', belly: '#f8f0ff', nose: '#42217d', rainbow: true },
+    { id: 'gold24k',        name: '24K Imperial Gold',  cost: 125, main: '#ffd659', dark: '#c98a18', belly: '#fff7cc', nose: '#7a4e08', pattern: 'gold24k' }
   ],
   makeup: [
-    { id: 'natural',      name: 'Sweet & Natural',     cost: 0,   shadow: null,      lashes: 1 },
-    { id: 'pinkglam',     name: 'Pink Doll Lashes',    cost: 0,   shadow: '#ff7eb9', lashes: 3 },
-    { id: 'cucumber',     name: 'Spa Cucumber Slices', cost: 16,  shadow: '#74c69d', lashes: 0, special: 'cucumber' },
-    { id: 'starshades',   name: 'Elton Star Shades',   cost: 22,  shadow: '#ff4d88', lashes: 0, special: 'starshades' },
-    { id: 'lilac',        name: 'Fairy Wing Liner',    cost: 25,  shadow: '#b388ff', lashes: 3, wing: true },
-    { id: 'heartglasses', name: 'Rose Heart Frames',   cost: 30,  shadow: '#ff85a1', lashes: 0, special: 'heartglasses' },
-    { id: 'rosegold',     name: 'Rose-Gold Shimmer',   cost: 32,  shadow: '#f4a261', lashes: 3 },
-    { id: 'monocle',      name: 'Baron Gold Monocle',  cost: 38,  shadow: '#e9c46a', lashes: 2, special: 'monocle' },
-    { id: 'mermaid',      name: 'Aqua Shimmer',        cost: 40,  shadow: '#48bfe3', lashes: 3 },
-    { id: 'berrywing',    name: 'Berry Cat-Eye',       cost: 48,  shadow: '#ff4d88', lashes: 4, wing: true },
-    { id: 'cybervisor',   name: 'Neon Cyber Visor',    cost: 54,  shadow: '#00f5d4', lashes: 0, special: 'cybervisor' },
-    { id: 'goldstar',     name: 'Starlight Eyes',      cost: 58,  shadow: '#ffd166', lashes: 3, starEye: true },
-    { id: 'cleopatra',    name: 'Royal Pharaoh Liner', cost: 66,  shadow: '#f5b700', lashes: 4, wing: true, special: 'cleopatra' },
-    { id: 'masquerade',   name: 'Venetian Opera Mask', cost: 72,  shadow: '#c9184a', lashes: 3, special: 'masquerade' },
-    { id: 'rainbow',      name: 'Prism Heart Glam',    cost: 76,  shadow: 'rainbow', lashes: 4, wing: true, heartEye: true },
-    { id: 'shoujo',       name: 'Ultra Anime Sparkle', cost: 86,  shadow: '#ff9ebb', lashes: 4, wing: true, special: 'shoujo' },
-    { id: 'celestial',    name: 'Celestial Starry',    cost: 92,  shadow: '#72efdd', lashes: 4, wing: true, starEye: true }
+    { id: 'none',          name: 'None',                cost: 0,   shadow: null,      lashes: 0 },
+    { id: 'natural',       name: 'Sweet & Natural',     cost: 0,   shadow: null,      lashes: 2 },
+    { id: 'pinkglam',      name: 'Pink Doll Lashes',    cost: 0,   shadow: '#ff7eb9', lashes: 3 },
+    { id: 'sakuraShimmer', name: 'Soft Sakura Shimmer', cost: 14,  shadow: '#ffacc7', lashes: 3, shimmer: '#ffe6f2', gem: 'sakura' },
+    { id: 'cucumber',      name: 'Spa Cucumber Slices', cost: 16,  shadow: '#74c69d', lashes: 0, special: 'cucumber' },
+    { id: 'peachSunset',   name: 'Peach Sunset Wing',   cost: 20,  shadow: '#ff9f68', lashes: 3, wing: true, shimmer: '#ffd89b' },
+    { id: 'starshades',    name: 'Elton Star Shades',   cost: 22,  shadow: '#ff4d88', lashes: 0, special: 'starshades' },
+    { id: 'lilac',         name: 'Fairy Wing Liner',    cost: 25,  shadow: '#b388ff', lashes: 3, wing: true, shimmer: '#e2d1ff' },
+    { id: 'heartglasses',  name: 'Rose Heart Frames',   cost: 30,  shadow: '#ff85a1', lashes: 0, special: 'heartglasses' },
+    { id: 'rosegold',      name: 'Rose-Gold Shimmer',   cost: 32,  shadow: '#f4a261', lashes: 3, shimmer: '#ffe3c4' },
+    { id: 'roseFairyDust', name: 'Rose-Gold Fairy Dust',cost: 36,  shadow: '#f598b5', lashes: 4, shimmer: '#ffe5a3', gem: 'sparkle' },
+    { id: 'monocle',       name: 'Baron Gold Monocle',  cost: 38,  shadow: '#e9c46a', lashes: 2, special: 'monocle' },
+    { id: 'mermaid',       name: 'Aqua Shimmer',        cost: 40,  shadow: '#48bfe3', lashes: 3, shimmer: '#9ef0f0', gem: 'pearl' },
+    { id: 'pearlCatEye',   name: 'Pearl Cat-Eye',       cost: 44,  shadow: '#f2b8c6', lashes: 4, wing: true, shimmer: '#fff5f8', gem: 'pearl' },
+    { id: 'berrywing',     name: 'Berry Cat-Eye',       cost: 48,  shadow: '#ff4d88', lashes: 4, wing: true, shimmer: '#ffb3cc' },
+    { id: 'starLiner',     name: 'Celestial Star-Liner',cost: 52,  shadow: '#5e60ce', lashes: 4, wing: true, shimmer: '#ffe680', starEye: true, gem: 'star' },
+    { id: 'cybervisor',    name: 'Neon Cyber Visor',    cost: 54,  shadow: '#00f5d4', lashes: 0, special: 'cybervisor' },
+    { id: 'goldstar',      name: 'Starlight Eyes',      cost: 58,  shadow: '#ffd166', lashes: 3, starEye: true, shimmer: '#fff3b0', gem: 'star' },
+    { id: 'butterflyGlam', name: 'Pastel Butterfly Glam',cost: 62, shadow: '#c77dff', lashes: 4, wing: true, shimmer: '#80ffdb', gem: 'butterfly' },
+    { id: 'cleopatra',     name: 'Royal Pharaoh Liner', cost: 66,  shadow: '#f5b700', lashes: 4, wing: true, special: 'cleopatra', shimmer: '#fff0a6' },
+    { id: 'masquerade',    name: 'Venetian Opera Mask', cost: 72,  shadow: '#c9184a', lashes: 3, special: 'masquerade' },
+    { id: 'rainbow',       name: 'Prism Heart Glam',    cost: 76,  shadow: 'rainbow', lashes: 4, wing: true, heartEye: true, gem: 'heart' },
+    { id: 'shoujo',        name: 'Ultra Anime Sparkle', cost: 86,  shadow: '#ff9ebb', lashes: 4, wing: true, special: 'shoujo', shimmer: '#fff0f8', gem: 'star' },
+    { id: 'celestial',     name: 'Celestial Starry',    cost: 92,  shadow: '#72efdd', lashes: 4, wing: true, starEye: true, shimmer: '#c77dff', gem: 'star' }
   ],
   blush: [
-    { id: 'rosy',      name: 'Rosy Peaches',        cost: 0,  color: '#ff7aa2', sticker: null },
-    { id: 'hearts',    name: 'Pink Love Hearts',    cost: 0,  color: '#ff8fab', sticker: 'heart' },
-    { id: 'mustache',  name: 'Dapper Mustache',     cost: 16, color: '#ff9ebb', sticker: 'mustache' },
-    { id: 'bandaid',   name: 'Scraped-Knee Plaster',cost: 20, color: '#ff8fab', sticker: 'bandaid' },
-    { id: 'stars',     name: 'Starlight Specks',    cost: 24, color: '#ffa6c1', sticker: 'stars' },
-    { id: 'whiskers',  name: 'Curled Kitty Whiskers',cost: 28, color: '#ff9ebb', sticker: 'whiskers' },
-    { id: 'sunshine',  name: 'Peach Sunbeams',      cost: 30, color: '#ffb482', sticker: 'stars' },
-    { id: 'cherries',  name: 'Twin Sweet Cherries', cost: 34, color: '#ff5d8f', sticker: 'cherries' },
-    { id: 'pearl',     name: 'Pearl Dewdrops',      cost: 38, color: '#f4a4ff', sticker: 'pearls' },
-    { id: 'kiss',      name: 'Ruby Smooch Print',   cost: 42, color: '#ff2a5f', sticker: 'kiss' },
-    { id: 'berry',     name: 'Strawberry Cheek',    cost: 45, color: '#ff6b8b', sticker: 'berry' },
-    { id: 'rainbowst', name: 'Rainbow Cheek Paint', cost: 50, color: '#ff85a1', sticker: 'rainbowst' },
-    { id: 'sugar',     name: 'Sugarplum Hearts',    cost: 52, color: '#d78cff', sticker: 'heart' },
-    { id: 'butterfly', name: 'Fairy Butterfly Art', cost: 60, color: '#c77dff', sticker: 'butterfly' },
-    { id: 'glitter',   name: 'Holo Sparkles',       cost: 68, color: '#ff85d0', sticker: 'sparkle' },
-    { id: 'lightning', name: 'Glam Rock Bolts',     cost: 76, color: '#ffd166', sticker: 'lightning' },
-    { id: 'rainbow',   name: 'Rainbow Prism',       cost: 84, color: '#ff9ebb', sticker: 'sparkle' }
+    { id: 'none',         name: 'None',                  cost: 0,  color: '#e5d4ce', alpha: 0,    sticker: null },
+    { id: 'rosy',         name: 'Rosy Peaches',          cost: 0,  color: '#ff7aa2', alpha: 0.72, sticker: null },
+    { id: 'hearts',       name: 'Pink Love Hearts',      cost: 0,  color: '#ff8fab', alpha: 0.72, sticker: 'heart' },
+    { id: 'roseFlush',    name: 'Subtle Rose Flush',     cost: 12, color: '#f48fb1', alpha: 0.56, sticker: null },
+    { id: 'mustache',     name: 'Dapper Mustache',       cost: 16, color: '#ff9ebb', alpha: 0.35, sticker: 'mustache' },
+    { id: 'cozyFreckles', name: 'Cozy Freckles & Rosy',  cost: 18, color: '#ff9482', alpha: 0.68, sticker: 'freckles' },
+    { id: 'bandaid',      name: 'Scraped-Knee Plaster',  cost: 20, color: '#ff8fab', alpha: 0.62, sticker: 'bandaid' },
+    { id: 'stars',        name: 'Starlight Specks',      cost: 24, color: '#ffa6c1', alpha: 0.68, sticker: 'stars' },
+    { id: 'sakuraPetals', name: 'Sakura Petal Cheeks',   cost: 26, color: '#ffa6c9', alpha: 0.70, sticker: 'sakura' },
+    { id: 'whiskers',     name: 'Curled Kitty Whiskers', cost: 28, color: '#ff9ebb', alpha: 0.65, sticker: 'whiskers' },
+    { id: 'sunshine',     name: 'Peach Sunbeams',        cost: 30, color: '#ffb482', alpha: 0.70, sticker: 'stars' },
+    { id: 'cherries',     name: 'Twin Sweet Cherries',   cost: 34, color: '#ff5d8f', alpha: 0.68, sticker: 'cherries' },
+    { id: 'pearl',        name: 'Pearl Dewdrops',        cost: 38, color: '#f4a4ff', alpha: 0.68, sticker: 'pearls' },
+    { id: 'pearlDrops',   name: 'Iridescent Pearl Drops',cost: 40, color: '#e8b4ff', alpha: 0.66, sticker: 'pearlDrops' },
+    { id: 'kiss',         name: 'Ruby Smooch Print',     cost: 42, color: '#ff2a5f', alpha: 0.60, sticker: 'kiss' },
+    { id: 'berry',        name: 'Strawberry Cheek',      cost: 45, color: '#ff6b8b', alpha: 0.70, sticker: 'berry' },
+    { id: 'rainbowst',    name: 'Rainbow Cheek Paint',   cost: 50, color: '#ff85a1', alpha: 0.66, sticker: 'rainbowst' },
+    { id: 'sugar',        name: 'Sugarplum Hearts',      cost: 52, color: '#d78cff', alpha: 0.68, sticker: 'heart' },
+    { id: 'crystalStars', name: 'Crystal Star Gems',     cost: 56, color: '#d8a6ff', alpha: 0.68, sticker: 'crystalStars' },
+    { id: 'butterfly',    name: 'Fairy Butterfly Art',   cost: 60, color: '#c77dff', alpha: 0.68, sticker: 'butterfly' },
+    { id: 'glitter',      name: 'Holo Sparkles',         cost: 68, color: '#ff85d0', alpha: 0.72, sticker: 'sparkle' },
+    { id: 'lightning',    name: 'Glam Rock Bolts',       cost: 76, color: '#ffd166', alpha: 0.68, sticker: 'lightning' },
+    { id: 'rainbow',      name: 'Rainbow Prism',         cost: 84, color: '#ff9ebb', alpha: 0.76, sticker: 'sparkle' }
   ],
   hat: [
-    { id: 'yuzu',        name: 'Spa Yuzu Orange',       cost: 0 },
-    { id: 'bow',         name: 'Satin Pink Bow',        cost: 0 },
-    { id: 'pancakes',    name: 'Syrup Pancake Stack',   cost: 24 },
-    { id: 'cupcake',     name: 'Sprinkle Cupcake',      cost: 30 },
-    { id: 'frog',        name: 'Lilypad Frog Hat',      cost: 36 },
-    { id: 'shark',       name: 'Chompy Plush Shark',    cost: 40 },
-    { id: 'straw',       name: 'Sunny Straw Hat',       cost: 44 },
-    { id: 'sundae',      name: 'Mega Banana Split',     cost: 48 },
-    { id: 'axolotl',     name: 'Baby Axolotl Pal',      cost: 55 },
-    { id: 'jacuzzi',     name: 'Duckie Onsen Hot-Tub',  cost: 58 },
-    { id: 'ramen',       name: 'Floating Ramen Bowl',   cost: 62 },
-    { id: 'tiara',       name: 'Princess Tiara',        cost: 68 },
-    { id: 'pirate',      name: 'Captain & Mini Parrot', cost: 72 },
-    { id: 'bunny',       name: 'Floppy Bunny Ears',     cost: 74 },
-    { id: 'octopusChef', name: 'Sous-Chef Octo Toque',  cost: 78 },
-    { id: 'teapot',      name: 'Pouring Tea Party',     cost: 82 },
-    { id: 'wizard',      name: 'Astral Wizard Spire',   cost: 86 },
-    { id: 'halo',        name: 'Golden Angel Halo',     cost: 90 },
-    { id: 'disco',       name: 'Fever Disco Ball',      cost: 95 },
-    { id: 'cake',        name: '3-Tier Birthday Cake',  cost: 100 },
-    { id: 'unicorn',     name: 'Unicorn Crown',         cost: 105 },
-    { id: 'ufo',         name: 'Alien UFO Abduction',   cost: 112 },
-    { id: 'solar',       name: 'Orbiting Solar System', cost: 118 },
-    { id: 'chandelier',  name: 'Grand Palace Chandelier', cost: 130 }
+    { id: 'none',          name: 'None',                   cost: 0 },
+    { id: 'yuzu',          name: 'Spa Yuzu Orange',        cost: 0 },
+    { id: 'bow',           name: 'Satin Pink Bow',         cost: 0 },
+    { id: 'beanie',        name: 'Cozy Knit Beanie',       cost: 18 },
+    { id: 'sakuraCrown',   name: 'Sakura Blossom Crown',   cost: 22 },
+    { id: 'pancakes',      name: 'Syrup Pancake Stack',    cost: 24 },
+    { id: 'froggyBucket',  name: 'Froggy Bucket Hat',      cost: 28 },
+    { id: 'cupcake',       name: 'Sprinkle Cupcake',       cost: 30 },
+    { id: 'mushroomBeret', name: 'Cozy Mushroom Beret',    cost: 34 },
+    { id: 'frog',          name: 'Lilypad Frog Hat',       cost: 36 },
+    { id: 'catPhones',     name: 'Cat-Ear Headphones',     cost: 38 },
+    { id: 'shark',         name: 'Chompy Plush Shark',     cost: 40 },
+    { id: 'straw',         name: 'Sunny Straw Hat',        cost: 44 },
+    { id: 'yuzuBento',     name: 'Mini Yuzu Bento Stack',  cost: 46 },
+    { id: 'sundae',        name: 'Mega Banana Split',      cost: 48 },
+    { id: 'axolotl',       name: 'Baby Axolotl Pal',       cost: 55 },
+    { id: 'jacuzzi',       name: 'Duckie Onsen Hot-Tub',   cost: 58 },
+    { id: 'ramen',         name: 'Floating Ramen Bowl',    cost: 62 },
+    { id: 'tiara',         name: 'Princess Tiara',         cost: 68 },
+    { id: 'pirate',        name: 'Captain & Mini Parrot',  cost: 72 },
+    { id: 'bunny',         name: 'Floppy Bunny Ears',      cost: 74 },
+    { id: 'fairyTiara',    name: 'Fairy Butterfly Tiara',  cost: 76 },
+    { id: 'octopusChef',   name: 'Sous-Chef Octo Toque',   cost: 78 },
+    { id: 'teapot',        name: 'Pouring Tea Party',      cost: 82 },
+    { id: 'wizard',        name: 'Astral Wizard Spire',    cost: 86 },
+    { id: 'royalCrown',    name: 'Royal Imperial Crown',   cost: 88 },
+    { id: 'halo',          name: 'Golden Angel Halo',      cost: 90 },
+    { id: 'disco',         name: 'Fever Disco Ball',       cost: 95 },
+    { id: 'cake',          name: '3-Tier Birthday Cake',   cost: 100 },
+    { id: 'unicorn',       name: 'Unicorn Crown',          cost: 105 },
+    { id: 'ufo',           name: 'Alien UFO Abduction',    cost: 112 },
+    { id: 'solar',         name: 'Orbiting Solar System',  cost: 118 },
+    { id: 'chandelier',    name: 'Grand Palace Chandelier',cost: 130 }
   ],
   trail: [
+    { id: 'none',        name: 'None',                 cost: 0 },
     { id: 'bubbles',     name: 'Soap Bubbles',         cost: 0 },
     { id: 'petals',      name: 'Sakura Petals',        cost: 0 },
     { id: 'hearts',      name: 'Floating Hearts',      cost: 28 },
@@ -186,42 +207,31 @@ export const COSMETICS = {
   ]
 };
 
+const _SQ_COORDS = WORLD_LAYOUT.SQUISHIES;
 export const SQUISHIES = [
-  { id: 0,  name: 'Mochi',         title: 'Strawberry Cat Squishy',    sp: 'cat',     col: '#ff9ebb', acc: '#ff4d88', x: -24,  z: 15,   q: 'Purr-boing! My strawberry ears are extra squishy today!' },
-  { id: 1,  name: 'Peaches',       title: 'Blossom Bunny Squishy',     sp: 'bunny',   col: '#ffc2d1', acc: '#ff8fab', x: -72,  z: -12,  q: 'Yay! You lit up every petal in the Fairy Flower Ring!' },
-  { id: 2,  name: 'Puddles',       title: 'Minty Frog Squishy',        sp: 'frog',    col: '#95f2d9', acc: '#38b000', x: -112, z: 16,   q: 'Ribbit-squish! You bounced up the Meadow Cliff like a pro!' },
-  { id: 3,  name: 'Gummy',         title: 'Grape Bear Squishy',        sp: 'bear',    col: '#d0a9f5', acc: '#9d4edd', x: -92,  z: -42,  q: 'Swimming out to Heart Island was so refreshing!' },
-  { id: 4,  name: 'Boba',          title: 'Taro Panda Squishy',        sp: 'panda',   col: '#e5d4ff', acc: '#5a189a', x: -16,  z: 66,   q: 'Thank you for bringing the 3 little Glow-Tadpoles home!' },
-  { id: 5,  name: 'Jiggly',        title: 'Lemon Duckie Squishy',      sp: 'duck',    col: '#ffe97f', acc: '#ff9f1c', x: 34,   z: 88,   q: 'Quack-boing! Giant slime pads are the bounciest beds ever!' },
-  { id: 6,  name: 'Fizz',          title: 'Cotton-Candy Octo Squishy', sp: 'octo',    col: '#9bf6ff', acc: '#ff70a6', x: -46,  z: 94,   q: 'Pop!! Your Sparkle Song melted that giant bubble right open!' },
-  { id: 7,  name: 'Sunny-Bun',     title: 'Pineapple Seal Squishy',    sp: 'seal',    col: '#ffd6a5', acc: '#ff9770', x: 82,   z: -24,  q: 'Arf-arf! Waking up the 3 Pearl Clamshells was magical!' },
-  { id: 8,  name: 'Starla',        title: 'Mermaid Narwhal Squishy',   sp: 'narwhal', col: '#a0c4ff', acc: '#ff85d0', x: 126,  z: 18,   q: 'Whoooosh! Riding those Ocean Speed Rings was awesome!' },
-  { id: 9,  name: 'Twinkle',       title: 'Pastel Unicorn Squishy',    sp: 'unicorn', col: '#ffccf9', acc: '#ffd166', x: 110,  z: 50,   q: 'Zoom-sparkle! You dashed through every Beach Hoop!' },
-  { id: 10, name: 'Glimmer',       title: 'Amethyst Fox Squishy',      sp: 'fox',     col: '#c77dff', acc: '#72efdd', x: -40,  z: -72,  q: 'Your singing made the Crystal Lotuses bloom like stars!' },
-  { id: 11, name: 'Princess Lumi', title: 'Royal Axolotl Squishy',     sp: 'axolotl', col: '#ffafcc', acc: '#ffd166', x: 0,    z: -106, q: 'Hooray!! King Wobble’s hiccups are cured—SPA PARTY TIME!!' }
+  { id: 0,  name: 'Mochi',         title: 'Strawberry Cat Squishy',    sp: 'cat',     col: '#ff9ebb', acc: '#ff4d88', x: _SQ_COORDS[0].x,  z: _SQ_COORDS[0].z,  q: 'Purr-boing! My strawberry ears are extra squishy today!' },
+  { id: 1,  name: 'Peaches',       title: 'Blossom Bunny Squishy',     sp: 'bunny',   col: '#ffc2d1', acc: '#ff8fab', x: _SQ_COORDS[1].x,  z: _SQ_COORDS[1].z,  q: 'Yay! You lit up every petal in the Fairy Flower Ring!' },
+  { id: 2,  name: 'Puddles',       title: 'Minty Frog Squishy',        sp: 'frog',    col: '#95f2d9', acc: '#38b000', x: _SQ_COORDS[2].x,  z: _SQ_COORDS[2].z,  q: 'Ribbit-squish! You bounced up the Meadow Cliff like a pro!' },
+  { id: 3,  name: 'Gummy',         title: 'Grape Bear Squishy',        sp: 'bear',    col: '#d0a9f5', acc: '#9d4edd', x: _SQ_COORDS[3].x,  z: _SQ_COORDS[3].z,  q: 'Swimming out to Heart Island was so refreshing!' },
+  { id: 4,  name: 'Boba',          title: 'Taro Panda Squishy',        sp: 'panda',   col: '#e5d4ff', acc: '#5a189a', x: _SQ_COORDS[4].x,  z: _SQ_COORDS[4].z,  q: 'Thank you for bringing the 3 little Glow-Tadpoles home!' },
+  { id: 5,  name: 'Jiggly',        title: 'Lemon Duckie Squishy',      sp: 'duck',    col: '#ffe97f', acc: '#ff9f1c', x: _SQ_COORDS[5].x,  z: _SQ_COORDS[5].z,  q: 'Quack-boing! Giant slime pads are the bounciest beds ever!' },
+  { id: 6,  name: 'Fizz',          title: 'Cotton-Candy Octo Squishy', sp: 'octo',    col: '#9bf6ff', acc: '#ff70a6', x: _SQ_COORDS[6].x,  z: _SQ_COORDS[6].z,  q: 'Pop!! Your Sparkle Song melted that giant bubble right open!' },
+  { id: 7,  name: 'Sunny-Bun',     title: 'Pineapple Seal Squishy',    sp: 'seal',    col: '#ffd6a5', acc: '#ff9770', x: _SQ_COORDS[7].x,  z: _SQ_COORDS[7].z,  q: 'Arf-arf! Waking up the 3 Pearl Clamshells was magical!' },
+  { id: 8,  name: 'Starla',        title: 'Mermaid Narwhal Squishy',   sp: 'narwhal', col: '#a0c4ff', acc: '#ff85d0', x: _SQ_COORDS[8].x,  z: _SQ_COORDS[8].z,  q: 'Whoooosh! Riding those Ocean Speed Rings was awesome!' },
+  { id: 9,  name: 'Twinkle',       title: 'Pastel Unicorn Squishy',    sp: 'unicorn', col: '#ffccf9', acc: '#ffd166', x: _SQ_COORDS[9].x,  z: _SQ_COORDS[9].z,  q: 'Zoom-sparkle! You dashed through every Beach Hoop!' },
+  { id: 10, name: 'Glimmer',       title: 'Amethyst Fox Squishy',      sp: 'fox',     col: '#c77dff', acc: '#72efdd', x: _SQ_COORDS[10].x, z: _SQ_COORDS[10].z, q: 'Your singing made the Crystal Lotuses bloom like stars!' },
+  { id: 11, name: 'Princess Lumi', title: 'Royal Axolotl Squishy',     sp: 'axolotl', col: '#ffafcc', acc: '#ffd166', x: _SQ_COORDS[11].x, z: _SQ_COORDS[11].z, q: 'Hooray!! King Wobble’s hiccups are cured—SPA PARTY TIME!!' }
 ];
 
 // ============================================================================
-// V2 EXPANSION CONTRACTS: 11 BIOMES, PLAYABLE CAST, CAVES, CHESTS & ARCADE
+// HAND-CRAFTED VAST CONTINENT (2400x2200, EACH BIOME >= 320-560m!)
 // ============================================================================
-export const WORLD_W = 960;
-export const WORLD_D = 840;
-export const PLAY_LIMIT_X = 462;
-export const PLAY_LIMIT_Z = 402;
+export const WORLD_W = WORLD_LAYOUT.WORLD_W;
+export const WORLD_D = WORLD_LAYOUT.WORLD_D;
+export const PLAY_LIMIT_X = WORLD_LAYOUT.PLAY_LIMIT_X;
+export const PLAY_LIMIT_Z = WORLD_LAYOUT.PLAY_LIMIT_Z;
 
-const BIOME_ENTRIES = [
-  { id: 'hub',       code: 0,  name: 'Sparkle Springs Spa Town',   subtitle: 'Cozy Central Hot Springs & Boutique',     center: [0, 0],     recLevel: 1, waystone: [0, 18],     questBoard: [12, 16],    color: '#ffd6e7', accent: '#ff4d88' },
-  { id: 'meadow',    code: 1,  name: 'Bubblegum Meadow',           subtitle: 'Sakura Petals & Fairy Flower Rings',      center: [-90, 0],   recLevel: 1, waystone: [-82, 8],    questBoard: [-74, 10],   color: '#c7f2cb', accent: '#ff7eb9' },
-  { id: 'lagoon',    code: 2,  name: 'Sunset Sparkle Lagoon',      subtitle: 'Golden Beaches, Speed Rings & Clams',     center: [95, 10],   recLevel: 2, waystone: [86, -6],    questBoard: [78, 8],     color: '#ffe5b4', accent: '#48bfe3' },
-  { id: 'marsh',     code: 3,  name: 'Neon Slime Marsh',           subtitle: 'Bouncy Gel Pads & Glow-Tadpoles',         center: [0, 75],    recLevel: 2, waystone: [-12, 68],   questBoard: null,        color: '#dec9ff', accent: '#80ffdb' },
-  { id: 'cavern',    code: 4,  name: 'Crystal Glow Cavern',        subtitle: 'Aurora Shards & King Wobble’s Keep',      center: [0, -80],   recLevel: 3, waystone: [12, -70],   questBoard: null,        color: '#5a3d8a', accent: '#72efdd' },
-  { id: 'forest',    code: 5,  name: 'Whispering Emerald Forest',  subtitle: 'Sunlit Canopy, Moss Ruins & Song Choir',  center: [-310, -70],recLevel: 4, waystone: [-260, -50], questBoard: [-275, -42], color: '#95d5b2', accent: '#52b788' },
-  { id: 'hills',     code: 6,  name: 'Cotton-Candy Windmill Hills',subtitle: 'Breezy Pastel Ridges & Sky Updrafts',     center: [-300, 265],recLevel: 5, waystone: [-250, 220], questBoard: [-260, 232], color: '#ffc8dd', accent: '#cdb4db' },
-  { id: 'grotto',    code: 7,  name: 'Starlight Geode Grotto',     subtitle: 'Luminous Amethyst Vaults & Star Pools',   center: [-20, -280],recLevel: 6, waystone: [10, -220],  questBoard: [-12, -230], color: '#7b2cbf', accent: '#c77dff' },
-  { id: 'peaks',     code: 8,  name: 'Cloudberry Alpine Peaks',    subtitle: 'Snow-Capped Slopes & Frosted Springs',    center: [310, -265],recLevel: 7, waystone: [245, -205], questBoard: [260, -215], color: '#bde0fe', accent: '#ff9ebb' },
-  { id: 'boardwalk', code: 9,  name: 'Starlight Carnival Pier',    subtitle: 'Lantern Boardwalk, Wheel & Gachapon',     center: [320, 155], recLevel: 8, waystone: [255, 130],  questBoard: [272, 138],  color: '#ffcdb2', accent: '#ffd166' },
-  { id: 'canyon',    code: 10, name: 'Misty Mushroom Canyon',      subtitle: 'Giant Glowing Toadstools & Dew Orbs',     center: [10, 275],  recLevel: 9, waystone: [-18, 225],  questBoard: [18, 232],   color: '#b8e0d2', accent: '#ff70a6' }
-];
+const BIOME_ENTRIES = WORLD_LAYOUT.BIOMES;
 
 export const BIOME_DEFS = BIOME_ENTRIES;
 export const BIOME_LIST = BIOME_ENTRIES;
@@ -311,63 +321,11 @@ export const CHAR_SPECS = {
   }
 };
 
-export const CAVE_DEFS = [
-  { id: 'cave_forest',    name: 'Mossy Hollow Den',        biome: 'forest',    x: -355, z: -125, recLevel: 1,  waves: 2, rewardPearls: 25, rewardTokens: 3,  flavor: 'Sleepy moss puffs hide behind ancient emerald roots.' },
-  { id: 'cave_hills',     name: 'Sugarplum Windmill Vault',biome: 'hills',     x: -350, z: 310,  recLevel: 3,  waves: 2, rewardPearls: 30, rewardTokens: 4,  flavor: 'Breezy cotton-candy gusts swirl inside the hilltop cellar.' },
-  { id: 'cave_grotto',    name: 'Amethyst Prism Sanctum',  biome: 'grotto',    x: -55,  z: -335, recLevel: 5,  waves: 3, rewardPearls: 40, rewardTokens: 5,  flavor: 'Resonant geode pillars hum with starlight harmonies.' },
-  { id: 'cave_peaks',     name: 'Frostberry Yeti Cavern',  biome: 'peaks',     x: 365,  z: -315, recLevel: 7,  waves: 3, rewardPearls: 50, rewardTokens: 6,  flavor: 'Shimmering ice crystals frame a cozy thermal grotto.' },
-  { id: 'cave_boardwalk', name: 'Sunken Kraken Grotto',    biome: 'boardwalk', x: 375,  z: 215,  recLevel: 9,  waves: 3, rewardPearls: 60, rewardTokens: 7,  flavor: 'Neon carnival lanterns echo beneath the moonlit pier.' },
-  { id: 'cave_canyon',    name: 'Sporecrown Elder Temple', biome: 'canyon',    x: 45,   z: 335,  recLevel: 10, waves: 4, rewardPearls: 80, rewardTokens: 10, flavor: 'Bioluminescent caps guard the grand finale trial.' }
-];
+export const CAVE_DEFS = WORLD_LAYOUT.CAVES;
 
-export const GOLDEN_CHEST_SPOTS = [
-  { id: 'chest_hub',       biome: 'hub',       x: 24,   z: -22,  label: 'Spa Terrace Vault',        pearls: 20, tokens: 2, starUpgradeId: 'fur:galaxy' },
-  { id: 'chest_meadow',    biome: 'meadow',    x: -122, z: -32,  label: 'Sakura Shrine Chest',      pearls: 25, tokens: 2, starUpgradeId: 'hat:tiara' },
-  { id: 'chest_lagoon',    biome: 'lagoon',    x: 132,  z: -35,  label: 'Coral Tide Chest',         pearls: 25, tokens: 3, starUpgradeId: 'makeup:mermaid' },
-  { id: 'chest_cavern',    biome: 'cavern',    x: 46,   z: -98,  label: 'Prism Overlook Chest',     pearls: 30, tokens: 3, starUpgradeId: 'trail:galaxy' },
-  { id: 'chest_forest',    biome: 'forest',    x: -230, z: -130, label: 'Emerald Canopy Chest',     pearls: 35, tokens: 4, starUpgradeId: 'fur:mint' },
-  { id: 'chest_hills',     biome: 'hills',     x: -225, z: 310,  label: 'Pinwheel Ridge Chest',     pearls: 40, tokens: 4, starUpgradeId: 'hat:cupcake' },
-  { id: 'chest_grotto',    biome: 'grotto',    x: 85,   z: -310, label: 'Geode Altar Chest',        pearls: 45, tokens: 5, starUpgradeId: 'makeup:rainbow' },
-  { id: 'chest_peaks',     biome: 'peaks',     x: 280,  z: -325, label: 'Cloudberry Summit Chest',  pearls: 50, tokens: 5, starUpgradeId: 'hat:unicorn' },
-  { id: 'chest_boardwalk', biome: 'boardwalk', x: 345,  z: 75,   label: 'Starlight Pier Strongbox', pearls: 55, tokens: 6, starUpgradeId: 'blush:glitter' },
-  { id: 'chest_canyon',    biome: 'canyon',    x: -60,  z: 310,  label: 'Toadstool Vault Chest',    pearls: 60, tokens: 6, starUpgradeId: 'trail:stars' }
-];
+export const GOLDEN_CHEST_SPOTS = WORLD_LAYOUT.GOLDEN_CHESTS;
 
-export const ARCADE_SPOTS = {
-  gachapon: [
-    { id: 'gacha_hub',       biome: 'hub',       x: 22,  z: 10 },
-    { id: 'gacha_boardwalk', biome: 'boardwalk', x: 295, z: 145 }
-  ],
-  clamshell: [
-    { id: 'clam_lagoon',     biome: 'lagoon',    x: 92,  z: 22 },
-    { id: 'clam_boardwalk',  biome: 'boardwalk', x: 315, z: 125 }
-  ],
-  wheel: [
-    { id: 'wheel_hub',       biome: 'hub',       x: -14, z: 24 },
-    { id: 'wheel_boardwalk', biome: 'boardwalk', x: 335, z: 175 }
-  ],
-  minigames: [
-    { id: 'mg_meadow_dash',  name: 'Bubblegum Blossom Dash',   biome: 'meadow', x: -65,  z: 22,   targetX: -128, targetZ: -18,  parTimes: [16, 22, 30], desc: 'Dash across the Bubblegum Meadow flower trail!' },
-    { id: 'mg_lagoon_surf',  name: 'Sunset Wave Slalom',       biome: 'lagoon', x: 76,   z: 28,   targetX: 136,  targetZ: -20,  parTimes: [15, 21, 28], desc: 'Skim the Sunset Lagoon waves through the buoys!' },
-    { id: 'mg_hills_glide',  name: 'Windmill Ridge Glide',     biome: 'hills',  x: -210, z: 190,  targetX: -340, targetZ: 295,  parTimes: [22, 30, 40], desc: 'Bounce between cotton-candy windmill updrafts!' },
-    { id: 'mg_peaks_slide',  name: 'Cloudberry Alpine Slalom', biome: 'peaks',  x: 225,  z: -185, targetX: 350,  targetZ: -290, parTimes: [20, 28, 38], desc: 'Glitter-slide down the sparkling alpine ridge!' }
-  ],
-  puzzles: {
-    choir: { biome: 'forest', x: -305, z: -30 },
-    dewOrbs: { biome: 'canyon', x: -20, z: 260 },
-    buried: [
-      { id: 'buried_hub',       biome: 'hub',       x: -26,  z: -18,  hint: 'Behind Mimi’s Pink Boutique tent' },
-      { id: 'buried_meadow',    biome: 'meadow',    x: -102, z: -26,  hint: 'Under the blossom arch in NW Meadow' },
-      { id: 'buried_lagoon',    biome: 'lagoon',    x: 118,  z: 36,   hint: 'Buried in warm Sunset Lagoon sand' },
-      { id: 'buried_marsh',     biome: 'marsh',     x: 28,   z: 102,  hint: 'Near the glowing lily pads in SE Marsh' },
-      { id: 'buried_forest',    biome: 'forest',    x: -295, z: -95,  hint: 'Beside the mossy elder oak' },
-      { id: 'buried_hills',     biome: 'hills',     x: -285, z: 285,  hint: 'Beneath the sugar-pink windmill blades' },
-      { id: 'buried_boardwalk', biome: 'boardwalk', x: 355,  z: 160,  hint: 'Under the carnival pier boardwalk' },
-      { id: 'buried_canyon',    biome: 'canyon',    x: 35,   z: 295,  hint: 'Among the giant spotted toadstools' }
-    ]
-  },
-  toyBox: { biome: 'hub', x: 16, z: -10 }
-};
+export const ARCADE_SPOTS = WORLD_LAYOUT.ARCADE_SPOTS;
 
 export const GACHA_ITEMS = [
   // Series 1: Spa Cuties (12)

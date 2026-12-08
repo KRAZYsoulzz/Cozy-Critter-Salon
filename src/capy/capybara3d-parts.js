@@ -509,9 +509,9 @@ function drawEyeshadowSide(cx, scx, scCanvas, mk, side, ex, ey, t) {
 
 function drawCheekSide(cx, scx, scCanvas, mk, bl, side, t) {
   const [ex, ey] = glamPx(side, 0.64, 0.24);
-  if (mk.shadow) drawEyeshadowSide(cx, scx, scCanvas, mk, side, ex, ey, t);
+  if (mk.id !== 'none' && mk.shadow) drawEyeshadowSide(cx, scx, scCanvas, mk, side, ex, ey, t);
 
-  if (mk.wing) {
+  if (mk.id !== 'none' && mk.wing) {
     cx.save();
     cx.strokeStyle = '#241032';
     cx.fillStyle = '#241032';
@@ -530,6 +530,7 @@ function drawCheekSide(cx, scx, scCanvas, mk, bl, side, t) {
     cx.restore();
   }
 
+  if (bl.id === 'none' || bl.alpha === 0) return;
   const [bx, by] = glamPx(side, 0.63, -0.04);
   const col = bl.color || '#ff7aa2';
   cx.save();
@@ -537,7 +538,7 @@ function drawCheekSide(cx, scx, scCanvas, mk, bl, side, t) {
   rg.addColorStop(0, col);
   rg.addColorStop(0.46, col);
   rg.addColorStop(1, 'rgba(255,150,180,0)');
-  cx.globalAlpha = clamp(bl.alpha ? Math.max(bl.alpha, 0.80) : 0.84, 0, 0.94);
+  cx.globalAlpha = clamp(bl.alpha !== undefined ? bl.alpha : 0.72, 0, 0.90);
   cx.fillStyle = rg;
   elli(cx, bx, by, 40, 26, 0);
   cx.fill();

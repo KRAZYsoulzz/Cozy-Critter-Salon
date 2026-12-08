@@ -3,11 +3,44 @@
 // ============================================================================
 import * as THREE from 'three';
 import { TAU, clamp, lerp } from './config.js';
-import { mergeParts as mergeCritterParts, critterMats } from './critter-kit.js';
+import { mergeParts as mergeCritterParts, critterMats, addFxShader } from './critter-kit.js';
 import { LAVISH_HATS, updateRigHats, disposeHatMesh } from './capybara3d-hats-lavish.js';
 
 export { updateRigHats, disposeHatMesh };
 const mergeParts = (parts, fur = 0) => mergeCritterParts(parts, fur);
+
+// Refined Pixar matte/satin hat material — warm velvet rim, plush matte cloth, soft satin gold (zero harsh plastic glare!)
+let _pixarHatMat = null;
+export function makePixarHatMat() {
+  if (_pixarHatMat) return _pixarHatMat;
+  const mat = addFxShader(new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.76,
+    metalness: 0.04,
+    envMapIntensity: 0.55
+  }));
+  const prevCompile = mat.onBeforeCompile;
+  mat.customProgramCacheKey = () => 'pixar_hat_satin_v1';
+  mat.onBeforeCompile = (shader, renderer) => {
+    if (prevCompile) prevCompile(shader, renderer);
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        'roughnessFactor = mix(plushRough, 0.34, clamp(vFx.x, 0.0, 1.0));',
+        'roughnessFactor = mix(clamp(0.78 + (0.5 - furSample) * 0.10 * furAmt, 0.66, 0.90), 0.36, clamp(vFx.x, 0.0, 1.0));'
+      )
+      .replace(
+        '#include <dithering_fragment>',
+        `
+        vec3 vHatDir = normalize( vViewPosition );
+        float hatRim = pow( 1.0 - max( dot( normalize( normal ), vHatDir ), 0.0 ), 2.9 );
+        gl_FragColor.rgb += diffuseColor.rgb * vec3( 1.05, 0.97, 0.90 ) * hatRim * 0.20;
+        #include <dithering_fragment>
+        `
+      );
+  };
+  _pixarHatMat = mat;
+  return mat;
+}
 
 function makeDimpledSphere(radius, wSegs, hSegs, amp, freq) {
   const g = new THREE.SphereGeometry(radius, wSegs, hSegs);
@@ -24,21 +57,22 @@ function makeDimpledSphere(radius, wSegs, hSegs, amp, freq) {
 
 function buildYuzuHat(mat) {
   const parts = [
-    // Folded Japanese onsen spa towel + woven pink stripe
-    { geo: new THREE.SphereGeometry(0.28, 22, 14), pos: [0, 0.072, 0], scale: [1.18, 0.22, 0.96], color: '#fff8fc' },
-    { geo: new THREE.BoxGeometry(0.38, 0.055, 0.30), pos: [0, 0.078, 0], rot: [0.02, 0.14, 0], color: '#fff8fc' },
-    { geo: new THREE.BoxGeometry(0.39, 0.022, 0.048), pos: [0.01, 0.094, 0.095], rot: [0.02, 0.14, 0], color: '#ff8fab' },
-    // Dimpled Yuzu fruit, sepal star, woody stem, 2 leaves & 5-petal blossom
-    { geo: makeDimpledSphere(0.215, 24, 18, 0.024, 34), pos: [0, 0.258, 0], scale: [1.06, 0.88, 1.06], color: '#ff9f1c' },
-    { geo: new THREE.CylinderGeometry(0.018, 0.024, 0.06, 8), pos: [0, 0.453, 0], rot: [0.08, 0, -0.1], color: '#5c3d1e' },
-    { geo: new THREE.SphereGeometry(0.105, 14, 10), pos: [0.09, 0.463, 0.02], rot: [0.15, 0.3, -0.42], scale: [1.32, 0.22, 0.64], color: '#38b000' },
-    { geo: new THREE.SphereGeometry(0.08, 12, 8), pos: [-0.075, 0.453, -0.02], rot: [-0.1, -0.2, 0.48], scale: [1.22, 0.22, 0.58], color: '#52b788' },
-    { geo: new THREE.SphereGeometry(0.022, 8, 8), pos: [-0.055, 0.453, 0.07], color: '#ffd166' }
+    // Compact cozy folded Japanese onsen spa towel (sits snugly between ears without saucer overhang!)
+    { geo: new THREE.BoxGeometry(0.30, 0.052, 0.23), pos: [0, 0.028, 0], rot: [0.02, 0.12, 0], color: '#fff8fc', fur: 0.65 },
+    { geo: new THREE.SphereGeometry(0.185, 22, 14), pos: [0, 0.032, 0], scale: [1.06, 0.24, 0.86], color: '#fff8fc', fur: 0.65 },
+    { geo: new THREE.BoxGeometry(0.308, 0.020, 0.040), pos: [0.008, 0.044, 0.072], rot: [0.02, 0.12, 0], color: '#ff8fab', fur: 0.55 },
+    { geo: new THREE.BoxGeometry(0.308, 0.014, 0.020), pos: [-0.006, 0.042, -0.068], rot: [0.02, 0.12, 0], color: '#ffc2d1', fur: 0.55 },
+    // Dimpled tangerine-gold Yuzu fruit, sepal star, woody stem, 2 veined leaves & 5-petal blossom
+    { geo: makeDimpledSphere(0.188, 24, 18, 0.026, 36), pos: [0, 0.195, 0], scale: [1.06, 0.88, 1.06], color: '#ff9f1c', gloss: 0.28 },
+    { geo: new THREE.CylinderGeometry(0.016, 0.022, 0.055, 8), pos: [0, 0.365, 0], rot: [0.08, 0, -0.1], color: '#5c3d1e' },
+    { geo: new THREE.SphereGeometry(0.095, 14, 10), pos: [0.082, 0.376, 0.018], rot: [0.15, 0.3, -0.42], scale: [1.32, 0.22, 0.64], color: '#38b000' },
+    { geo: new THREE.SphereGeometry(0.074, 12, 8), pos: [-0.068, 0.366, -0.018], rot: [-0.1, -0.2, 0.48], scale: [1.22, 0.22, 0.58], color: '#52b788' },
+    { geo: new THREE.SphereGeometry(0.020, 8, 8), pos: [-0.048, 0.365, 0.062], color: '#ffd166', gloss: 0.35 }
   ];
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * TAU;
-    parts.push({ geo: new THREE.ConeGeometry(0.022, 0.065, 5), pos: [Math.cos(a) * 0.036, 0.436, Math.sin(a) * 0.036], rot: [Math.sin(a) * 1.15, 0, -Math.cos(a) * 1.15], color: '#2d6a4f' });
-    parts.push({ geo: new THREE.SphereGeometry(0.024, 8, 6), pos: [-0.055 + Math.cos(a) * 0.026, 0.450, 0.07 + Math.sin(a) * 0.026], scale: [1.1, 0.4, 1.1], color: '#ffffff' });
+    parts.push({ geo: new THREE.ConeGeometry(0.020, 0.056, 5), pos: [Math.cos(a) * 0.032, 0.350, Math.sin(a) * 0.032], rot: [Math.sin(a) * 1.15, 0, -Math.cos(a) * 1.15], color: '#2d6a4f' });
+    parts.push({ geo: new THREE.SphereGeometry(0.022, 8, 6), pos: [-0.048 + Math.cos(a) * 0.024, 0.362, 0.062 + Math.sin(a) * 0.024], scale: [1.1, 0.4, 1.1], color: '#ffffff' });
   }
   const mesh = new THREE.Mesh(mergeParts(parts), mat);
   mesh.castShadow = mesh.receiveShadow = true;
@@ -79,13 +113,13 @@ function buildBowHat(mat) {
   const heartGeo = new THREE.ExtrudeGeometry(heartS, { depth: 0.016, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 2 });
 
   const parts = [
-    { geo: new THREE.TorusGeometry(0.072, 0.038, 10, 18), pos: [0, 0.165, 0], rot: [0, Math.PI / 2, 0], scale: [1.1, 1.05, 1.2], color: '#ff8fab' },
-    { geo: heartGeo, pos: [0, 0.164, 0.114], color: '#ffe5ec' }
+    { geo: new THREE.TorusGeometry(0.068, 0.036, 10, 18), pos: [0, 0.068, 0], rot: [0, Math.PI / 2, 0], scale: [1.1, 1.05, 1.2], color: '#ff8fab' },
+    { geo: heartGeo, pos: [0, 0.068, 0.108], color: '#ffe5ec', gloss: 0.45 }
   ];
   for (const s of [-1, 1]) {
-    parts.push({ geo: makeBowLoopGeo(s), pos: [s * 0.19, 0.195, 0], rot: [0, 0, s * 0.20], color: '#ff4d88' });
+    parts.push({ geo: makeBowLoopGeo(s), pos: [s * 0.185, 0.098, 0], rot: [0, 0, s * 0.20], color: '#ff4d88' });
     // Angle swallowtail ribbon tails cleanly backward & above the crown so they never clip the skull
-    parts.push({ geo: makeSwallowtailGeo(), pos: [s * 0.095, 0.155, -0.075], rot: [0.88, s * -0.20, s * 0.36], color: '#ff4d88' });
+    parts.push({ geo: makeSwallowtailGeo(), pos: [s * 0.092, 0.062, -0.072], rot: [0.88, s * -0.20, s * 0.36], color: '#ff4d88' });
   }
   const mesh = new THREE.Mesh(mergeParts(parts), mat);
   mesh.castShadow = mesh.receiveShadow = true;
@@ -182,27 +216,27 @@ function buildAxolotlHat(mat) {
 
 function buildTiaraHat(mat) {
   const hs = new THREE.Shape();
-  hs.moveTo(0, -0.038);
-  hs.bezierCurveTo(-0.065, 0.012, -0.035, 0.065, 0, 0.022);
-  hs.bezierCurveTo(0.035, 0.065, 0.065, 0.012, 0, -0.038);
-  const heartGem = new THREE.ExtrudeGeometry(hs, { depth: 0.025, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 2 });
+  hs.moveTo(0, -0.036);
+  hs.bezierCurveTo(-0.062, 0.010, -0.032, 0.060, 0, 0.020);
+  hs.bezierCurveTo(0.032, 0.060, 0.062, 0.010, 0, -0.036);
+  const heartGem = new THREE.ExtrudeGeometry(hs, { depth: 0.022, bevelEnabled: true, bevelThickness: 0.007, bevelSize: 0.007, bevelSegments: 2 });
 
-  const yLift = 0.02;
-  const parts = [{ geo: new THREE.TorusGeometry(0.24, 0.026, 10, 30, Math.PI * 1.15), pos: [0, 0.05 + yLift, -0.02], rot: [Math.PI / 2, 0, -Math.PI * 0.075], color: '#ffd166', gloss: 0.92 }];
+  const R = 0.192;
+  const parts = [{ geo: new THREE.TorusGeometry(R, 0.021, 10, 30, Math.PI * 1.15), pos: [0, 0.025, -0.015], rot: [Math.PI / 2, 0, -Math.PI * 0.075], color: '#f5cb5c', gloss: 0.72 }];
   for (let i = 0; i < 15; i++) {
     const a = lerp(-Math.PI * 0.52, Math.PI * 0.52, i / 14);
-    parts.push({ geo: new THREE.SphereGeometry(0.018, 8, 6), pos: [Math.sin(a) * 0.24, 0.05 + yLift, Math.cos(a) * 0.24 - 0.02], color: '#ffe699', gloss: 0.9 });
+    parts.push({ geo: new THREE.SphereGeometry(0.014, 8, 6), pos: [Math.sin(a) * R, 0.025, Math.cos(a) * R - 0.015], color: '#fff0c2', gloss: 0.72 });
   }
-  const peaks = [[-0.20, 0.08, 0.12, 0.14], [-0.11, 0.15, 0.19, 0.20], [0, 0.20, 0.22, 0.30], [0.11, 0.15, 0.19, 0.20], [0.20, 0.08, 0.12, 0.14]];
+  const peaks = [[-0.16, 0.045, 0.095, 0.125], [-0.088, 0.105, 0.152, 0.180], [0, 0.150, 0.178, 0.265], [0.088, 0.105, 0.152, 0.180], [0.16, 0.045, 0.095, 0.125]];
   peaks.forEach(([px, py, pz, h], idx) => {
     const rotZ = -px * 1.15;
-    parts.push({ geo: new THREE.ConeGeometry(0.042, h, 8), pos: [px, py + yLift + h * 0.32, pz], rot: [0.18, 0, rotZ], color: '#ffd166', gloss: 0.92 });
-    parts.push({ geo: new THREE.SphereGeometry(0.025, 10, 8), pos: [px - Math.sin(rotZ) * h * 0.36, py + yLift + h * 0.82, pz + 0.02], color: '#ffe699', gloss: 0.9 });
-    if (idx === 2) parts.push({ geo: heartGem, pos: [0, 0.165 + yLift, 0.228], color: '#ff4d88', gloss: 0.98, glow: 0.25 });
-    else parts.push({ geo: new THREE.OctahedronGeometry(idx === 1 || idx === 3 ? 0.032 : 0.024, 0), pos: [px, 0.125 + yLift - Math.abs(idx - 2) * 0.015, pz + 0.022], color: idx === 1 || idx === 3 ? '#72efdd' : '#c77dff', gloss: 0.98, glow: 0.25 });
+    parts.push({ geo: new THREE.ConeGeometry(0.035, h, 8), pos: [px, py + h * 0.30, pz], rot: [0.16, 0, rotZ], color: '#f5cb5c', gloss: 0.74 });
+    parts.push({ geo: new THREE.SphereGeometry(0.021, 10, 8), pos: [px - Math.sin(rotZ) * h * 0.34, py + h * 0.78, pz + 0.016], color: '#fff4d6', gloss: 0.76 });
+    if (idx === 2) parts.push({ geo: heartGem, pos: [0, 0.122, 0.184], color: '#ff4d88', gloss: 0.88, glow: 0.22 });
+    else parts.push({ geo: new THREE.OctahedronGeometry(idx === 1 || idx === 3 ? 0.027 : 0.020, 0), pos: [px, 0.085 - Math.abs(idx - 2) * 0.012, pz + 0.018], color: idx === 1 || idx === 3 ? '#72efdd' : '#c77dff', gloss: 0.88, glow: 0.22 });
   });
   for (const s of [-1, 1]) {
-    parts.push({ geo: new THREE.TorusGeometry(0.058, 0.012, 6, 14, Math.PI), pos: [s * 0.075, 0.135 + yLift, 0.215], rot: [0, s * 0.35, 0], color: '#ffd166', gloss: 0.92 });
+    parts.push({ geo: new THREE.TorusGeometry(0.048, 0.010, 6, 14, Math.PI), pos: [s * 0.062, 0.095, 0.172], rot: [0, s * 0.35, 0], color: '#f5cb5c', gloss: 0.72 });
   }
   const mesh = new THREE.Mesh(mergeParts(parts), mat);
   mesh.castShadow = mesh.receiveShadow = true;
@@ -311,7 +345,7 @@ export const HATS = {
 };
 
 export function buildRigHats(hatAnchor, hatMat) {
-  const mat = hatMat || critterMats().body;
+  const mat = hatMat || makePixarHatMat();
   const built = {};
   const hatMeshes = {};
   for (const [id, builder] of Object.entries(HATS)) {
@@ -327,7 +361,7 @@ export function buildRigHats(hatAnchor, hatMat) {
 export class HatGroup extends THREE.Group {
   constructor(hatMat) {
     super();
-    this.mat = hatMat || new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.08 });
+    this.mat = hatMat || makePixarHatMat();
     const { hatMeshes, axolotlGills } = buildRigHats(this, this.mat);
     this.hatMeshes = hatMeshes;
     this.axolotlGills = axolotlGills;
@@ -336,9 +370,9 @@ export class HatGroup extends THREE.Group {
   }
 
   setHat(hatId) {
-    const active = Object.prototype.hasOwnProperty.call(this.hatMeshes, hatId) ? hatId : 'yuzu';
+    const active = hatId === 'none' ? 'none' : (Object.prototype.hasOwnProperty.call(this.hatMeshes, hatId) ? hatId : 'yuzu');
     this.activeHat = active;
-    for (const [id, mesh] of Object.entries(this.hatMeshes)) mesh.visible = id === active;
+    for (const [id, mesh] of Object.entries(this.hatMeshes)) mesh.visible = active !== 'none' && id === active;
     for (const gill of this.axolotlGills) gill.visible = active === 'axolotl';
     return active;
   }
@@ -355,12 +389,12 @@ export class HatGroup extends THREE.Group {
 
 export function createHatRig(hatAnchorOrMat, maybeMat) {
   if (hatAnchorOrMat && hatAnchorOrMat.isObject3D) {
-    const mat = maybeMat || new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.08 });
+    const mat = maybeMat || makePixarHatMat();
     const { hatMeshes, axolotlGills } = buildRigHats(hatAnchorOrMat, mat);
     let activeHat = 'yuzu';
     const setHat = (hatId) => {
-      activeHat = Object.prototype.hasOwnProperty.call(hatMeshes, hatId) ? hatId : 'yuzu';
-      for (const [id, mesh] of Object.entries(hatMeshes)) mesh.visible = id === activeHat;
+      activeHat = hatId === 'none' ? 'none' : (Object.prototype.hasOwnProperty.call(hatMeshes, hatId) ? hatId : 'yuzu');
+      for (const [id, mesh] of Object.entries(hatMeshes)) mesh.visible = activeHat !== 'none' && id === activeHat;
       for (const gill of axolotlGills) gill.visible = activeHat === 'axolotl';
       return activeHat;
     };

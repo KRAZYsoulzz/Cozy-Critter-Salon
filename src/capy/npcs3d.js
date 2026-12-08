@@ -3,22 +3,27 @@
 // ============================================================================
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
-import { clamp, lerp, dist2, TAU } from './config.js';
+import { clamp, lerp, dist2, TAU, WORLD_LAYOUT } from './config.js';
 import { buildCapyInstance } from './capybara3d.js';
+import { loadGlbCharacter } from './glb-models.js';
 import {
   makeBlob, blobGeo, tubeGeo, mergeParts, bakeShade, prim, starShapeGeo, heartShapeGeo,
   tone, mixHex, mixC, dir, yawPitch, patch, smooth, layers, edge, spotW, markTile, blushTile,
   critterMats, addOutline, onSurf, offset, eulerFacing, fibDirs, pointyEar, buildFaceGeos, bowGeo, featheryGills
 } from './critter-kit.js';
+import { getNpcStoryDialogue, getStoryAct } from './story-lore.js';
 
+export { getStoryAct };
+
+const _NP = WORLD_LAYOUT.NPCS;
 export const NPC_DEFS = [
-  { id: 'lottie',  name: 'Lottie',  role: 'Spa Guardian Axolotl',      species: 'axolotl', x: 0,    z: 10,   col: '#ffafcc', gill: '#ff5d8f', wand: true,   pitch: 540 },
-  { id: 'mimi',    name: 'Mimi',    role: 'Glam Makeover Stylist',     species: 'axolotl', x: -18,  z: -4,   col: '#e0aaff', gill: '#9d4edd', bow: true,    pitch: 610 },
-  { id: 'pip',     name: 'Pip',     role: 'Slime Marsh Baby Wolf',     species: 'wolf',    x: -12,  z: 60,   col: '#95f2d9', gill: '#2ec4b6', pitch: 630 },
-  { id: 'sunny',   name: 'Sunny',   role: 'Lagoon Lifeguard Walrus',   species: 'walrus',  x: 62,   z: -4,   col: '#e8a87c', gill: '#ff9f1c', shades: true, pitch: 420 },
-  { id: 'kiki',    name: 'Kiki',    role: 'Waystone Explorer Baby Wolf', species: 'wolf',  x: -7.5, z: 17.5, col: '#bde0fe', gill: '#48cae4', pitch: 650 },
-  { id: 'barnaby', name: 'Barnaby', role: 'Alpine Hot-Cocoa Walrus',   species: 'walrus',  x: 280,  z: -270, col: '#b08968', gill: '#f4a261', beanie: true, pitch: 390 },
-  { id: 'luna',    name: 'Luna',    role: 'Emerald Forest Baby Wolf',  species: 'wolf',    x: -290, z: -30,  col: '#cdb4db', gill: '#9d4edd', pitch: 660 }
+  { id: 'lottie',  name: 'Lottie',  role: 'Spa Guardian Axolotl',      species: 'axolotl', x: _NP.lottie.x,  z: _NP.lottie.z,  col: '#ffafcc', gill: '#ff5d8f', wand: true,   pitch: 540 },
+  { id: 'mimi',    name: 'Mimi',    role: 'Glam Makeover Stylist',     species: 'axolotl', x: _NP.mimi.x,    z: _NP.mimi.z,    col: '#e0aaff', gill: '#9d4edd', bow: true,    pitch: 610 },
+  { id: 'pip',     name: 'Pip',     role: 'Slime Marsh Baby Wolf',     species: 'wolf',    x: _NP.pip.x,     z: _NP.pip.z,     col: '#95f2d9', gill: '#2ec4b6', pitch: 630 },
+  { id: 'sunny',   name: 'Sunny',   role: 'Lagoon Lifeguard Walrus',   species: 'walrus',  x: _NP.sunny.x,   z: _NP.sunny.z,   col: '#e8a87c', gill: '#ff9f1c', shades: true, pitch: 420 },
+  { id: 'kiki',    name: 'Kiki',    role: 'Waystone Explorer Baby Wolf', species: 'wolf',  x: _NP.kiki.x,    z: _NP.kiki.z,    col: '#bde0fe', gill: '#48cae4', pitch: 650 },
+  { id: 'barnaby', name: 'Barnaby', role: 'Alpine Hot-Cocoa Walrus',   species: 'walrus',  x: _NP.barnaby.x, z: _NP.barnaby.z, col: '#b08968', gill: '#f4a261', beanie: true, pitch: 390 },
+  { id: 'luna',    name: 'Luna',    role: 'Emerald Forest Baby Wolf',  species: 'wolf',    x: _NP.luna.x,    z: _NP.luna.z,    col: '#cdb4db', gill: '#9d4edd', pitch: 660 }
 ];
 
 const _m4 = new THREE.Matrix4();
@@ -455,39 +460,18 @@ function createSpaCapyProxy(parentGroup, App) {
     col: '#ffafcc', gill: '#ff5d8f', pitch: 540,
     syncEq(eq, t) {
       inst.applyCosmetics(eq || App.P?.eq || {}, t);
+      const glb = inst.getGlb?.();
+      if (glb) {
+        glb.play('idle');
+        glb.update(0.016);
+      }
     }
   };
 }
 
 export function getNpcDialogue(n, App) {
-  const { G } = App;
-  const c = App.sqCount();
-  if (n.id === 'lottie') {
-    G.talkedLottie = true;
-    App.saveGame();
-    if (c === 0) return `Welcome to Sparkle Springs, ${G.name}! Check Mochi's Prism Bubble West of here, or pick up quests on the Notice Board!`;
-    if (c < 3) return `Great job! Rescue ${3 - c} more Squishy in Bubblegum Meadow (West) to unlock Aqua-Swim & Glitter Slide!`;
-    if (c < 6) return `You have Aqua-Swim (B)! Explore Sunset Lagoon, Slime Marsh, or swap characters in the Friends Closet (Y)!`;
-    if (!G.squishies[11]) return `Use Sparkle Sing (X) to bloom the Crystal Gate North and cure King Wobble's 3-phase hiccups!`;
-    return `Sparkle Springs is glowing because of you, ${G.name}! (${c}/12 Squishies rescued!)`;
-  }
-  if (n.id === 'pip') {
-    return G.squishies[4] ? `The 3 little Glow-Tadpoles love swimming with you, ${G.name}!` : `Oh ${G.name}! My 3 Glow-Tadpoles wandered into Slime Marsh! Lead them home to crack Boba's Prism Bubble!`;
-  }
-  if (n.id === 'kiki') {
-    const ws = (G.waystones || []).filter(Boolean).length;
-    return `Waystones link all 11 biomes (${ws}/11 attuned)! Press [M] anytime to open the World Map and Fast-Travel to any glowing Waystone, or visit Starlight Geode Grotto (10, -255) for the Golden Key Trial!`;
-  }
-  if (n.id === 'sunny') {
-    return G.squishies[7] ? `Surf's up, ${G.name}! Try Clamshell Shuffle here or visit Carnival Pier to the Southeast!` : `Aloha, ${G.name}! 3 Giant Clamshells North of the beach fell asleep! Use Sparkle Sing (X) near them!`;
-  }
-  if (n.id === 'barnaby') {
-    return `Brrr-avo, ${G.name}! Nothing beats warm cocoa on Cloudberry Alpine Peaks — watch out for those frosty wind gusts up high!`;
-  }
-  if (n.id === 'luna') {
-    return `*Awooo~!* Welcome to Whispering Emerald Forest, ${G.name}! Follow the lantern paths and ring challenges tucked between the giant ancient trees!`;
-  }
-  return `Mmm~ the Sparkle Springs hot water is extra cozy today! Have fun exploring as ${App.G?.activeChar || 'a Squishy'}!`;
+  const npcObj = typeof n === 'string' ? { id: n } : (n || {});
+  return getNpcStoryDialogue(npcObj, App);
 }
 
 export function createNpcs3D(parentGroup, App) {
@@ -504,7 +488,14 @@ export function createNpcs3D(parentGroup, App) {
       ...rig.bodyMesh.children, ...rig.headMesh.children);
     const baseYaw = idx === 0 ? 0 : Math.atan2(-def.x, -def.z);
     rig.group.rotation.y = baseYaw;
-    return { ...def, ...rig, sp: rig.group, eyesMesh: rig.eyesOpen, _yaw: baseYaw, _baseYaw: baseYaw, _prevT: NaN };
+    const entry = { ...def, ...rig, sp: rig.group, eyesMesh: rig.eyesOpen, _yaw: baseYaw, _baseYaw: baseYaw, _prevT: NaN, _glb: null };
+    loadGlbCharacter(`npc_${def.id}`, { castShadow: Math.hypot(def.x, def.z) < 40 }).then(ctrl => {
+      entry._glb = ctrl;
+      rig.group.add(ctrl.root);
+      rig.bodyMesh.visible = false;
+      rig.headGroup.visible = false;
+    }).catch(() => {});
+    return entry;
   });
   if (App.World) {
     App.World.npcSkipMeshes = npcSkipMeshes;
@@ -552,7 +543,8 @@ export function updateNpcs3D(t, App) {
     n._yaw = snap ? targetYaw : n._yaw + diff * clamp(dt * 8, 0, 1);
     n.group.rotation.y = n._yaw;
 
-    const bob = talking ? Math.abs(Math.sin(t * 7.2)) * 0.08 : Math.sin(t * 2.8 + i * 1.4) * 0.03;
+    const festMul = (App.Boss?.cured || G?.party) ? 1.32 : 1.0;
+    const bob = talking ? Math.abs(Math.sin(t * 7.2)) * 0.08 : Math.sin(t * 2.8 + i * 1.4) * 0.03 * festMul;
     const breath = Math.sin(t * 2.2 + i) * 0.012;
     n.bodyMesh.position.y = bob * 0.4;
     n.bodyMesh.scale.set(1 + breath, 1 - breath * 0.6, 1 + breath);
@@ -564,6 +556,10 @@ export function updateNpcs3D(t, App) {
     n.eyesOpen.visible = !blink;
     n.eyesClosed.visible = blink;
     n.singMouth.visible = talking && Math.sin(t * 9 + i) > 0.2;
+    if (n._glb) {
+      n._glb.play(talking ? 'happy' : 'idle');
+      n._glb.update(dt);
+    }
   }
 }
 

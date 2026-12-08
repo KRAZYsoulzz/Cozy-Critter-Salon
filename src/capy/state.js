@@ -1,12 +1,56 @@
 // ============================================================================
 // GAME STATE, MISSIONS, TERRAIN HEIGHT & PERSISTENCE SINGLETON
 // ============================================================================
-import { clamp, lerp, dist2, SAVE_KEY, WATERS, BRIDGES, SQUISHIES } from './config.js';
-import { outerTerrainY, outerSurfaceY } from './world-zones.js';
+import { clamp, lerp, dist2, SAVE_KEY, SQUISHIES, WORLD_LAYOUT } from './config.js';
+import { sampleTerrainY, sampleBiomeId } from './continent.js';
+import { outerSurfaceY } from './world-zones.js';
 
-function smoothstep(edge0, edge1, x) {
-  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
-  return t * t * (3 - 2 * t);
+export function baseInnerTerrainY(x, z) {
+  return sampleTerrainY(x, z);
+}
+
+export function terrainY(x, z) {
+  return sampleTerrainY(x, z);
+}
+
+// Solid walkable surface height (includes Arched Cedar Bridge, walkable Ryokan & Mimi Stone Stairs + outer bridges/piers)
+const _EB = WORLD_LAYOUT.EAST_BRIDGE;
+const _RS = WORLD_LAYOUT.RYOKAN_STAIRS;
+const _MS = WORLD_LAYOUT.MIMI_STAIRS;
+const _MS_YAW = Math.abs(_MS.yaw);
+const _MS_COS = Math.cos(_MS_YAW);
+const _MS_SIN = Math.sin(_MS_YAW);
+export function surfaceY(x, z) {
+  let y = sampleTerrainY(x, z);
+  // East Arched Cedar Bridge deck
+  if (Math.abs(x - _EB.x) <= _EB.halfLen && Math.abs(z - _EB.z) <= _EB.halfW) {
+    const t = (x - _EB.x) / _EB.halfLen;
+    y = Math.max(y, _EB.topY + (1 - t * t) * 0.08);
+  }
+  // Walkable Grand Ryokan Stone Staircase ramp (climbs smoothly from +Z courtyard up to -Z Ryokan terrace)
+  if (Math.abs(x - _RS.x) <= 4.35 && z >= _RS.z - 8.2 && z <= _RS.z + 8.2) {
+    const u = clamp((_RS.z + 8.2 - z) / 16.4, 0, 1);
+    const botY = sampleTerrainY(_RS.x, _RS.z + 8.2);
+    const topY = sampleTerrainY(_RS.x, _RS.z - 8.2);
+    y = Math.max(y, lerp(botY, topY, u) + 0.14);
+  }
+  // Walkable Mimi Boutique Stone Staircase ramp (rotated by _MS_YAW toward Mimi's Pavilion)
+  {
+    const dx = x - _MS.x, dz = z - _MS.z;
+    const lx = dx * _MS_COS - dz * _MS_SIN;
+    const lz = dx * _MS_SIN + dz * _MS_COS;
+    if (Math.abs(lx) <= 2.65 && Math.abs(lz) <= 4.35) {
+      const u = clamp((4.35 - lz) / 8.7, 0, 1);
+      const botY = sampleTerrainY(_MS.x + _MS_SIN * 4.35, _MS.z + _MS_COS * 4.35);
+      const topY = sampleTerrainY(_MS.x - _MS_SIN * 4.35, _MS.z - _MS_COS * 4.35);
+      y = Math.max(y, lerp(botY, topY, u) + 0.12);
+    }
+  }
+  return outerSurfaceY(x, z, y);
+}
+
+export function biomeAt(x, z) {
+  return sampleBiomeId(x, z);
 }
 
 function padBoolArray(arr, len, firstDefault = false) {
@@ -29,66 +73,7 @@ function padNumArray(arr, len, defVal = 0) {
   return out;
 }
 
-export function baseInnerTerrainY(x, z) {
-  let h = Math.sin(x * 0.045) * Math.cos(z * 0.045) * 1.15 + Math.sin(x * 0.11 + z * 0.08) * 0.35;
-  const dHub = dist2(x, z, 0, 0);
-  h = lerp(h, 0.4, clamp(1 - (dHub - 24) / 14, 0, 1));
-  if (dHub < 11.5) h -= (1 - dHub / 11.5) * 1.15;
-  if (Math.abs(z - 3) < 6 && x > -80 && x < 70) h = lerp(h, 0.35, 0.85);
-  if (Math.abs(x) < 6 && z > -98 && z < 75) h = lerp(h, 0.35, 0.85);
-  const dBoss = dist2(x, z, 0, -102);
-  if (dBoss < 28) h = lerp(h, 2.2, clamp(1 - (dBoss - 18) / 10, 0, 1));
-  for (const l of [{ x: -24, z: 15, r: 5.2, h: 3.2 }, { x: -98, z: 10, r: 4.8, h: 3.2 }, { x: -112, z: 16, r: 5.6, h: 3.4 }]) {
-    const dl = dist2(x, z, l.x, l.z);
-    if (dl < l.r + 2.5) h = Math.max(h, lerp(l.h, h, clamp((dl - l.r) / 2.5, 0, 1)));
-  }
-  for (const w of WATERS) {
-    const dw = dist2(x, z, w.x, w.z);
-    if (dw < w.r + 2) {
-      const t = clamp(1 - dw / (w.r + 2), 0, 1);
-      h = lerp(h, -2.1, t * t);
-    }
-  }
-  for (const b of BRIDGES) {
-    const db = dist2(x, z, b.x, b.z);
-    if (db < b.r + 1.5) h = Math.max(h, lerp(0.55, -2.0, clamp((db - b.r) / 1.5, 0, 1)));
-  }
-  return h;
-}
-
-export function terrainY(x, z) {
-  const baseH = baseInnerTerrainY(x, z);
-  const ax = Math.abs(x), az = Math.abs(z);
-  if (ax <= 132 && az <= 112) return baseH;
-  const blend = Math.max(smoothstep(132, 165, ax), smoothstep(112, 145, az));
-  return lerp(baseH, outerTerrainY(x, z, baseH), blend);
-}
-
-// Solid walkable surface height (includes the Wooden Bridge deck over East River + outer zones)
-export function surfaceY(x, z) {
-  let y = terrainY(x, z);
-  if (x >= 32.5 && x <= 59.5 && z >= 0.4 && z <= 5.6) y = Math.max(y, 0.62);
-  if (Math.abs(x) <= 132 && Math.abs(z) <= 112) return y;
-  return outerSurfaceY(x, z, y);
-}
-
-export function biomeAt(x, z) {
-  if (Math.abs(x) <= 150 && Math.abs(z) <= 135) {
-    if (z < -38) return 'cavern';
-    if (z > 38) return 'marsh';
-    if (x > 42) return 'lagoon';
-    if (x < -40) return 'meadow';
-    return 'hub';
-  }
-  if (x < -150) return z <= 130 ? 'forest' : 'hills';
-  if (x >= -150 && x <= 160 && z < -135) return 'grotto';
-  if (x > 160 && z < -110) return 'peaks';
-  if (x > 165 && z >= -110) return 'boardwalk';
-  if (z > 135) return 'canyon';
-  if (z < -38) return 'cavern';
-  if (z > 38) return 'marsh';
-  return 'lagoon';
-}
+export function baseInnerTerrainY_LEGACY_REMOVED() { return 0; }
 
 const DEFAULT_EQ = () => ({ fur: 'pink', makeup: 'pinkglam', blush: 'hearts', hat: 'yuzu', trail: 'bubbles' });
 
@@ -105,10 +90,10 @@ export function createDefaultG() {
     yuzuStatues: Array(10).fill(false),
     owned: {
       fur: ['cocoa', 'pink'],
-      makeup: ['natural', 'pinkglam'],
-      blush: ['rosy', 'hearts'],
-      hat: ['yuzu', 'bow'],
-      trail: ['bubbles', 'petals']
+      makeup: ['none', 'natural', 'pinkglam'],
+      blush: ['none', 'rosy', 'hearts'],
+      hat: ['none', 'yuzu', 'bow'],
+      trail: ['none', 'bubbles', 'petals']
     },
     barriers: { north: false, marsh: false },
     lotus: false,
@@ -234,7 +219,7 @@ export const App = {
   dialogFocusDist: 11.5,
   G: createDefaultG(),
   P: {
-    x: 0, y: 0, z: 5,
+    x: WORLD_LAYOUT.PLAYER_SPAWN[0], y: 0, z: WORLD_LAYOUT.PLAYER_SPAWN[1],
     vx: 0, vy: 0, vz: 0,
     spd: 0, ang: 0, wPh: 0,
     sx: 1, sy: 1,
@@ -245,7 +230,7 @@ export const App = {
     supportY: null, lastSafePos: null, iFrames: 0,
     eq: DEFAULT_EQ()
   },
-  Boss: { x: 0, z: -106, hits: 0, cured: false, sprite: null, texObj: null },
+  Boss: { x: WORLD_LAYOUT.BOSS.x, z: WORLD_LAYOUT.BOSS.z, hits: 0, cured: false, sprite: null, texObj: null },
   World: {
     slimes: [], barriers: [], npcs: [], ring: [], tads: [], clams: [],
     rings: [], hoops: [], chimes: [], buds: [], yuzus: [], pearls: [],
@@ -288,29 +273,29 @@ export const App = {
     const tracked = App.Quests?.getTrackedMission?.(App);
     if (tracked) return tracked;
     const { G, World, Boss } = App;
-    if (!G.talkedLottie && App.sqCount() === 0) return { title: 'Chapter 1: Welcome to Sparkle Springs', desc: 'Talk to Lottie (A / Space) by the Central Hot Spring.', x: 0, z: 10, prog: '0 / 1' };
-    if (!G.squishies[0]) return { title: 'Chapter 1: First Squishy Rescue!', desc: 'Bounce or Belly-Flop Slam [Ctrl] on the Pink Slime Pad West of the Spa to reach Mochi!', x: -24, z: 15, prog: '0 / 1' };
+    if (!G.talkedLottie && App.sqCount() === 0) return { title: 'Chapter 1: Welcome to Sparkle Springs', desc: 'Talk to Lottie (A / Space) by the Central Hot Spring.', x: WORLD_LAYOUT.NPCS.lottie.x, z: WORLD_LAYOUT.NPCS.lottie.z, prog: '0 / 1' };
+    if (!G.squishies[0]) return { title: 'Chapter 1: First Squishy Rescue!', desc: 'Bounce or Belly-Flop Slam [Ctrl] on the Pink Lotus Pad West of the Spa to reach Mochi!', x: SQUISHIES[0].x, z: SQUISHIES[0].z, prog: '0 / 1' };
     if (!App.hasSwim()) {
       const lit = World.ring.filter(p => p.lit).length;
-      if (!G.squishies[1]) return { title: 'Chapter 2: Blossom Rhythm Ring', desc: `Step on each glowing Target Petal in order (${lit}/5) & Jump over the shockwaves!`, x: -72, z: -12, prog: `${lit} / 5` };
-      return { title: 'Chapter 2: Meadow Cliff Jumper', desc: 'Bounce up the Meadow Slime Pads to rescue Puddles & unlock Aqua-Swim!', x: -112, z: 16, prog: `${App.sqCount()} / 3` };
+      if (!G.squishies[1]) return { title: 'Chapter 2: Blossom Rhythm Ring', desc: `Step on each glowing Target Petal in order (${lit}/5) & Jump over the shockwaves!`, x: SQUISHIES[1].x, z: SQUISHIES[1].z, prog: `${lit} / 5` };
+      return { title: 'Chapter 2: Meadow Cliff Jumper', desc: 'Bounce up the Meadow Lotus Pads to rescue Puddles & unlock Aqua-Swim!', x: SQUISHIES[2].x, z: SQUISHIES[2].z, prog: `${App.sqCount()} / 3` };
     }
     if (!App.hasSing()) {
-      if (!G.squishies[8]) return { title: 'Chapter 3: Lagoon Reef Run', desc: 'Chain all 3 Ocean Speed Rings in one run & dodge Fizzy Urchins to unseal Starla!', x: 126, z: 18, prog: `${App.sqCount()} / 6` };
+      if (!G.squishies[8]) return { title: 'Chapter 3: Lagoon Reef Run', desc: 'Chain all 3 Ocean Speed Rings in one run & dodge Fizzy Urchins to unseal Starla!', x: SQUISHIES[8].x, z: SQUISHIES[8].z, prog: `${App.sqCount()} / 6` };
       if (!G.squishies[9]) {
         const hp = World.hoops.filter(h => h.lit).length;
-        return { title: 'Chapter 3: Tidal Hoop Gauntlet', desc: `Jump through bobbing Hoops & Slide [Shift] under Sweepers in SE Lagoon (${hp}/5)!`, x: 110, z: 50, prog: `${hp} / 5` };
+        return { title: 'Chapter 3: Tidal Hoop Gauntlet', desc: `Jump through bobbing Hoops & Slide [Shift] under Sweepers in SE Lagoon (${hp}/5)!`, x: SQUISHIES[9].x, z: SQUISHIES[9].z, prog: `${hp} / 5` };
       }
-      if (!G.squishies[3]) return { title: 'Chapter 3: Heart Island Swim', desc: 'Swim through all 4 glowing Lily Rings & dodge Spinners around Heart Island to rescue Gummy!', x: -92, z: -42, prog: `${App.sqCount()} / 6` };
+      if (!G.squishies[3]) return { title: 'Chapter 3: Heart Island Swim', desc: 'Swim through all 4 glowing Lily Rings & dodge Spinners around Heart Island to rescue Gummy!', x: SQUISHIES[3].x, z: SQUISHIES[3].z, prog: `${App.sqCount()} / 6` };
       const tads = World.tads.filter(t => t.home).length;
-      return { title: 'Chapter 4: Skittish Glow-Tadpoles', desc: `Catch 3 skittish Tadpoles with Slide [Shift] & weave past Slime Geysers to Pip (${tads}/3)!`, x: -12, z: 60, prog: `${tads} / 3` };
+      return { title: 'Chapter 4: Skittish Glow-Tadpoles', desc: `Catch 3 skittish Tadpoles with Slide [Shift] & weave past Slime Geysers to Pip (${tads}/3)!`, x: WORLD_LAYOUT.NPCS.pip.x, z: WORLD_LAYOUT.NPCS.pip.z, prog: `${tads} / 3` };
     }
-    if (!G.barriers.north) return { title: 'Chapter 5: The Crystal Gate', desc: 'Head North & use Sparkle Sing (X / E) to bloom the Crystal Gate!', x: 0, z: -34, prog: 'Sing (X)' };
+    if (!G.barriers.north) return { title: 'Chapter 5: The Crystal Gate', desc: 'Head North behind the Ryokan & use Sparkle Sing (X / E) to bloom the Crystal Gate!', x: WORLD_LAYOUT.BARRIERS[0].x, z: WORLD_LAYOUT.BARRIERS[0].z, prog: 'Sing (X)' };
     if (!G.squishies[10]) {
       const ch = World.chimes.filter(c => c.lit).length;
-      return { title: 'Chapter 5: Harmonic Chime Sequence', desc: `Sing (X / E) at the glowing Target Chime in 1-2-3 order & jump Prism Waves (${ch}/3)!`, x: -40, z: -72, prog: `${ch} / 3` };
+      return { title: 'Chapter 5: Harmonic Chime Sequence', desc: `Sing (X / E) at the glowing Target Chime in 1-2-3 order & jump Prism Waves (${ch}/3)!`, x: SQUISHIES[10].x, z: SQUISHIES[10].z, prog: `${ch} / 3` };
     }
-    if (!Boss.cured) return { title: 'Finale: Cure King Wobble!', desc: `Sing (X) at Yuzu Buds & bump 3 Oranges into King Wobble (${Boss.hits}/3)!`, x: 0, z: -102, prog: `${Boss.hits} / 3` };
+    if (!Boss.cured) return { title: 'Finale: Cure King Wobble!', desc: `Sing (X) at Yuzu Buds & bump 3 Oranges into King Wobble (${Boss.hits}/3)!`, x: WORLD_LAYOUT.BOSS.arenaX, z: WORLD_LAYOUT.BOSS.arenaZ, prog: `${Boss.hits} / 3` };
     if (App.sqCount() < 12) {
       const next = SQUISHIES.find((_s, i) => !G.squishies[i]);
       return { title: 'Post-Game: Find Every Squishy!', desc: `Rescue ${next.name} (${next.title})!`, x: next.x, z: next.z, prog: `${App.sqCount()} / 12` };
@@ -358,9 +343,9 @@ export const App = {
     replaceObjectContents(G, createDefaultG());
     App.cam.forwardLock = false;
     replaceObjectContents(P.eq, DEFAULT_EQ());
-    P.x = 0;
-    P.z = 5;
-    P.y = surfaceY(0, 5);
+    P.x = WORLD_LAYOUT.PLAYER_SPAWN[0];
+    P.z = WORLD_LAYOUT.PLAYER_SPAWN[1];
+    P.y = surfaceY(P.x, P.z);
     P.vx = 0;
     P.vy = 0;
     P.vz = 0;

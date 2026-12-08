@@ -1,7 +1,7 @@
 ﻿// ============================================================================
 // Cozy Critter Salon & Spa (2D) - Offline PWA Service Worker (sw.js)
 // ============================================================================
-const CACHE_NAME = 'cozy-critter-2d-v1';
+const CACHE_NAME = 'cozy-critter-2d-v2';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -53,13 +53,18 @@ self.addEventListener('activate', event => {
   );
 });
 
-// Network-first: a newly saved game file always wins; the cache only keeps it playable offline.
+// Network-first: bypass cache on localhost or capy 3D assets so edits show immediately!
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  if (url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.pathname.includes('/capy/')) {
+    event.respondWith(fetch(event.request, { cache: 'no-store' }));
+    return;
+  }
   event.respondWith(
     fetch(event.request)
       .then(res => {
-        if (res && res.ok && new URL(event.request.url).origin === self.location.origin) {
+        if (res && res.ok && url.origin === self.location.origin) {
           const copy = res.clone();
           caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy)).catch(() => {});
         }

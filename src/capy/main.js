@@ -1,7 +1,8 @@
 // ============================================================================
 // MASTER ENTRYPOINT - WIRES ENGINE, WORLD, ATMOSPHERE, CHARACTERS, GAMEPLAY & HUD
 // ============================================================================
-import { dist2 } from './config.js';
+import { dist2, WORLD_LAYOUT } from './config.js';
+import { loadContinentMaps } from './continent.js';
 import { App } from './state.js';
 import { SFX } from './audio.js';
 import { Input } from './input.js';
@@ -16,6 +17,8 @@ import { initWorldZones } from './world-zones.js';
 import { initQuests } from './quests.js';
 import { initArcade } from './arcade.js';
 import { initChallenges } from './challenges.js';
+import { initCapture } from './capture.js';
+import { initCozyInteractions } from './cozy-interactions.js';
 import { initUI } from './ui-dom.js';
 import {
   drawHUD,
@@ -36,8 +39,10 @@ const hudCanvas = document.getElementById('hud');
 installHeightFog();
 const engine = createEngine(glCanvas, hudCanvas, App);
 App.Collision = createCollision(App);
-const heightTex = makeHeightmapTex(App);
+const { heightTex, biomeColorTex } = await loadContinentMaps(App);
 App.heightTex = heightTex;
+App.biomeColorTex = biomeColorTex;
+App.P.y = App.surfaceY(App.P.x, App.P.z);
 setupStaticWorld(engine.scene, App, heightTex);
 const atmosphere = createAtmosphere(engine.scene, engine, App, heightTex);
 initWorldZones(engine.scene, App, heightTex);
@@ -47,11 +52,15 @@ initWorld();
 initQuests(engine.scene, App);
 initArcade(engine.scene, App);
 initChallenges(engine.scene, App);
+initCapture(engine.scene, App);
+initCozyInteractions(engine.scene, App);
 initUI(App);
 App.engine.loadQualityPref();
 
 function wrappedInitWorld() {
   App.Collision?.clearDynamic?.();
+  App.Capture?.cancel?.();
+  App.Cozy?.reset?.();
   initWorld();
   App.Quests?.onWorldRebuild?.(App);
   App.Arcade?.onWorldRebuild?.(App);
@@ -75,6 +84,8 @@ function update3DScene(t, dt = frameDt) {
   App.Challenges?.update?.(dt, t, App);
   updateCharacters(t, App);
   updateCamera(dt, App);
+  App.Capture?.update?.(dt, t, App);
+  App.Cozy?.update?.(dt, t, App);
   updateJuice(dt, t, App);
   engine.renderFrame();
 }
@@ -92,7 +103,7 @@ function loop(now) {
   engine.updateEngine(dt, App, rawMs);
 
   const { G, P, Boss } = App;
-  const musicMode = (!Boss.cured && App.state === 'play' && dist2(P.x, P.z, 0, -102) < 34)
+  const musicMode = (!Boss.cured && App.state === 'play' && dist2(P.x, P.z, WORLD_LAYOUT.BOSS.arenaX, WORLD_LAYOUT.BOSS.arenaZ) < 38)
     ? 'boss'
     : (G.party && App.biomeAt(P.x, P.z) === 'hub' ? 'party' : App.biomeAt(P.x, P.z));
   SFX.update(dt, musicMode);

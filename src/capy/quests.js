@@ -2,47 +2,34 @@
 // CAT-QUEST RPG, CRITTERS, TELEGRAPHS, 6 CAVE ARENAS, BOARDS, CHESTS & STORIES
 // ============================================================================
 import * as THREE from 'three';
+import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   TAU, clamp, lerp, dist2, WATER_Y, SQUISHIES, BIOME_DEFS, BIOME_MAP,
-  CAVE_DEFS, GOLDEN_CHEST_SPOTS, QUEST_BOARDS, SPA_TOY_DEFS
+  CAVE_DEFS, GOLDEN_CHEST_SPOTS, QUEST_BOARDS, SPA_TOY_DEFS, WORLD_LAYOUT
 } from './config.js';
 import { App as DefaultApp } from './state.js';
 import { SFX } from './audio.js';
+import { Input } from './input.js';
 import { mergeVertexParts, makeStarShapeGeo } from './npcs3d.js';
 import { applyCelRimShader, makeAnimeEyeParts } from './capybara3d-v2.js';
 import { rescueSquishy } from './gameplay.js';
+import { loadWorldAsset } from './world-glb.js';
+import {
+  LORE_STONES, SPRITE_STORIES, CHRONICLER_FINALE,
+  ensureLoreFound, getLoreCount, getStoryAct, getLoreProgressSummary, getNoticeBoardStoryHook
+} from './story-lore.js';
 
 export const SQ_MAX_STAGE = [2, 2, 2, 2, 3, 3, 2, 3, 3, 3, 3, 3];
-const KEY_ALTAR_POS = { x: 10, z: -255 };
+const KEY_ALTAR_POS = WORLD_LAYOUT.KEY_ALTAR;
 const MAX_CRITTERS = 76;
 const MAX_TELEGRAPHS = 32;
 
-const STORY_DEFS = [
-  { sqIndex: 0, biome: 'meadow', x: -102, z: -20, rewardStar: 'hat:bow', title: "Mochi's Strawberry Picnic",
-    acts: ['I lost my favorite strawberry ribbon near Bubblegum Meadow! Could you check around (-102, -20)?', 'You found the ribbon spot! Come tell me back at the Central Hot Spring!', 'Purr-yay! My strawberry ribbon smells just like blossoms again!'] },
-  { sqIndex: 1, biome: 'forest', x: -290, z: -65, rewardStar: 'fur:mint', title: "Peaches' Blossom Garland",
-    acts: ['Emerald Forest has rare clover blossoms at (-290, -65). Will you gather a petal wish for me?', 'Oh! That glowing forest petal smells magical—bring it back to me in Spa Town!', 'My bunny ears feel extra springy! Thank you, bestie!'] },
-  { sqIndex: 2, biome: 'marsh', x: -18, z: 96, rewardStar: 'trail:slime', title: 'Puddles & The Raindrop Drum',
-    acts: ['I heard a hollow lily drum echoing at South Slime Marsh (-18, 96)! Can you tap it?', 'Ribbit-boing! Bring that lily-drum melody back to me at the pool!', 'Ribbit-hooray!! Now all the frogs can jam together!'] },
-  { sqIndex: 3, biome: 'canyon', x: -12, z: 255, rewardStar: 'makeup:goldstar', title: "Gummy's Starlight Honey",
-    acts: ['Glowing toadstool dew in Mushroom Canyon (-12, 255) makes the sweetest grape gummy! Check it out!', 'Ooh, sparkling canyon dew! Bring a drop back to Spa Town!', 'Yum!! Grape-dew sparkles for everyone!'] },
-  { sqIndex: 4, biome: 'hills', x: -285, z: 245, rewardStar: 'hat:cupcake', title: "Boba's Windmill Tea",
-    acts: ['Pastel wind on Windmill Hills (-285, 245) chills taro milk tea to perfection! Visit the ridge!', 'That breeze is dreamy! Hop back to Spa Town to share a sip!', 'Taro-riffic!! Best tea party in the whole valley!'] },
-  { sqIndex: 5, biome: 'lagoon', x: 118, z: -8, rewardStar: 'blush:pearl', title: "Jiggly's Sunset Shell",
-    acts: ['I spotted a lemon-bright seashell out by Sunset Lagoon (118, -8)! Can you inspect it?', 'Quack-woo! Waddle back to Spa Town and tell me all about it!', 'Quack-tastic! That shell shines like morning sunshine!'] },
-  { sqIndex: 6, biome: 'grotto', x: -24, z: -265, rewardStar: 'trail:galaxy', title: "Fizz's Nebula Ink",
-    acts: ['Starlight Geode Grotto (-24, -265) shimmers with cosmic stardust! Go take a peek!', 'Pop-sparkle! Swim back to Spa Town and share that stardust!', 'Eight tentacles up for cosmic spa magic!!'] },
-  { sqIndex: 7, biome: 'boardwalk', x: 325, z: 155, rewardStar: 'makeup:mermaid', title: "Sunny-Bun's Pier Parade",
-    acts: ['Carnival Pier lanterns at (325, 155) look amazing! Go cheer by the boardwalk stage!', 'Arf-arf! Head back to Spa Town for our seal celebration!', 'Arf-hooray! You are the star of the pier!'] },
-  { sqIndex: 8, biome: 'peaks', x: 285, z: -245, rewardStar: 'hat:tiara', title: "Starla's Glacier Spring",
-    acts: ['Cloudberry Peaks (285, -245) hides a frosted alpine mineral pool! Dip a fin in for me!', 'Chilly-chill and sparkling! Meet me back at the Central Spa!', 'Glacier-mint magic! My narwhal horn is glowing!'] },
-  { sqIndex: 9, biome: 'hills', x: -335, z: 290, rewardStar: 'hat:unicorn', title: "Twinkle's Rainbow Arc",
-    acts: ['The top ridge of Windmill Hills (-335, 290) catches whole rainbows! Dash up there!', 'Dazzling!! Come tell me how bright the sky looked back in Spa Town!', 'Zoom-sparkle! Forever rainbow friends!'] },
-  { sqIndex: 10, biome: 'grotto', x: 28, z: -285, rewardStar: 'makeup:lilac', title: "Glimmer's Amethyst Chord",
-    acts: ['An ancient crystal tuning fork hums in Geode Grotto (28, -285)! Go resonate with it!', 'What a pure note! Bring that harmony back to Spa Town!', 'Amethyst chords echo forever! Thank you!'] },
-  { sqIndex: 11, biome: 'peaks', x: 335, z: -295, rewardStar: 'fur:galaxy', title: "Princess Lumi's Royal Crown",
-    acts: ['High on Cloudberry Summit (335, -295) lies the Starlight Emblem! Would you claim its blessing?', 'Royal sparkles!! Return to me at the Central Spa to complete our legend!', 'By royal decree: YOU are the Grand Champion of Sparkle Springs!!'] }
-];
+const _SS = WORLD_LAYOUT.STORY_SPOTS;
+const STORY_DEFS = SPRITE_STORIES.map(st => ({
+  ...st,
+  x: _SS[st.sqIndex][0],
+  z: _SS[st.sqIndex][1]
+}));
 
 const _dummy = new THREE.Object3D();
 const _col = new THREE.Color();
@@ -170,7 +157,22 @@ function buildQuestWorldGeos() {
   arrowShape.lineTo(0, -0.55); arrowShape.lineTo(-0.22, -0.18); arrowShape.lineTo(-0.65, -0.35); arrowShape.closePath();
   const arrowGeo = new THREE.ExtrudeGeometry(arrowShape, { depth: 0.14, bevelEnabled: true, bevelSize: 0.04, bevelThickness: 0.04, bevelSegments: 2 });
   arrowGeo.rotateX(Math.PI / 2);
-  return { boardGeo, bangGeo, chestBaseGeo, chestLidGeo, portalGeo, arrowGeo };
+
+  // Ancient matte-stone Spring Memory Stele / Lantern (1 batched draw call for all 11 biomes!)
+  const loreBaseGeo = mergeVertexParts([
+    { geo: new THREE.CylinderGeometry(0.92, 1.14, 0.28, 8), pos: [0, 0.14, 0], color: '#8d8699', disposeGeo: true },
+    { geo: new THREE.TorusGeometry(0.90, 0.085, 6, 14), pos: [0, 0.28, 0], rot: [Math.PI / 2, 0, 0], color: '#78a878', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.46, 0.58, 1.48, 6), pos: [0, 1.02, 0], color: '#d8cfc4', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.50, 0.52, 0.12, 6), pos: [0, 1.66, 0], color: '#e8c56b', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.76, 0.56, 0.18, 6), pos: [0, 1.82, 0], color: '#a89fb4', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.062, 0.072, 0.62, 6), pos: [-0.40, 2.18, -0.40], color: '#cdc4bc', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.062, 0.072, 0.62, 6), pos: [0.40, 2.18, -0.40], color: '#cdc4bc', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.062, 0.072, 0.62, 6), pos: [-0.40, 2.18, 0.40], color: '#cdc4bc', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.062, 0.072, 0.62, 6), pos: [0.40, 2.18, 0.40], color: '#cdc4bc', disposeGeo: true },
+    { geo: new THREE.CylinderGeometry(0.20, 0.96, 0.44, 6), pos: [0, 2.66, 0], color: '#6d667c', disposeGeo: true },
+    { geo: new THREE.OctahedronGeometry(0.18, 0), pos: [0, 3.00, 0], color: '#ffd166', disposeGeo: true }
+  ]);
+  return { boardGeo, bangGeo, chestBaseGeo, chestLidGeo, portalGeo, arrowGeo, loreBaseGeo };
 }
 
 function makeInst(scene, geo, mat, cap, skipList) {
@@ -199,7 +201,13 @@ function createVisualRig(scene, app) {
   const teleFillInst = makeInst(scene, teleFillGeo, new THREE.MeshBasicMaterial({ color: '#ff5c8a', transparent: true, opacity: 0.36, depthWrite: false, side: THREE.DoubleSide }), MAX_TELEGRAPHS, questMeshes);
 
   const boardInst = makeInst(scene, qGeos.boardGeo, eMat, QUEST_BOARDS.length, questMeshes);
-  const bangInst = makeInst(scene, qGeos.bangGeo, eMat, QUEST_BOARDS.length, questMeshes);
+  const bangInst = makeInst(
+    scene,
+    new THREE.OctahedronGeometry(0.24, 0),
+    new THREE.MeshStandardMaterial({ color: '#ffe082', emissive: '#ffaa22', emissiveIntensity: 0.55, roughness: 0.25, metalness: 0.3 }),
+    QUEST_BOARDS.length,
+    questMeshes
+  );
   const chestBaseInst = makeInst(scene, qGeos.chestBaseGeo, eMat, GOLDEN_CHEST_SPOTS.length + CAVE_DEFS.length, questMeshes);
   const chestLidInst = makeInst(scene, qGeos.chestLidGeo, eMat, GOLDEN_CHEST_SPOTS.length + CAVE_DEFS.length, questMeshes);
   const portalInst = makeInst(scene, qGeos.portalGeo, eMat, CAVE_DEFS.length, questMeshes);
@@ -208,9 +216,46 @@ function createVisualRig(scene, app) {
   const bubbleInst = makeInst(scene, new THREE.IcosahedronGeometry(1.18, 1), bubbleMat, 12, questMeshes);
   const bubbleHaloInst = makeInst(scene, new THREE.TorusGeometry(1.52, 0.045, 8, 32), new THREE.MeshBasicMaterial({ color: '#ffd166', transparent: true, opacity: 0.72 }), 12, questMeshes);
   const pipInst = makeInst(scene, new THREE.OctahedronGeometry(0.18, 0), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 36, questMeshes);
-  const guideWispInst = makeInst(scene, new THREE.OctahedronGeometry(0.16, 1), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 5, questMeshes);
+  const guideWispInst = makeInst(
+    scene,
+    makeStarShapeGeo(0.22, 0.085, 4, 0.055),
+    new THREE.MeshStandardMaterial({ color: '#fff8dc', emissive: '#ffd166', emissiveIntensity: 0.42, roughness: 0.32, metalness: 0.25 }),
+    5,
+    questMeshes
+  );
 
-  const guideArrow = new THREE.Mesh(qGeos.arrowGeo, new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: '#ff9f1c', emissiveIntensity: 0.32, roughness: 0.38 }));
+  // Hand-painted Quest Corkboard Flyers overlay mounted flush on both faces of prop_notice_board.glb
+  const boardPosterTex = new THREE.TextureLoader().load('./assets/capy/textures/notice_board_flyers.jpg');
+  boardPosterTex.colorSpace = THREE.SRGBColorSpace;
+  boardPosterTex.anisotropy = 4;
+  const posterFront = new THREE.PlaneGeometry(1.78, 1.16);
+  posterFront.translate(0, 1.88, 0.222);
+  const posterBack = new THREE.PlaneGeometry(1.78, 1.16);
+  posterBack.rotateY(Math.PI);
+  posterBack.translate(0, 1.88, 0.098);
+  const boardPosterGeo = BufferGeometryUtils.mergeGeometries([posterFront, posterBack], false);
+  posterFront.dispose();
+  posterBack.dispose();
+  const boardPosterInst = makeInst(
+    scene,
+    boardPosterGeo,
+    new THREE.MeshStandardMaterial({
+      map: boardPosterTex,
+      emissiveMap: boardPosterTex,
+      emissive: '#ffffff',
+      emissiveIntensity: 0.16,
+      roughness: 0.88,
+      metalness: 0.02
+    }),
+    QUEST_BOARDS.length,
+    questMeshes
+  );
+
+  const guideArrow = new THREE.Mesh(
+    qGeos.arrowGeo,
+    new THREE.MeshStandardMaterial({ color: '#f6c867', emissive: '#ffaa22', emissiveIntensity: 0.28, roughness: 0.32, metalness: 0.35, transparent: true, opacity: 0.86 })
+  );
+  guideArrow.scale.setScalar(0.54);
   guideArrow.visible = guideArrow.castShadow = false;
   scene.add(guideArrow); questMeshes.push(guideArrow);
 
@@ -231,30 +276,94 @@ function createVisualRig(scene, app) {
     12, questMeshes
   );
 
+  // 11 Ancient "Spring Memory" Lore Lanterns / Steles (3 batched InstancedMeshes total!)
+  const loreStoneMat = applyCelRimShader(
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.03 }),
+    { rimStrength: 0.18, celCrisp: 0.22 }
+  );
+  const loreBaseInst = makeInst(scene, qGeos.loreBaseGeo, loreStoneMat, LORE_STONES.length, questMeshes);
+  loreBaseInst.receiveShadow = true;
+  const loreCoreGeo = new THREE.OctahedronGeometry(0.28, 0);
+  loreCoreGeo.scale(0.85, 1.25, 0.85);
+  const loreCoreInst = makeInst(
+    scene, loreCoreGeo,
+    new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffe4a0', emissiveIntensity: 0.50, roughness: 0.30, metalness: 0.06 }),
+    LORE_STONES.length, questMeshes
+  );
+  const loreRingGeo = new THREE.TorusGeometry(0.88, 0.042, 6, 24);
+  loreRingGeo.rotateX(Math.PI / 2);
+  const loreRingInst = makeInst(
+    scene, loreRingGeo,
+    new THREE.MeshBasicMaterial({ color: '#ffd166', transparent: true, opacity: 0.72, depthWrite: false }),
+    LORE_STONES.length, questMeshes
+  );
+
   if (app.World) app.World.guideArrow = guideArrow;
-  return {
+  const visObj = {
     slimeInst, pufferInst, crabInst, teleRingInst, teleFillInst,
-    boardInst, bangInst, chestBaseInst, chestLidInst,
-    portalInst, bubbleInst, bubbleHaloInst, pipInst, guideWispInst, guideArrow, keyAltar, storyStarInst, questMeshes
+    boardInst, boardPosterInst, bangInst, chestBaseInst, chestLidInst, chestGlbInst: null,
+    boardGlb: null, slimeGlb: null, pufferGlb: null, crabGlb: null,
+    portalInst, bubbleInst, bubbleHaloInst, pipInst, guideWispInst, guideArrow, keyAltar, storyStarInst,
+    loreBaseInst, loreCoreInst, loreRingInst, questMeshes
   };
+  const mountMultiGlb = (id, maxCount, fallbackInst, assignKey, castSh = true) => {
+    loadWorldAsset(id).then(({ parts }) => {
+      const meshes = parts.map(p => {
+        const mat = p.mat.clone();
+        mat.envMapIntensity = 1.02;
+        const m = makeInst(scene, p.geo, mat, maxCount, questMeshes);
+        m.castShadow = castSh;
+        m.receiveShadow = true;
+        return m;
+      });
+      visObj[assignKey] = {
+        setMatrixAt(i, mat4) { for (const m of meshes) m.setMatrixAt(i, mat4); },
+        sync(cnt) {
+          for (const m of meshes) {
+            m.count = cnt;
+            m.visible = cnt > 0;
+            if (cnt > 0) m.instanceMatrix.needsUpdate = true;
+          }
+          if (fallbackInst) fallbackInst.visible = false;
+        }
+      };
+      if (fallbackInst) fallbackInst.visible = false;
+    }).catch(() => {});
+  };
+  mountMultiGlb('prop_notice_board', QUEST_BOARDS.length, boardInst, 'boardGlb', true);
+  mountMultiGlb('critter_slime', MAX_CRITTERS, slimeInst, 'slimeGlb', true);
+  mountMultiGlb('critter_puffer', MAX_CRITTERS, pufferInst, 'pufferGlb', true);
+  mountMultiGlb('critter_crab', MAX_CRITTERS, crabInst, 'crabGlb', true);
+  loadWorldAsset('prop_treasure_chest').then(({ parts }) => {
+    const p = parts[0];
+    const mat = p.mat.clone();
+    mat.metalness = 0.22; mat.roughness = 0.56; mat.envMapIntensity = 0.72;
+    const inst = makeInst(scene, p.geo, mat, GOLDEN_CHEST_SPOTS.length + CAVE_DEFS.length, questMeshes);
+    inst.castShadow = true; inst.receiveShadow = true;
+    visObj.chestGlbInst = inst;
+    chestBaseInst.visible = false;
+    chestLidInst.visible = false;
+  }).catch(() => {});
+  return visObj;
 }
 
 function buildInitialCritters(app) {
+  const ka = WORLD_LAYOUT.KEY_ALTAR;
   const specs = [
-    ['slime', 'meadow', -20, 15, 0], ['slime', 'meadow', -65, -2, -1], ['slime', 'meadow', -84, -22, -1],
-    ['slime', 'meadow', -96, 22, 2], ['slime', 'meadow', -68, 28, -1], ['slime', 'meadow', -108, -14, -1],
-    ['crab', 'lagoon', 72, 18, -1], ['crab', 'lagoon', 102, -14, -1], ['crab', 'lagoon', 118, 32, -1], ['crab', 'lagoon', 84, 48, -1],
-    ['puffer', 'marsh', -26, 72, -1], ['puffer', 'marsh', 16, 86, -1], ['puffer', 'marsh', -32, 96, -1], ['puffer', 'marsh', 30, 62, -1],
-    ['crab', 'cavern', -24, -68, -1], ['crab', 'cavern', 24, -74, -1], ['crab', 'cavern', -18, -86, -1],
-    ['slime', 'forest', -280, -45, -1], ['puffer', 'forest', -325, -80, -1], ['slime', 'forest', -245, -85, -1],
-    ['slime', 'forest', -340, -40, -1], ['puffer', 'forest', -295, -110, -1], ['slime', 'forest', -265, -25, -1],
-    ['slime', 'hills', -265, 225, -1], ['puffer', 'hills', -315, 260, -1], ['slime', 'hills', -280, 295, -1],
-    ['puffer', 'hills', -340, 240, -1], ['slime', 'hills', -245, 275, -1], ['puffer', 'hills', -310, 315, -1],
-    ['crab', 'grotto', 3, -252, -1, true], ['crab', 'grotto', 17, -252, -1, true], ['crab', 'grotto', 10, -262, -1, true],
-    ['crab', 'grotto', -35, -275, -1], ['crab', 'grotto', 40, -290, -1],
-    ['puffer', 'peaks', 270, -220, -1], ['crab', 'peaks', 325, -255, -1], ['puffer', 'peaks', 295, -295, -1], ['crab', 'peaks', 350, -270, -1],
-    ['crab', 'boardwalk', 285, 115, -1], ['crab', 'boardwalk', 345, 130, -1], ['crab', 'boardwalk', 310, 190, -1],
-    ['slime', 'canyon', -12, 245, -1], ['crab', 'canyon', 26, 280, -1], ['slime', 'canyon', -35, 295, -1], ['crab', 'canyon', 15, 315, -1]
+    ['slime', 'meadow', -42, 18, 0], ['slime', 'meadow', -268, -6, -1], ['slime', 'meadow', -325, -45, -1],
+    ['slime', 'meadow', -378, 30, 2], ['slime', 'meadow', -290, 56, -1], ['slime', 'meadow', -425, -24, -1],
+    ['crab', 'lagoon', 240, 22, -1], ['crab', 'lagoon', 298, -28, -1], ['crab', 'lagoon', 355, 62, -1], ['crab', 'lagoon', 268, 82, -1],
+    ['puffer', 'marsh', -62, 275, -1], ['puffer', 'marsh', 35, 315, -1], ['puffer', 'marsh', -78, 345, -1], ['puffer', 'marsh', 72, 270, -1],
+    ['crab', 'cavern', -48, -245, -1], ['crab', 'cavern', 54, -275, -1], ['crab', 'cavern', -42, -325, -1],
+    ['slime', 'forest', -730, -210, -1], ['puffer', 'forest', -820, -265, -1], ['slime', 'forest', -695, -285, -1],
+    ['slime', 'forest', -845, -195, -1], ['puffer', 'forest', -760, -325, -1], ['slime', 'forest', -705, -155, -1],
+    ['slime', 'hills', -710, 495, -1], ['puffer', 'hills', -805, 555, -1], ['slime', 'hills', -745, 615, -1],
+    ['puffer', 'hills', -845, 515, -1], ['slime', 'hills', -675, 585, -1], ['puffer', 'hills', -785, 665, -1],
+    ['crab', 'grotto', ka.x - 9, ka.z + 8, -1, true], ['crab', 'grotto', ka.x + 9, ka.z + 8, -1, true], ['crab', 'grotto', ka.x, ka.z - 10, -1, true],
+    ['crab', 'grotto', -85, -755, -1], ['crab', 'grotto', 95, -780, -1],
+    ['puffer', 'peaks', 675, -570, -1], ['crab', 'peaks', 755, -635, -1], ['puffer', 'peaks', 725, -735, -1], ['crab', 'peaks', 825, -665, -1],
+    ['crab', 'boardwalk', 748, 358, -1], ['crab', 'boardwalk', 798, 378, -1], ['crab', 'boardwalk', 762, 404, -1],
+    ['slime', 'canyon', -42, 710, -1], ['crab', 'canyon', 58, 755, -1], ['slime', 'canyon', -78, 785, -1], ['crab', 'canyon', 42, 825, -1]
   ];
   return specs.map(([type, biome, hx, hz, sqGuardIdx, isKeyGuard], idx) => ({
     id: `cr_${idx}`, type, biome, hx, hz, x: hx, z: hz,
@@ -272,10 +381,16 @@ function getAllBoardQuestsData(appRef) {
     for (const q of b.boardQuests) {
       const st = G.boardQuests?.[q.id] || {};
       const progress = Math.min(q.targetCount, st.progress || 0);
+      const completed = progress >= q.targetCount;
+      if (completed && G.boardQuests?.[q.id] && !G.boardQuests[q.id].completed) {
+        G.boardQuests[q.id].completed = true;
+      }
       out.push({
-        ...q, boardId: b.id, biome: b.biome,
+        ...q,
+        desc: getNoticeBoardStoryHook(q.id, q.desc),
+        boardId: b.id, biome: b.biome,
         accepted: Boolean(st.accepted), claimed: Boolean(st.claimed),
-        progress, completed: progress >= q.targetCount,
+        progress, completed,
         pinned: G.pinnedQuest === q.id
       });
     }
@@ -290,7 +405,8 @@ function getStoryListData(appRef) {
     const step = G.storyStep?.[st.sqIndex] || 0;
     const done = Boolean(G.storyDone?.[st.sqIndex]);
     const actIdx = clamp(step, 0, 2);
-    const dest = step === 1 ? { x: st.x, z: st.z } : { x: Math.cos((st.sqIndex / 12) * TAU) * 14, z: Math.sin((st.sqIndex / 12) * TAU) * 14 };
+    const spaRingR = WORLD_LAYOUT.SPA_RADIUS + 3.0;
+    const dest = step === 1 ? { x: st.x, z: st.z } : { x: Math.cos((st.sqIndex / 12) * TAU) * spaRingR, z: Math.sin((st.sqIndex / 12) * TAU) * spaRingR };
     return {
       id: `story_${st.sqIndex}`, sqIndex: st.sqIndex, name: sq.name, sp: sq.sp,
       title: st.title, biome: st.biome, unlocked: Boolean(G.squishies?.[st.sqIndex]),
@@ -313,17 +429,30 @@ function syncStaticVisuals(vis, appRef) {
     _dummy.rotation.set(0, Math.atan2(-b.x, -b.z), 0);
     _dummy.scale.setScalar(1);
     _dummy.updateMatrix();
+    if (vis.boardGlb) vis.boardGlb.setMatrixAt(bCount, _dummy.matrix);
+    if (vis.boardPosterInst) vis.boardPosterInst.setMatrixAt(bCount, _dummy.matrix);
     vis.boardInst.setMatrixAt(bCount++, _dummy.matrix);
     if (allBoardQ.some(q => q.boardId === b.id && !q.claimed)) {
-      _dummy.position.set(b.x, gy + 3.45 + Math.sin(appRef.gTime * 3.8 + i) * 0.14, b.z);
+      _dummy.position.set(b.x, gy + 3.25 + Math.sin(appRef.gTime * 3.8 + i) * 0.14, b.z);
+      _dummy.rotation.set(0, appRef.gTime * 2.1 + i, 0);
       _dummy.scale.setScalar(1);
       _dummy.updateMatrix();
       vis.bangInst.setMatrixAt(bangCount++, _dummy.matrix);
     }
   });
-  vis.boardInst.count = bCount; vis.boardInst.visible = bCount > 0;
+  if (vis.boardGlb) {
+    vis.boardGlb.sync(bCount);
+    if (vis.boardPosterInst) {
+      vis.boardPosterInst.count = bCount;
+      vis.boardPosterInst.visible = bCount > 0;
+      if (bCount > 0) vis.boardPosterInst.instanceMatrix.needsUpdate = true;
+    }
+  } else {
+    vis.boardInst.count = bCount; vis.boardInst.visible = bCount > 0;
+    if (bCount > 0) vis.boardInst.instanceMatrix.needsUpdate = true;
+    if (vis.boardPosterInst) vis.boardPosterInst.visible = false;
+  }
   vis.bangInst.count = bangCount; vis.bangInst.visible = bangCount > 0;
-  if (bCount > 0) vis.boardInst.instanceMatrix.needsUpdate = true;
   if (bangCount > 0) vis.bangInst.instanceMatrix.needsUpdate = true;
 
   let cCount = 0, pCount = 0;
@@ -331,9 +460,10 @@ function syncStaticVisuals(vis, appRef) {
     if (dist2(P.x, P.z, ch.x, ch.z) > QUEST_CULL_DIST) return;
     const gy = appRef.surfaceY(ch.x, ch.z);
     const yaw = Math.atan2(-ch.x, -ch.z);
-    _dummy.position.set(ch.x, gy, ch.z); _dummy.rotation.set(0, yaw, 0); _dummy.scale.setScalar(1); _dummy.updateMatrix();
-    vis.chestBaseInst.setMatrixAt(cCount, _dummy.matrix);
     const opened = Boolean(G.goldenChests?.[i]);
+    _dummy.position.set(ch.x, gy, ch.z); _dummy.rotation.set(0, yaw, 0); _dummy.scale.setScalar(opened ? 0.86 : 1.02); _dummy.updateMatrix();
+    if (vis.chestGlbInst) vis.chestGlbInst.setMatrixAt(cCount, _dummy.matrix);
+    vis.chestBaseInst.setMatrixAt(cCount, _dummy.matrix);
     _dummy.position.set(ch.x - Math.sin(yaw) * 0.56, gy + 0.72, ch.z - Math.cos(yaw) * 0.56);
     _dummy.rotation.set(opened ? -1.65 : 0, yaw, 0);
     _dummy.updateMatrix();
@@ -348,17 +478,64 @@ function syncStaticVisuals(vis, appRef) {
     vis.portalInst.setMatrixAt(pCount++, _dummy.matrix);
     if (G.cavesCleared?.[i]) {
       const rx = cv.x + 2.8, rz = cv.z + 2.8, ry = appRef.surfaceY(rx, rz);
-      _dummy.position.set(rx, ry, rz); _dummy.rotation.set(0, 0, 0); _dummy.scale.setScalar(0.95); _dummy.updateMatrix();
+      _dummy.position.set(rx, ry, rz); _dummy.rotation.set(0, 0, 0); _dummy.scale.setScalar(0.92); _dummy.updateMatrix();
+      if (vis.chestGlbInst) vis.chestGlbInst.setMatrixAt(cCount, _dummy.matrix);
       vis.chestBaseInst.setMatrixAt(cCount, _dummy.matrix);
       _dummy.position.set(rx, ry + 0.68, rz - 0.52); _dummy.rotation.set(-1.6, 0, 0); _dummy.updateMatrix();
       vis.chestLidInst.setMatrixAt(cCount++, _dummy.matrix);
     }
   });
   vis.portalInst.count = pCount; vis.portalInst.visible = pCount > 0;
-  vis.chestBaseInst.count = vis.chestLidInst.count = cCount;
-  vis.chestBaseInst.visible = vis.chestLidInst.visible = cCount > 0;
+  if (vis.chestGlbInst) {
+    vis.chestGlbInst.count = cCount;
+    vis.chestGlbInst.visible = cCount > 0;
+    vis.chestBaseInst.visible = vis.chestLidInst.visible = false;
+    if (cCount > 0) vis.chestGlbInst.instanceMatrix.needsUpdate = true;
+  } else {
+    vis.chestBaseInst.count = vis.chestLidInst.count = cCount;
+    vis.chestBaseInst.visible = vis.chestLidInst.visible = cCount > 0;
+    if (cCount > 0) vis.chestBaseInst.instanceMatrix.needsUpdate = vis.chestLidInst.instanceMatrix.needsUpdate = true;
+  }
   if (pCount > 0) vis.portalInst.instanceMatrix.needsUpdate = true;
-  if (cCount > 0) vis.chestBaseInst.instanceMatrix.needsUpdate = vis.chestLidInst.instanceMatrix.needsUpdate = true;
+
+  // 11 Ancient "Spring Memory" Lore Stones / Lanterns
+  const loreFound = ensureLoreFound(G);
+  let lCount = 0;
+  for (let i = 0; i < LORE_STONES.length; i++) {
+    const st = LORE_STONES[i];
+    if (dist2(P.x, P.z, st.x, st.z) > QUEST_CULL_DIST) continue;
+    const gy = appRef.surfaceY(st.x, st.z);
+    const found = Boolean(loreFound[i]);
+    _dummy.position.set(st.x, gy, st.z);
+    _dummy.rotation.set(0, Math.atan2(-st.x, -st.z), 0);
+    _dummy.scale.setScalar(1);
+    _dummy.updateMatrix();
+    vis.loreBaseInst.setMatrixAt(lCount, _dummy.matrix);
+
+    const bob = Math.sin(appRef.gTime * 2.6 + i * 0.9) * 0.06;
+    _dummy.position.set(st.x, gy + 2.18 + bob, st.z);
+    _dummy.rotation.set(0, appRef.gTime * (found ? 0.9 : 1.7) + i, 0);
+    _dummy.scale.setScalar(found ? 0.95 : (1.06 + Math.sin(appRef.gTime * 3.4 + i) * 0.08));
+    _dummy.updateMatrix();
+    vis.loreCoreInst.setMatrixAt(lCount, _dummy.matrix);
+    vis.loreCoreInst.setColorAt(lCount, _col.set(found ? '#ffe89c' : st.col));
+
+    const ringY = found ? gy + 2.98 : gy + 2.28 + Math.sin(appRef.gTime * 2.2 + i) * 0.14;
+    _dummy.position.set(st.x, ringY, st.z);
+    _dummy.rotation.set(found ? 0 : Math.sin(appRef.gTime * 1.5 + i) * 0.24, appRef.gTime * 1.15 + i, found ? 0 : Math.cos(appRef.gTime * 1.3 + i) * 0.20);
+    _dummy.scale.setScalar(found ? 0.66 : (1.02 + Math.sin(appRef.gTime * 3.0 + i) * 0.08));
+    _dummy.updateMatrix();
+    vis.loreRingInst.setMatrixAt(lCount, _dummy.matrix);
+    lCount++;
+  }
+  vis.loreBaseInst.count = vis.loreCoreInst.count = vis.loreRingInst.count = lCount;
+  vis.loreBaseInst.visible = vis.loreCoreInst.visible = vis.loreRingInst.visible = lCount > 0;
+  if (lCount > 0) {
+    vis.loreBaseInst.instanceMatrix.needsUpdate = true;
+    vis.loreCoreInst.instanceMatrix.needsUpdate = true;
+    vis.loreRingInst.instanceMatrix.needsUpdate = true;
+    if (vis.loreCoreInst.instanceColor) vis.loreCoreInst.instanceColor.needsUpdate = true;
+  }
 }
 
 function syncBubblesAndGuide(vis, appRef) {
@@ -472,6 +649,7 @@ function registerReflectionSkips(questsObj, vis, appRef) {
 }
 
 export function initQuests(scene, app = DefaultApp) {
+  ensureLoreFound(app.G);
   const vis = createVisualRig(scene, app);
   let critters = buildInitialCritters(app);
   let activeCave = null;
@@ -551,9 +729,12 @@ export function initQuests(scene, app = DefaultApp) {
           if (!st?.accepted || st.claimed || q.goalType !== goalType) continue;
           if (biome && q.goalType === 'critters' && b.biome !== biome) continue;
           st.progress = Math.min(q.targetCount, (st.progress || 0) + amount);
-          if (st.progress >= q.targetCount && !st._notified) {
-            st._notified = true;
-            pushToast(app, 'Notice Board Quest Ready!', `${q.title} — Return to Notice Board to Claim`, '#72efdd', 3.4);
+          if (st.progress >= q.targetCount) {
+            st.completed = true;
+            if (!st._notified) {
+              st._notified = true;
+              pushToast(app, 'Notice Board Quest Ready!', `${q.title} — Return to Notice Board to Claim`, '#72efdd', 3.4);
+            }
           }
         }
       }
@@ -621,6 +802,12 @@ export function initQuests(scene, app = DefaultApp) {
 
     getAllBoardQuests(appRef = app) { return getAllBoardQuestsData(appRef); },
     getStoryList(appRef = app) { return getStoryListData(appRef); },
+    getLoreList(appRef = app) { return getLoreProgressSummary(appRef.G); },
+    getStoryAct(appRef = app) { return getStoryAct(appRef); },
+    discoverLoreForQA(idx, appRef = app) {
+      const i = clamp(Math.floor(idx), 0, LORE_STONES.length - 1);
+      return openLoreStone(i, appRef, true);
+    },
 
     getTrackedMission(appRef = app) {
       const pin = appRef.G?.pinnedQuest;
@@ -725,6 +912,7 @@ export function initQuests(scene, app = DefaultApp) {
     interactNearby(appRef = app) { return handleNearbyInteraction(appRef); },
 
     onWorldRebuild(appRef = app) {
+      ensureLoreFound(appRef.G);
       critters = buildInitialCritters(appRef);
       activeCave = null;
       quests.boardModal = null;
@@ -825,11 +1013,78 @@ export function initQuests(scene, app = DefaultApp) {
   }
 
   function makeQuestPrompt(text, x, yOff, z, d, appRef) {
-    return { text, key: 'A', x, y: appRef.surfaceY(x, z) + yOff, z, dist: d, _owner: 'quests' };
+    return { text, key: Input.usingGP ? 'A' : 'F', x, y: appRef.surfaceY(x, z) + yOff, z, dist: d, _owner: 'quests' };
+  }
+
+  function openLoreStone(idx, appRef, silentDialog = false) {
+    const { G } = appRef;
+    const st = LORE_STONES[idx];
+    if (!st) return false;
+    const loreFound = ensureLoreFound(G);
+    const isNew = !loreFound[idx];
+    let justCompletedAll = false;
+    if (isNew) {
+      loreFound[idx] = true;
+      G.puzzlesSolved[`lore_${idx}`] = true;
+      G.pearls = (G.pearls || 0) + 15;
+      quests.awardXp(35, 'lore');
+      const count = getLoreCount(G);
+      playSfx('waystone', () => SFX.glam());
+      const ly = appRef.surfaceY(st.x, st.z) + 2.2;
+      appRef.Juice?.collectibleBurst?.(st.x, ly, st.z, st.col);
+      appRef.engine?.pulseBloom?.(0.18, 0.36);
+      pushToast(appRef, `Lore Stone Uncovered (${count}/${LORE_STONES.length})!`, `${st.title} · +15 Pearls, +35 XP`, '#ffd166', 3.8);
+      if (count >= LORE_STONES.length && !G.puzzlesSolved.lore_chronicler_reward) {
+        G.puzzlesSolved.lore_chronicler_reward = true;
+        justCompletedAll = true;
+        G.pearls += 60;
+        G.tokens = (G.tokens || 0) + 5;
+        G.itemStars['trail:stars'] = (G.itemStars['trail:stars'] || 1) + 1;
+        quests.awardXp(180, 'lore_complete');
+        SFX.fanfare();
+        appRef.Juice?.celebrationShower?.(st.x, ly + 0.5, st.z, '#80ffdb');
+        pushToast(appRef, 'Chronicler of the First Spring!', 'All 11 Lore Stones decoded! +60 Pearls, +5 Tokens, Star Upgrade!', '#80ffdb', 4.8);
+      }
+      appRef.saveGame();
+    } else if (!silentDialog) {
+      SFX.ui(true);
+    }
+
+    if (!silentDialog) {
+      const count = getLoreCount(G);
+      const role1 = `${st.subtitle} (${count}/${LORE_STONES.length} Lore Stones)`;
+      const role2 = isNew ? `${st.subtitle} · Memory Uncovered (+15 Pearls)` : `${st.subtitle} · Carved Footnote`;
+      const finalCb = justCompletedAll
+        ? () => appRef.say(CHRONICLER_FINALE.speaker, CHRONICLER_FINALE.role, CHRONICLER_FINALE.col, CHRONICLER_FINALE.gill, CHRONICLER_FINALE.text, 560)
+        : null;
+      appRef.say(st.title, role1, st.col, '#ffd166', st.pages[0], 510, () => {
+        appRef.say(st.title, role2, st.col, '#ffd166', st.pages[1], 530, finalCb);
+      });
+    }
+    return true;
+  }
+
+  function tryInteractLoreStone(appRef) {
+    const { P } = appRef;
+    for (let i = 0; i < LORE_STONES.length; i++) {
+      const st = LORE_STONES[i];
+      if (dist2(P.x, P.z, st.x, st.z) < 5.0) {
+        return openLoreStone(i, appRef, false);
+      }
+    }
+    return false;
   }
 
   function computeNearbyPrompt(appRef, caveState) {
     const { G, P } = appRef;
+    const loreFound = ensureLoreFound(G);
+    for (let i = 0; i < LORE_STONES.length; i++) {
+      const st = LORE_STONES[i], d = dist2(P.x, P.z, st.x, st.z);
+      if (d < 5.0) {
+        const label = loreFound[i] ? `Re-read ${st.title} (${st.numeral}/11)` : `Read Ancient Lore Stone · ${st.title}`;
+        return makeQuestPrompt(label, st.x, 3.2, st.z, d, appRef);
+      }
+    }
     for (const b of QUEST_BOARDS) {
       const d = dist2(P.x, P.z, b.x, b.z);
       if (d < 5.2) return makeQuestPrompt(`Open ${b.name}`, b.x, 3.2, b.z, d, appRef);
@@ -853,10 +1108,15 @@ export function initQuests(scene, app = DefaultApp) {
       const [wx, wz] = BIOME_DEFS[i].waystone, dw = dist2(P.x, P.z, wx, wz);
       if (dw < 5.5) return makeQuestPrompt(`Fast-Travel · ${BIOME_DEFS[i].name} Waystone`, wx, 2.8, wz, dw, appRef);
     }
+    const spaRingR = WORLD_LAYOUT.SPA_RADIUS + 3.0;
     for (let i = 0; i < 12; i++) {
       if (!G.squishies[i] || G.activeChar === `sq_${i}` || G.storyDone[i]) continue;
-      const a = (i / 12) * TAU, hx = Math.cos(a) * 14, hz = Math.sin(a) * 14, ds = dist2(P.x, P.z, hx, hz);
-      if (ds < 4.2) return makeQuestPrompt(`Talk to ${SQUISHIES[i].name} (Story)`, hx, 1.9, hz, ds, appRef);
+      const a = (i / 12) * TAU, hx = Math.cos(a) * spaRingR, hz = Math.sin(a) * spaRingR, ds = dist2(P.x, P.z, hx, hz);
+      if (ds < 4.2) {
+        const step = G.storyStep?.[i] || 0;
+        const lbl = step === 0 ? `Hear ${SQUISHIES[i].name}'s Story (Act 1/3)` : (step === 2 ? `Complete ${SQUISHIES[i].name}'s Story (Act 3/3)` : `Ask ${SQUISHIES[i].name} About Their Memory`);
+        return makeQuestPrompt(lbl, hx, 1.9, hz, ds, appRef);
+      }
     }
     for (const actSt of getStoryListData(appRef)) {
       if (!actSt.unlocked || actSt.step !== 1 || actSt.done) continue;
@@ -870,7 +1130,7 @@ export function initQuests(scene, app = DefaultApp) {
     const { G } = appRef;
     if (!G.goldenKey) {
       SFX.bump();
-      appRef.say('Locked Golden Chest', 'Need Golden Key', '#ffd166', '#ff4d88', `This ${ch.label} needs the Golden Key! Visit Starlight Geode Grotto (10, -255) once you unlock Aqua-Swim!`, 520);
+      appRef.say('Locked Golden Chest', 'Royal Bathhouse Keepsake', '#ffd166', '#ff4d88', `Lord Wobble locked this ${ch.label} with his Royal Bathhouse Master Key before the frost closed in! Visit the Golden Key Altar far north in Starlight Geode Grotto once you unlock Aqua-Swim.`, 520);
       return;
     }
     G.goldenChests[i] = true; G.pearls += ch.pearls; G.tokens = (G.tokens || 0) + ch.tokens;
@@ -912,7 +1172,8 @@ export function initQuests(scene, app = DefaultApp) {
       if (remGuards > 0) { appRef.say('Golden Key Trial', `${remGuards} Guards Remain`, '#ff5c8a', '#c77dff', `Cure the ${remGuards} Crystal Crabs guarding this altar using Jump-Boop or Sparkle Sing!`, 540); return true; }
       G.goldenKey = true; quests.awardXp(100, 'key'); SFX.fanfare();
       appRef.Juice?.celebrationShower?.(KEY_ALTAR_POS.x, appRef.surfaceY(KEY_ALTAR_POS.x, KEY_ALTAR_POS.z) + 1.5, KEY_ALTAR_POS.z, '#ffd166');
-      pushToast(appRef, 'GOLDEN KEY OBTAINED!', 'You can now unlock all 10 Golden Chests!', '#ffd166', 4.2);
+      pushToast(appRef, 'GOLDEN KEY OBTAINED!', 'Lord Wobble\'s Master Key unlocks all 10 Golden Chests!', '#ffd166', 4.2);
+      appRef.say('Royal Bathhouse Master Key', 'Starlight Geode Altar', '#ffd166', '#c77dff', 'Engraved along the golden handle in shaky letters: "To whichever gentle guardian finds this—unlock the ten festival chests, share the sparkles, and please remind me how to laugh. —Wobble"', 560);
       appRef.saveGame();
       return true;
     }
@@ -930,20 +1191,32 @@ export function initQuests(scene, app = DefaultApp) {
 
   function tryInteractStoryOrBubble(appRef) {
     const { G, P } = appRef;
+    const spaRingR = WORLD_LAYOUT.SPA_RADIUS + 3.0;
     for (let i = 0; i < 12; i++) {
       if (!G.squishies[i] || G.activeChar === `sq_${i}` || G.storyDone[i]) continue;
-      const a = (i / 12) * TAU, hx = Math.cos(a) * 14, hz = Math.sin(a) * 14;
+      const a = (i / 12) * TAU, hx = Math.cos(a) * spaRingR, hz = Math.sin(a) * spaRingR;
       if (dist2(P.x, P.z, hx, hz) >= 4.2) continue;
       const st = STORY_DEFS[i], step = G.storyStep[i] || 0;
+      let epilogueCb = null;
       if (step === 0) { G.storyStep[i] = 1; G.pinnedQuest = `story_${i}`; }
       else if (step === 2) {
         G.storyStep[i] = 3; G.storyDone[i] = true; G.pearls += 25; G.tokens = (G.tokens || 0) + 3;
         G.itemStars[st.rewardStar] = (G.itemStars[st.rewardStar] || 1) + 1;
         if (G.pinnedQuest === `story_${i}`) G.pinnedQuest = null;
         quests.awardXp(90, 'story'); SFX.fanfare();
-        pushToast(appRef, `${SQUISHIES[i].name}'s Story Complete!`, '+25 Pearls, +3 Tokens, +90 XP, Star Upgrade!', '#ff9ebb', 4.0);
+        pushToast(appRef, `${SQUISHIES[i].name}'s Story Complete!`, `Verse ${st.verseNum}/12 Restored · +25 Pearls, +3 Tokens, Star Upgrade!`, '#ff9ebb', 4.2);
+        if (st.epilogue) {
+          epilogueCb = () => appRef.say(
+            SQUISHIES[i].name,
+            `Heartspring Lullaby · Verse ${st.verseNum}/12`,
+            SQUISHIES[i].col,
+            SQUISHIES[i].acc,
+            st.epilogue,
+            620
+          );
+        }
       }
-      appRef.say(SQUISHIES[i].name, st.title, SQUISHIES[i].col, SQUISHIES[i].acc, st.acts[clamp(step, 0, 2)], 600);
+      appRef.say(SQUISHIES[i].name, st.title, SQUISHIES[i].col, SQUISHIES[i].acc, st.acts[clamp(step, 0, 2)], 600, epilogueCb);
       appRef.saveGame();
       return true;
     }
@@ -970,7 +1243,7 @@ export function initQuests(scene, app = DefaultApp) {
   }
 
   function handleNearbyInteraction(appRef) {
-    return tryInteractBoardChestOrCave(appRef) || tryInteractKeyOrWaystone(appRef) || tryInteractStoryOrBubble(appRef);
+    return tryInteractLoreStone(appRef) || tryInteractBoardChestOrCave(appRef) || tryInteractKeyOrWaystone(appRef) || tryInteractStoryOrBubble(appRef);
   }
 
   function updateCritters(dt, list, appRef) {
@@ -1034,11 +1307,12 @@ export function initQuests(scene, app = DefaultApp) {
     }
     if (!G.squishies[1] && World.ring?.filter(p => p.lit).length >= 3) quests.advanceRescueStage(1, appRef, 1);
     if (!G.squishies[2]) {
-      if (!appRef.Challenges && (dist2(P.x, P.z, -89, 8) < 3.6 || dist2(P.x, P.z, -104, 16) < 3.6)) quests.advanceRescueStage(2, appRef, 1);
+      const ph0 = WORLD_LAYOUT.PUDDLES_HOOPS[0], ph2 = WORLD_LAYOUT.PUDDLES_HOOPS[2];
+      if (!appRef.Challenges && (dist2(P.x, P.z, ph0.x, ph0.z) < 3.6 || dist2(P.x, P.z, ph2.x, ph2.z) < 3.6)) quests.advanceRescueStage(2, appRef, 1);
       if ((G.sqStage[2] || 0) >= 1 && dist2(P.x, P.z, SQUISHIES[2].x, SQUISHIES[2].z) < 3.5 && Math.abs(P.y - appRef.surfaceY(SQUISHIES[2].x, SQUISHIES[2].z)) < 2.5) rescueSquishy(2, appRef);
     }
     if (!G.squishies[3]) {
-      if (!appRef.Challenges && P.inWater && dist2(P.x, P.z, -92, -42) < 16) quests.advanceRescueStage(3, appRef, 1);
+      if (!appRef.Challenges && P.inWater && dist2(P.x, P.z, SQUISHIES[3].x, SQUISHIES[3].z) < 20) quests.advanceRescueStage(3, appRef, 1);
       if (dist2(P.x, P.z, SQUISHIES[3].x, SQUISHIES[3].z) < 3.5) {
         if ((G.sqStage[3] || 0) >= 1) rescueSquishy(3, appRef);
         else if (appRef.Challenges && (P._gummyHintT || 0) <= appRef.gTime) {
@@ -1052,9 +1326,10 @@ export function initQuests(scene, app = DefaultApp) {
       if (hm > (G.sqStage[4] || 0)) quests.advanceRescueStage(4, appRef, hm);
     }
     if (!G.squishies[5]) {
+      const jp0 = WORLD_LAYOUT.JIGGLY_PADS[0], jp2 = WORLD_LAYOUT.JIGGLY_PADS[2];
       if (!appRef.Challenges) {
-        if (dist2(P.x, P.z, 8, 64) < 3.6) quests.advanceRescueStage(5, appRef, 1);
-        if (dist2(P.x, P.z, 20, 76) < 3.6) quests.advanceRescueStage(5, appRef, 2);
+        if (dist2(P.x, P.z, jp0.x, jp0.z) < 3.6) quests.advanceRescueStage(5, appRef, 1);
+        if (dist2(P.x, P.z, jp2.x, jp2.z) < 3.6) quests.advanceRescueStage(5, appRef, 2);
       }
       if ((G.sqStage[5] || 0) >= 2 && dist2(P.x, P.z, SQUISHIES[5].x, SQUISHIES[5].z) < 3.6 && Math.abs(P.y - appRef.surfaceY(SQUISHIES[5].x, SQUISHIES[5].z)) < 2.5) rescueSquishy(5, appRef);
     }
@@ -1099,9 +1374,16 @@ export function initQuests(scene, app = DefaultApp) {
       _dummy.rotation.set(0, Math.atan2(P.x - c.x, P.z - c.z), 0);
       _dummy.scale.setScalar(c.scale || 1);
       _dummy.updateMatrix();
-      if (c.type === 'slime' && sN < MAX_CRITTERS) visRef.slimeInst.setMatrixAt(sN++, _dummy.matrix);
-      else if (c.type === 'puffer' && pN < MAX_CRITTERS) visRef.pufferInst.setMatrixAt(pN++, _dummy.matrix);
-      else if (cN < MAX_CRITTERS) visRef.crabInst.setMatrixAt(cN++, _dummy.matrix);
+      if (c.type === 'slime' && sN < MAX_CRITTERS) {
+        if (visRef.slimeGlb) visRef.slimeGlb.setMatrixAt(sN, _dummy.matrix);
+        visRef.slimeInst.setMatrixAt(sN++, _dummy.matrix);
+      } else if (c.type === 'puffer' && pN < MAX_CRITTERS) {
+        if (visRef.pufferGlb) visRef.pufferGlb.setMatrixAt(pN, _dummy.matrix);
+        visRef.pufferInst.setMatrixAt(pN++, _dummy.matrix);
+      } else if (cN < MAX_CRITTERS) {
+        if (visRef.crabGlb) visRef.crabGlb.setMatrixAt(cN, _dummy.matrix);
+        visRef.crabInst.setMatrixAt(cN++, _dummy.matrix);
+      }
 
       if (c.ai === 'telegraph' && tN < MAX_TELEGRAPHS) {
         const ty = appRef.surfaceY(c.tx, c.tz) + 0.08;
@@ -1115,14 +1397,14 @@ export function initQuests(scene, app = DefaultApp) {
         tN++;
       }
     }
-    visRef.slimeInst.count = sN; visRef.slimeInst.visible = sN > 0;
-    visRef.pufferInst.count = pN; visRef.pufferInst.visible = pN > 0;
-    visRef.crabInst.count = cN; visRef.crabInst.visible = cN > 0;
+    if (visRef.slimeGlb) visRef.slimeGlb.sync(sN);
+    else { visRef.slimeInst.count = sN; visRef.slimeInst.visible = sN > 0; if (sN > 0) visRef.slimeInst.instanceMatrix.needsUpdate = true; }
+    if (visRef.pufferGlb) visRef.pufferGlb.sync(pN);
+    else { visRef.pufferInst.count = pN; visRef.pufferInst.visible = pN > 0; if (pN > 0) visRef.pufferInst.instanceMatrix.needsUpdate = true; }
+    if (visRef.crabGlb) visRef.crabGlb.sync(cN);
+    else { visRef.crabInst.count = cN; visRef.crabInst.visible = cN > 0; if (cN > 0) visRef.crabInst.instanceMatrix.needsUpdate = true; }
     visRef.teleRingInst.count = visRef.teleFillInst.count = tN;
     visRef.teleRingInst.visible = visRef.teleFillInst.visible = tN > 0;
-    if (sN > 0) visRef.slimeInst.instanceMatrix.needsUpdate = true;
-    if (pN > 0) visRef.pufferInst.instanceMatrix.needsUpdate = true;
-    if (cN > 0) visRef.crabInst.instanceMatrix.needsUpdate = true;
     if (tN > 0) visRef.teleRingInst.instanceMatrix.needsUpdate = visRef.teleFillInst.instanceMatrix.needsUpdate = true;
   }
 

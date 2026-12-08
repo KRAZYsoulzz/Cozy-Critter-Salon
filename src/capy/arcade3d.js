@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   TAU, clamp, lerp, dist2, rand,
-  ARCADE_SPOTS, GACHA_ITEMS, SPA_TOY_DEFS
+  ARCADE_SPOTS, GACHA_ITEMS, SPA_TOY_DEFS, WORLD_LAYOUT
 } from './config.js';
 import { squircle, makeLoftedGeo, applyCelRimShader } from './capybara3d-v2.js';
 
@@ -16,8 +16,8 @@ function loftSquircleY(rings, radSegs = 22) {
   });
 }
 
-export const SPA_WATER_Y = 0.42;
-export const SPA_RADIUS = 10.3;
+export const SPA_WATER_Y = WORLD_LAYOUT.SPA_WATER_Y;
+export const SPA_RADIUS = WORLD_LAYOUT.SPA_RADIUS - 0.8;
 
 const WHEEL_COLORS = [
   '#ffd166', '#ff70a6', '#ff9ebb', '#9bf6ff', '#c77dff',
@@ -215,32 +215,39 @@ function buildGachaponMachine(spot, app) {
 }
 
 function buildCollectorShelf(app) {
-  const x = 26.0, z = 11.4;
+  const x = WORLD_LAYOUT.COLLECTOR_SHELF.x, z = WORLD_LAYOUT.COLLECTOR_SHELF.z;
   const y = app.surfaceY(x, z);
-  const yaw = -Math.PI * 0.65;
+  const yaw = WORLD_LAYOUT.COLLECTOR_SHELF.yaw;
   const group = new THREE.Group();
   const parts = [
-    // Stepped oak plinth + 4 turned bun feet
-    { geo: new THREE.SphereGeometry(0.16, 10, 8), pos: [-1.95, 0.08, -0.45], scale: [1.1, 0.65, 1.1], color: '#9c6644' },
-    { geo: new THREE.SphereGeometry(0.16, 10, 8), pos: [1.95, 0.08, -0.45], scale: [1.1, 0.65, 1.1], color: '#9c6644' },
-    { geo: new THREE.SphereGeometry(0.16, 10, 8), pos: [-1.95, 0.08, 0.45], scale: [1.1, 0.65, 1.1], color: '#9c6644' },
-    { geo: new THREE.SphereGeometry(0.16, 10, 8), pos: [1.95, 0.08, 0.45], scale: [1.1, 0.65, 1.1], color: '#9c6644' },
-    { geo: new THREE.BoxGeometry(4.52, 0.22, 1.24), pos: [0, 0.22, 0], color: '#b07d4f' },
-    // Warm cream tongue-and-groove back panel
-    { geo: new THREE.BoxGeometry(4.15, 2.75, 0.16), pos: [0, 1.65, -0.46], color: '#f7e6cf' },
-    // Fluted side pilasters + carved capitals
-    { geo: new THREE.CylinderGeometry(0.15, 0.17, 2.78, 12), pos: [-2.02, 1.65, 0.36], color: '#c99363' },
-    { geo: new THREE.CylinderGeometry(0.15, 0.17, 2.78, 12), pos: [2.02, 1.65, 0.36], color: '#c99363' },
-    { geo: new THREE.BoxGeometry(0.20, 2.78, 0.88), pos: [-2.02, 1.65, -0.04], color: '#b07d4f' },
-    { geo: new THREE.BoxGeometry(0.20, 2.78, 0.88), pos: [2.02, 1.65, -0.04], color: '#b07d4f' },
-    // 3 shelves with bullnose cream-oak front trim
-    { geo: new THREE.BoxGeometry(4.0, 0.11, 0.92), pos: [0, 0.95, 0], color: '#fff3e6' },
-    { geo: new THREE.BoxGeometry(4.0, 0.11, 0.92), pos: [0, 1.75, 0], color: '#fff3e6' },
-    { geo: new THREE.BoxGeometry(4.0, 0.11, 0.92), pos: [0, 2.52, 0], color: '#fff3e6' },
-    // Ornate pastel-pink crown cornice + arched crest + gold plaque
-    { geo: new THREE.BoxGeometry(4.68, 0.24, 1.32), pos: [0, 3.06, 0.04], color: '#ff9ebb' },
-    { geo: new THREE.CylinderGeometry(0.62, 0.72, 0.24, 16, 1, false, 0, Math.PI), pos: [0, 3.18, 0.42], rot: [0, 0, Math.PI / 2], color: '#ff70a6' },
-    { geo: new THREE.OctahedronGeometry(0.18, 0), pos: [0, 3.68, 0.42], color: '#ffd166' },
+    // Stepped warm walnut plinth + 4 turned brass bun feet
+    { geo: new THREE.SphereGeometry(0.16, 10, 8), pos: [-1.95, 0.08, -0.45], scale: [1.1, 0.65, 1.1], color: '#d4a24c' },
+    { geo: new THREE.SphereGeometry(0.16, 10, 8), pos: [1.95, 0.08, -0.45], scale: [1.1, 0.65, 1.1], color: '#d4a24c' },
+    { geo: new THREE.SphereGeometry(0.16, 10, 8), pos: [-1.95, 0.08, 0.45], scale: [1.1, 0.65, 1.1], color: '#d4a24c' },
+    { geo: new THREE.SphereGeometry(0.16, 10, 8), pos: [1.95, 0.08, 0.45], scale: [1.1, 0.65, 1.1], color: '#d4a24c' },
+    { geo: new THREE.BoxGeometry(4.52, 0.24, 1.24), pos: [0, 0.22, 0], color: '#7f4f32' },
+    // Warm cream beadboard back panel with subtle timber wainscoting
+    { geo: new THREE.BoxGeometry(4.15, 2.75, 0.16), pos: [0, 1.65, -0.46], color: '#f5e2c6' },
+    { geo: new THREE.BoxGeometry(4.15, 0.72, 0.19), pos: [0, 0.64, -0.44], color: '#a87248' },
+    // Fluted cedar side pilasters + turned brass collars
+    { geo: new THREE.CylinderGeometry(0.15, 0.17, 2.78, 12), pos: [-2.02, 1.65, 0.36], color: '#9c6644' },
+    { geo: new THREE.CylinderGeometry(0.15, 0.17, 2.78, 12), pos: [2.02, 1.65, 0.36], color: '#9c6644' },
+    { geo: new THREE.CylinderGeometry(0.20, 0.20, 0.10, 12), pos: [-2.02, 2.94, 0.36], color: '#e6b85c' },
+    { geo: new THREE.CylinderGeometry(0.20, 0.20, 0.10, 12), pos: [2.02, 2.94, 0.36], color: '#e6b85c' },
+    { geo: new THREE.BoxGeometry(0.20, 2.78, 0.88), pos: [-2.02, 1.65, -0.04], color: '#8d5538' },
+    { geo: new THREE.BoxGeometry(0.20, 2.78, 0.88), pos: [2.02, 1.65, -0.04], color: '#8d5538' },
+    // 3 honey-oak shelves with warm gilded front lip
+    { geo: new THREE.BoxGeometry(4.0, 0.12, 0.92), pos: [0, 0.95, 0], color: '#c48f5c' },
+    { geo: new THREE.BoxGeometry(4.0, 0.12, 0.92), pos: [0, 1.75, 0], color: '#c48f5c' },
+    { geo: new THREE.BoxGeometry(4.0, 0.12, 0.92), pos: [0, 2.52, 0], color: '#c48f5c' },
+    { geo: new THREE.BoxGeometry(4.02, 0.045, 0.04), pos: [0, 0.95, 0.46], color: '#e6b85c' },
+    { geo: new THREE.BoxGeometry(4.02, 0.045, 0.04), pos: [0, 1.75, 0.46], color: '#e6b85c' },
+    { geo: new THREE.BoxGeometry(4.02, 0.045, 0.04), pos: [0, 2.52, 0.46], color: '#e6b85c' },
+    // Ornate teal-tiled Japanese-cozy crown cornice + pastel sakura crest + gold finial
+    { geo: new THREE.BoxGeometry(4.74, 0.26, 1.34), pos: [0, 3.06, 0.04], color: '#368a87' },
+    { geo: new THREE.BoxGeometry(4.84, 0.09, 1.42), pos: [0, 3.22, 0.04], color: '#47a39e' },
+    { geo: new THREE.CylinderGeometry(0.62, 0.72, 0.24, 16, 1, false, 0, Math.PI), pos: [0, 3.24, 0.44], rot: [0, 0, Math.PI / 2], color: '#ff8fab' },
+    { geo: new THREE.OctahedronGeometry(0.18, 0), pos: [0, 3.74, 0.44], color: '#ffd166' },
     // Decorative angled hardcovers & cozy knick-knacks tucked on the side bays
     { geo: new THREE.BoxGeometry(0.14, 0.50, 0.38), pos: [-1.76, 1.25, -0.18], rot: [0, 0, 0.08], color: '#ff70a6' },
     { geo: new THREE.BoxGeometry(0.12, 0.44, 0.36), pos: [-1.62, 1.22, -0.18], color: '#9bf6ff' },
@@ -526,14 +533,28 @@ function buildMinigameBells(scene, app) {
   });
 
   const hoopInst = new THREE.InstancedMesh(
-    new THREE.TorusGeometry(2.2, 0.22, 10, 24),
-    new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: '#ff9f1c', emissiveIntensity: 0.28, roughness: 0.38 }),
-    16
+    new THREE.TorusGeometry(2.45, 0.24, 10, 26),
+    new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ff9f1c', emissiveIntensity: 0.28, roughness: 0.36 }),
+    20
   );
   hoopInst.castShadow = false;
   hoopInst.count = 0;
   hoopInst.frustumCulled = false;
   scene.add(hoopInst);
+
+  // Floating vertical guide pillar + bobbing star chevron over the ACTIVE next race gate!
+  const courseBeacon = new THREE.Group();
+  courseBeacon.visible = false;
+  const beaconBeamMat = new THREE.MeshBasicMaterial({
+    color: '#ff70a6', transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide
+  });
+  const beaconBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 1.05, 16, 12, 1, true), beaconBeamMat);
+  beaconBeam.position.y = 8.0;
+  const beaconStarMat = new THREE.MeshBasicMaterial({ color: '#ffe66d' });
+  const beaconStar = new THREE.Mesh(new THREE.OctahedronGeometry(0.75, 0), beaconStarMat);
+  beaconStar.position.y = 3.6;
+  courseBeacon.add(beaconBeam, beaconStar);
+  scene.add(courseBeacon);
 
   const finishParts = [
     { geo: new THREE.CylinderGeometry(0.2, 0.24, 4.4, 8), pos: [-3.2, 2.2, 0], color: '#fff8ee' },
@@ -550,7 +571,7 @@ function buildMinigameBells(scene, app) {
   disposeParts(finishParts);
   scene.add(finishArch);
 
-  return { bells, hoopInst, finishArch };
+  return { bells, hoopInst, courseBeacon, beaconBeamMat, beaconStar, finishArch };
 }
 
 function buildChoirPuzzle(scene, app) {
@@ -967,6 +988,7 @@ export function initArcade3D(scene, app) {
     ...wheels.flatMap(w => [w.standMesh, w.wheelDisc, w.clapper]),
     ...minigameData.bells.flatMap(b => [b.post, b.bellMesh]),
     minigameData.hoopInst,
+    minigameData.courseBeacon,
     minigameData.finishArch,
     choir.dais,
     ...choir.pillars.map(p => p.mesh),
@@ -1062,26 +1084,38 @@ export function initArcade3D(scene, app) {
       buried.moundChestInst.instanceMatrix.needsUpdate = true;
       buried.moundStarInst.instanceMatrix.needsUpdate = true;
     },
-    setCourseHoops(checkpoints, activeIdx, targetPos) {
+    setCourseHoops(checkpoints, activeIdx, targetPos, accentHex = '#ff70a6') {
       if (!checkpoints || !checkpoints.length) {
         minigameData.hoopInst.count = 0;
+        minigameData.courseBeacon.visible = false;
         minigameData.finishArch.visible = false;
         return;
       }
-      const n = Math.min(16, checkpoints.length);
+      const ringPts = checkpoints.filter(cp => !cp.isFinish);
+      const n = Math.min(20, ringPts.length);
       minigameData.hoopInst.count = n;
       for (let i = 0; i < n; i++) {
-        const cp = checkpoints[i];
+        const cp = ringPts[i];
         _dummy.position.set(cp.x, cp.y, cp.z);
         _dummy.rotation.set(0, cp.yaw || 0, 0);
-        const sc = i === activeIdx ? 1.16 : (i < activeIdx ? 0.001 : 0.85);
+        const sc = i === activeIdx ? 1.22 : (i < activeIdx ? 0.001 : (cp.aerial ? 1.02 : 0.88));
         _dummy.scale.setScalar(sc);
         _dummy.updateMatrix();
         minigameData.hoopInst.setMatrixAt(i, _dummy.matrix);
-        minigameData.hoopInst.setColorAt(i, _tmpCol.set(i === activeIdx ? '#ff70a6' : '#ffd166'));
+        const col = i === activeIdx ? accentHex : (cp.aerial ? '#9bf6ff' : '#ffd166');
+        minigameData.hoopInst.setColorAt(i, _tmpCol.set(col));
       }
       minigameData.hoopInst.instanceMatrix.needsUpdate = true;
       if (minigameData.hoopInst.instanceColor) minigameData.hoopInst.instanceColor.needsUpdate = true;
+
+      const cur = checkpoints[activeIdx];
+      if (cur) {
+        minigameData.courseBeacon.visible = true;
+        minigameData.courseBeacon.position.set(cur.x, cur.y, cur.z);
+        minigameData.beaconBeamMat.color.set(cur.isFinish ? '#ff4d88' : accentHex);
+      } else {
+        minigameData.courseBeacon.visible = false;
+      }
       if (targetPos) {
         minigameData.finishArch.visible = true;
         minigameData.finishArch.position.set(targetPos.x, targetPos.y, targetPos.z);
@@ -1090,6 +1124,7 @@ export function initArcade3D(scene, app) {
     },
     clearCourseHoops() {
       minigameData.hoopInst.count = 0;
+      minigameData.courseBeacon.visible = false;
       minigameData.finishArch.visible = false;
     },
     pulseChoirPillar(idx, strength = 2.4) {
@@ -1139,7 +1174,11 @@ export function initArcade3D(scene, app) {
     update(dt, appRef) {
       const t = appRef.gTime || 0;
       const px = appRef.P?.x || 0, pz = appRef.P?.z || 0;
-      const visDist = 175;
+      const visDist = 260;
+      if (minigameData.courseBeacon.visible) {
+        minigameData.beaconStar.rotation.y = t * 3.4;
+        minigameData.beaconStar.position.y = 3.5 + Math.sin(t * 5.2) * 0.45;
+      }
       let anyVisibleGacha = false;
       gachapons.forEach(g => {
         const vis = dist2(px, pz, g.x, g.z) <= visDist;
