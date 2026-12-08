@@ -10,7 +10,7 @@ import {
 import { SFX } from './audio.js';
 import { Input } from './input.js';
 import { applyCelRimShader } from './capybara3d-v2.js';
-import { mountInstancedWorldProp, mountHeroLandmark } from './world-glb.js';
+import { mountInstancedWorldProp, mountHeroLandmark, mountPaintedHydrangeaBushes } from './world-glb.js';
 import { samplePathMask, sampleGrassMask } from './continent.js';
 
 function smoothstep(e0, e1, x) {
@@ -464,8 +464,8 @@ export function initWorldZones(scene, app, _heightTex) {
         jumpable: true, camBlock: false, tag: 'bush'
       });
     }
-    mountInstancedWorldProp(group, 'prop_flower_bush', spots, {
-      windSway: 0.05, skipBucket: skipMeshes, skipReflection: true
+    mountPaintedHydrangeaBushes(group, spots, {
+      skipBucket: skipMeshes, skipReflection: true
     });
   };
 

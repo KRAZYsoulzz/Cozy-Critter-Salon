@@ -6,11 +6,14 @@
 // ============================================================================
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 
 const _loader = new GLTFLoader();
+const _texLoader = new THREE.TextureLoader();
 const _assetCache = new Map();
 const _dummy = new THREE.Object3D();
 const _tmpCol = new THREE.Color();
+let _hydrangeaBushAsset = null;
 
 export const worldWindUniform = { value: 0 };
 
@@ -176,4 +179,114 @@ export function mountHeroLandmark(parent, id, pos = [0, 0, 0], opts = {}) {
     }
     return group;
   }).catch((err) => { console.warn('[WorldGLB] Failed to mount landmark:', id, err); return null; });
+}
+
+function getHydrangeaBushAsset() {
+  if (_hydrangeaBushAsset) return _hydrangeaBushAsset;
+  const tex = _texLoader.load('./assets/capy/textures/hydrangea_cluster.png');
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+
+  // Build lush multi-card botanical dome (6 outward-splayed dome cards + inner core + top crown)
+  // with smooth upward-biased spherical normals (non-flipped on backfaces!) so foliage shades seamlessly!
+  const cards = [];
+  const addCard = (w, h, yCenter, rotX, rotY, pushZ = 0) => {
+    const g = new THREE.PlaneGeometry(w, h);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rotX, rotY, 0, 'YXZ'));
+    const off = new THREE.Vector3(0, 0, pushZ).applyQuaternion(q);
+    m.compose(new THREE.Vector3(off.x, yCenter + off.y, off.z), q, new THREE.Vector3(1, 1, 1));
+    g.applyMatrix4(m);
+    const nonIdx = g.index ? g.toNonIndexed() : g;
+    if (nonIdx !== g) g.dispose();
+    const pos = nonIdx.attributes.position;
+    const nrm = nonIdx.attributes.normal;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      v.set(pos.getX(i) * 0.35, Math.max(0.45, pos.getY(i) * 0.55 + 0.65), pos.getZ(i) * 0.35).normalize();
+      nrm.setXYZ(i, v.x, v.y, v.z);
+    }
+    cards.push(nonIdx);
+  };
+  // 5 outward-facing petal cards arranged around a soft mound (zero sharp X-bisector line!)
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2;
+    addCard(2.25, 2.05, 0.90, -0.34, a, 0.34);
+  }
+  // 2 soft inner crossed cards for dense silhouette fill + 1 gently angled crown bouquet on top
+  addCard(2.15, 1.92, 0.88, -0.14, 0.4, 0);
+  addCard(2.15, 1.92, 0.88, -0.14, 1.97, 0);
+  addCard(1.85, 1.80, 1.24, -1.24, 0.35, 0);
+
+  const geo = BufferGeometryUtils.mergeGeometries(cards, false);
+  for (const c of cards) c.dispose();
+  geo.computeBoundingSphere();
+
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    alphaTest: 0.38,
+    side: THREE.DoubleSide,
+    roughness: 0.90,
+    metalness: 0.0,
+    envMapIntensity: 0.55
+  });
+  mat.customProgramCacheKey = () => 'painted_hydrangea_bush_v2';
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWorldWindT = worldWindUniform;
+    shader.vertexShader = `uniform float uWorldWindT;\n` + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+       vec4 wpBush = vec4(transformed, 1.0);
+       #ifdef USE_INSTANCING
+         wpBush = instanceMatrix * wpBush;
+       #endif
+       wpBush = modelMatrix * wpBush;
+       float bFac = smoothstep(0.18, 1.95, position.y);
+       transformed.x += sin(uWorldWindT * 1.65 + wpBush.x * 0.27 + wpBush.z * 0.21) * 0.065 * bFac;
+       transformed.z += cos(uWorldWindT * 1.40 + wpBush.z * 0.24 - wpBush.x * 0.17) * 0.048 * bFac;`
+    );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <normal_fragment_begin>',
+        `#include <normal_fragment_begin>
+         normal = normalize( vNormal );`
+      )
+      .replace(
+        '#include <dithering_fragment>',
+        `vec3 vRimH = normalize( vViewPosition );
+         float fRimH = pow( 1.0 - max( dot( normalize( normal ), vRimH ), 0.0 ), 3.0 );
+         gl_FragColor.rgb += diffuseColor.rgb * vec3( 1.06, 0.98, 0.92 ) * fRimH * 0.14;
+         #include <dithering_fragment>`
+      );
+  };
+  _hydrangeaBushAsset = { geo, mat };
+  return _hydrangeaBushAsset;
+}
+
+// Mounts lush GPU-instanced hand-painted botanical hydrangea shrubs (1 draw call per zone!)
+export function mountPaintedHydrangeaBushes(parent, placements, opts = {}) {
+  if (!parent || !placements || !placements.length) return null;
+  const { geo, mat } = getHydrangeaBushAsset();
+  const inst = new THREE.InstancedMesh(geo, mat, placements.length);
+  inst.castShadow = false;
+  inst.receiveShadow = true;
+  inst.name = 'painted_hydrangea_bushes';
+  const tints = ['#ffffff', '#fff4fa', '#f3f7ff', '#f8f2ff', '#fff9f2'];
+  for (let i = 0; i < placements.length; i++) {
+    const p = placements[i];
+    const s = (p.s ?? 1.0) * (opts.scaleMul ?? 1.0);
+    _dummy.position.set(p.x, (p.y ?? 0) - 0.12, p.z);
+    _dummy.rotation.set(0, p.yaw ?? 0, 0);
+    _dummy.scale.set(s * 1.06, s * 0.96, s * 1.06);
+    _dummy.updateMatrix();
+    inst.setMatrixAt(i, _dummy.matrix);
+    _tmpCol.set(p.tint || tints[i % tints.length]);
+    inst.setColorAt(i, _tmpCol);
+  }
+  inst.instanceMatrix.needsUpdate = true;
+  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  inst.computeBoundingSphere();
+  parent.add(inst);
+  if (opts.skipReflection && Array.isArray(opts.skipBucket)) opts.skipBucket.push(inst);
+  return inst;
 }

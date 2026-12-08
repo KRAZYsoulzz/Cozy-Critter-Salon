@@ -13,7 +13,7 @@ import { createNpcs3D } from './npcs3d.js';
 import { createSquishies3D } from './squishies3d.js';
 import { createBoss3D } from './boss3d.js';
 import { applyCelRimShader } from './capybara3d-v2.js';
-import { mountInstancedWorldProp, mountHeroLandmark, updateWorldGlbTime } from './world-glb.js';
+import { mountInstancedWorldProp, mountHeroLandmark, mountPaintedHydrangeaBushes, updateWorldGlbTime } from './world-glb.js';
 
 const texLoader = new THREE.TextureLoader();
 
@@ -1761,7 +1761,7 @@ export function setupStaticWorld(scene, appRef, heightTex) {
     if (bushSpots.some(o => dist2(bx, bz, o.x, o.z) < 3.2)) continue;
     bushSpots.push({ x: bx, y: terrainY(bx, bz), z: bz, yaw: bushRng() * TAU, s: 0.95 + bushRng() * 0.65 });
   }
-  mountInstancedWorldProp(scene, 'prop_flower_bush', bushSpots, { windSway: 0.05 });
+  mountPaintedHydrangeaBushes(scene, bushSpots);
   for (const b of bushSpots) {
     appRef.Collision?.registerStatic?.({
       kind: 'circle', x: b.x, z: b.z, r: 1.05 * b.s,

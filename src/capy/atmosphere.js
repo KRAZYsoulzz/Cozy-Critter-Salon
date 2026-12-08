@@ -909,10 +909,20 @@ export function createAtmosphere(scene, engine, App, heightTex) {
       uDeep: { value: new THREE.Color('#004a87') },
       uMid: { value: new THREE.Color('#00a6d6') },
       uShallow: { value: new THREE.Color('#2ce6cb') },
-      uCavern: { value: 0 }
+      uCavern: { value: 0 },
+      uCausticsTex: { value: null },
+      uHasCaustics: { value: 0 }
     }
   ]);
   waterUniforms.uReflectTex.value = reflectRT.texture;
+  const causPlaceholderCv = document.createElement('canvas');
+  causPlaceholderCv.width = 2; causPlaceholderCv.height = 2;
+  const causPlaceholderCtx = causPlaceholderCv.getContext('2d');
+  causPlaceholderCtx.fillStyle = '#4090a0';
+  causPlaceholderCtx.fillRect(0, 0, 2, 2);
+  const causPlaceholderTex = new THREE.CanvasTexture(causPlaceholderCv);
+  causPlaceholderTex.wrapS = causPlaceholderTex.wrapT = THREE.RepeatWrapping;
+  waterUniforms.uCausticsTex.value = causPlaceholderTex;
 
   // Non-overlapping localized water basins across the vast 2400x2200 continent (merged into 1 draw call!)
   const waterBasinDefs = [
@@ -1008,6 +1018,8 @@ export function createAtmosphere(scene, engine, App, heightTex) {
         uniform vec3 uMid;
         uniform vec3 uShallow;
         uniform float uCavern;
+        uniform sampler2D uCausticsTex;
+        uniform float uHasCaustics;
         varying vec3 vWorldPos;
         varying vec4 vReflectCoord;
         varying float vWave;
@@ -1038,14 +1050,20 @@ export function createAtmosphere(scene, engine, App, heightTex) {
           bodyCol = mix(bodyCol, bodyCol * vec3(0.40, 0.50, 0.85), uCavern * 0.76);
           bodyCol = mix(bodyCol, vec3(0.46, 0.90, 0.96), isElevated * 0.34);
 
-          // Refracted organic Voronoi caustics on shallow sand
+          // Refracted painted Ghibli water caustics + subtle Voronoi sparkle on shallow sand
           vec2 cWarp = vec2(fbm2(wp * 0.35 + uTime * 0.08), fbm2(wp * 0.35 - uTime * 0.07)) * 0.45;
           float causA = voronoiEdge(wp * 0.42 + cWarp + N.xz * 1.8, uTime);
           float causB = voronoiEdge(wp * 0.76 - cWarp * 0.7 + vec2(uTime * 0.14, -uTime * 0.11), -uTime * 0.85);
-          float caus = clamp(causA * 0.72 + causB * 0.50, 0.0, 1.0);
+          float procCaus = clamp(causA * 0.72 + causB * 0.50, 0.0, 1.0);
+          vec2 cUvA = wp * 0.092 + N.xz * 0.42 + vec2(uTime * 0.030, uTime * 0.020);
+          vec2 cUvB = wp * 0.142 - N.xz * 0.30 + vec2(-uTime * 0.024, uTime * 0.032);
+          float tCausA = dot(texture2D(uCausticsTex, cUvA).rgb, vec3(0.28, 0.56, 0.16));
+          float tCausB = dot(texture2D(uCausticsTex, cUvB).rgb, vec3(0.28, 0.56, 0.16));
+          float texCaus = smoothstep(0.45, 0.92, tCausA * 0.62 + tCausB * 0.52);
+          float caus = mix(procCaus, clamp(texCaus * 0.80 + causA * 0.34, 0.0, 1.0), uHasCaustics);
           float causMask = smoothstep(0.03, 0.22, depth) * (1.0 - smoothstep(1.25, 2.5, depth));
-          vec3 causCol = mix(vec3(0.32, 0.92, 0.86), vec3(0.38, 0.55, 0.95), uCavern);
-          bodyCol += causCol * caus * causMask * 0.52;
+          vec3 causCol = mix(vec3(0.36, 0.95, 0.90), vec3(0.40, 0.58, 0.96), uCavern);
+          bodyCol += causCol * caus * causMask * 0.56;
 
           // Schlick Fresnel + Planar Reflection (kept jewel-toned)
           float fresnel = 0.02 + 0.52 * pow(1.0 - max(dot(N, V), 0.0), 4.4);
@@ -1101,7 +1119,9 @@ export function createAtmosphere(scene, engine, App, heightTex) {
       uTime: { value: 0 },
       uSunDir: { value: _sunDir },
       uSkyTop: { value: new THREE.Color(BIOME_PALETTES.hub.zenith) },
-      uSkyBot: { value: new THREE.Color(BIOME_PALETTES.hub.fog) }
+      uSkyBot: { value: new THREE.Color(BIOME_PALETTES.hub.fog) },
+      uCausticsTex: { value: causPlaceholderTex },
+      uHasCaustics: { value: 0 }
     }
   ]);
 
@@ -1135,6 +1155,8 @@ export function createAtmosphere(scene, engine, App, heightTex) {
         uniform vec3 uSunDir;
         uniform vec3 uSkyTop;
         uniform vec3 uSkyBot;
+        uniform sampler2D uCausticsTex;
+        uniform float uHasCaustics;
         varying vec2 vUv;
         varying vec3 vWorldPos;
         ${WATER_NOISE_GLSL}
@@ -1151,15 +1173,21 @@ export function createAtmosphere(scene, engine, App, heightTex) {
           vec3 baseCol = mix(rimCol, midCol, smoothstep(0.0, 0.44, depth));
           baseCol = mix(baseCol, centerCol, smoothstep(0.44, 1.0, depth));
 
-          // Swirling organic Voronoi jewel caustics + subtle sunlit shimmer inside the spa
+          // Swirling painted Ghibli mineral caustics + subtle sunlit shimmer inside the spa
           vec2 warp = vec2(fbm2(vWorldPos.xz * 0.36 + uTime * 0.10), fbm2(vWorldPos.xz * 0.36 - uTime * 0.08)) * 0.85;
           vec2 swirl = vec2(sin(ang + uTime * 0.45), cos(ang - uTime * 0.42)) * 0.55 + warp;
           float cFine = voronoiEdge(vWorldPos.xz * 0.48 + swirl, uTime * 0.90);
           float cSub = voronoiEdge(vWorldPos.xz * 0.86 - swirl * 0.65, -uTime * 0.72);
           float swirlRibbon = 0.5 + 0.5 * sin(r * 6.5 - ang * 2.0 + warp.x * 2.4 - uTime * 1.4);
-          float caus = clamp(cFine * 0.48 + cSub * 0.32 + swirlRibbon * 0.24, 0.0, 1.0);
+          float procSpaCaus = clamp(cFine * 0.48 + cSub * 0.32 + swirlRibbon * 0.24, 0.0, 1.0);
+          vec2 sUvA = vWorldPos.xz * 0.112 + swirl * 0.055 + vec2(uTime * 0.026, -uTime * 0.020);
+          vec2 sUvB = vWorldPos.xz * 0.165 - swirl * 0.045 + vec2(-uTime * 0.022, uTime * 0.028);
+          float sTexA = dot(texture2D(uCausticsTex, sUvA).rgb, vec3(0.28, 0.56, 0.16));
+          float sTexB = dot(texture2D(uCausticsTex, sUvB).rgb, vec3(0.28, 0.56, 0.16));
+          float sTexCaus = smoothstep(0.44, 0.90, sTexA * 0.60 + sTexB * 0.52);
+          float caus = mix(procSpaCaus, clamp(sTexCaus * 0.76 + swirlRibbon * 0.24 + cFine * 0.22, 0.0, 1.0), uHasCaustics);
           vec3 causticCol = mix(vec3(0.76, 0.98, 1.0), vec3(1.0, 0.92, 0.72), 0.35 + 0.25 * sin(ang * 2.0 + uTime));
-          baseCol += causticCol * caus * (0.24 + 0.14 * depth);
+          baseCol += causticCol * caus * (0.28 + 0.15 * depth);
 
           // Wave normal + Fresnel sky/sun glints
           float nx = cos(vWorldPos.x * 2.1 + uTime * 2.5) * 0.06 + cos(r * 14.0 - uTime * 3.0) * p.x * 0.04;
@@ -1194,6 +1222,21 @@ export function createAtmosphere(scene, engine, App, heightTex) {
   spaMesh.position.set(0, 0.42, 0);
   spaMesh.renderOrder = 2;
   scene.add(spaMesh);
+
+  // Async swap painted water caustics texture into both ocean/lagoon and hot spring shaders (zero WebGL warnings)
+  const causticsImg = new Image();
+  causticsImg.onload = () => {
+    const loaded = new THREE.Texture(causticsImg);
+    loaded.colorSpace = THREE.SRGBColorSpace;
+    loaded.wrapS = loaded.wrapT = THREE.RepeatWrapping;
+    loaded.needsUpdate = true;
+    waterMesh.material.uniforms.uCausticsTex.value = loaded;
+    waterMesh.material.uniforms.uHasCaustics.value = 1.0;
+    spaMesh.material.uniforms.uCausticsTex.value = loaded;
+    spaMesh.material.uniforms.uHasCaustics.value = 1.0;
+    causPlaceholderTex.dispose();
+  };
+  causticsImg.src = './assets/capy/textures/water_caustics.jpg';
 
   // Sculpted wet river stones & stepping stones + NW stone lantern & bamboo spout
   const stoneGrainTex = makeStoneGrainTex();
@@ -1477,7 +1520,7 @@ export function createAtmosphere(scene, engine, App, heightTex) {
       const wx = topX + cY * lx + sY * (t * runLen);
       const wz = topZ - sY * lx + cY * (t * runLen);
       const baseH = App.terrainY(wx, wz);
-      const archLift = 0.42 + Math.sin(t * Math.PI) * 0.52;
+      const archLift = 0.68 + Math.sin(t * Math.PI) * 0.64;
       pos.setXYZ(i, wx, baseH + archLift, wz);
     }
     g.computeVertexNormals();

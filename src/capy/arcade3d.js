@@ -39,6 +39,24 @@ const _tmpMat = new THREE.Matrix4();
 const _tmpCol = new THREE.Color();
 const _dummy = new THREE.Object3D();
 
+const _arcTexLoader = new THREE.TextureLoader();
+function loadArcadeTex(file, isColor = true, repeat = null) {
+  const t = _arcTexLoader.load(`./assets/capy/textures/${file}`);
+  t.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  if (repeat) {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(repeat[0], repeat[1]);
+  }
+  t.anisotropy = 4;
+  return t;
+}
+const _prizeWheelTex = loadArcadeTex('prize_wheel_face.jpg', true);
+const _gachaMarqueeTex = loadArcadeTex('gacha_marquee.jpg', true);
+const _woodDiffTex = loadArcadeTex('wood_planks_diff.jpg', true, [2.2, 1.4]);
+const _woodNorTex = loadArcadeTex('wood_planks_nor.jpg', false, [2.2, 1.4]);
+const _tableWoodDiffTex = loadArcadeTex('wood_planks_diff.jpg', true, [2.4, 1.2]);
+const _tableWoodNorTex = loadArcadeTex('wood_planks_nor.jpg', false, [2.4, 1.2]);
+
 function mergeParts(parts) {
   const prepared = [];
   for (const part of parts) {
@@ -204,7 +222,19 @@ function buildGachaponMachine(spot, app) {
   prizeMesh.position.set(0, 0.62, 0.86);
   prizeMesh.visible = false;
 
-  group.add(bodyMesh, capInst, domeMesh, crankPivot, prizeMesh);
+  // Hand-painted pastel scalloped capsule marquee mounted flush on the front bezel
+  const marqueeMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.16, 1.46),
+    new THREE.MeshStandardMaterial({
+      map: _gachaMarqueeTex,
+      roughness: 0.50,
+      metalness: 0.04
+    })
+  );
+  marqueeMesh.position.set(0, 1.06, 0.744);
+  marqueeMesh.receiveShadow = true;
+
+  group.add(bodyMesh, marqueeMesh, capInst, domeMesh, crankPivot, prizeMesh);
   group.position.set(spot.x, y, spot.z);
   group.rotation.y = yaw;
   return {
@@ -266,7 +296,21 @@ function buildCollectorShelf(app) {
   cabinet.castShadow = false;
   cabinet.receiveShadow = true;
   disposeParts(parts);
-  group.add(cabinet);
+  // Hand-painted weathered honey-cedar plank back inlay inside the collector cabinet
+  const backWood = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.06, 2.66),
+    new THREE.MeshStandardMaterial({
+      map: _woodDiffTex,
+      normalMap: _woodNorTex,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      color: '#f5dec2',
+      roughness: 0.78,
+      metalness: 0.02
+    })
+  );
+  backWood.position.set(0, 1.66, -0.372);
+  backWood.receiveShadow = true;
+  group.add(cabinet, backWood);
   group.position.set(x, y, z);
   group.rotation.y = yaw;
 
@@ -352,7 +396,22 @@ function buildClamshellStage(spot, app) {
   table.castShadow = false;
   table.receiveShadow = true;
   disposeParts(tableParts);
-  group.add(table);
+  // Weathered honey-cedar painted wood plank tabletop inlay
+  const tableDeck = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.78, 2.28),
+    new THREE.MeshStandardMaterial({
+      map: _tableWoodDiffTex,
+      normalMap: _tableWoodNorTex,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      color: '#f7e5cf',
+      roughness: 0.76,
+      metalness: 0.02
+    })
+  );
+  tableDeck.rotation.x = -Math.PI / 2;
+  tableDeck.position.set(0, 1.294, 0);
+  tableDeck.receiveShadow = true;
+  group.add(table, tableDeck);
 
   const shellCols = ['#ffb3c6', '#c8b6ff', '#9bf6ff'];
   const botGeo = makeClamshellGeo(false);
@@ -467,17 +526,30 @@ function buildPrizeWheel(spot, app) {
       color: '#ffd166'
     });
   }
-  const hubGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.26, 12);
-  hubGeo.rotateX(Math.PI / 2);
-  discParts.push({ geo: hubGeo, pos: [0, 0, 0.06], color: '#fff8ee' });
+  const hubGeo = new THREE.TorusGeometry(0.32, 0.045, 8, 20);
+  discParts.push({ geo: hubGeo, pos: [0, 0, 0.11], color: '#ffd166' });
 
   const wheelDisc = new THREE.Mesh(
     mergeParts(discParts),
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.12 })
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.12 })
   );
   wheelDisc.castShadow = false;
   wheelDisc.position.set(0, 2.72, 0.04);
   disposeParts(discParts);
+
+  // Hand-painted 10-wedge pastel carnival wheel face (front & back, spins in lockstep with pegs!)
+  const wheelFaceMat = new THREE.MeshStandardMaterial({
+    map: _prizeWheelTex,
+    roughness: 0.46,
+    metalness: 0.06
+  });
+  const wheelFaceGeo = new THREE.CircleGeometry(1.63, 48);
+  const wheelFront = new THREE.Mesh(wheelFaceGeo, wheelFaceMat);
+  wheelFront.position.z = 0.098;
+  const wheelBack = new THREE.Mesh(wheelFaceGeo, wheelFaceMat);
+  wheelBack.rotation.y = Math.PI;
+  wheelBack.position.z = -0.098;
+  wheelDisc.add(wheelFront, wheelBack);
 
   const clapperPivot = new THREE.Group();
   clapperPivot.position.set(0, 4.46, 0.22);
