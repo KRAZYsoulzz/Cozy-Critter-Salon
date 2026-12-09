@@ -325,12 +325,20 @@ const ICONS = {
   axolotl: (c) => `
     <path d="M4.2 10l2.6 1.2M3.6 13h3M4.2 16l2.6-1.2M19.8 10l-2.6 1.2M20.4 13h-3M19.8 16l-2.6-1.2" stroke="#FFD166" stroke-width="2" stroke-linecap="round"/>
     <ellipse cx="12" cy="13.5" rx="6.6" ry="5.8" fill="${c || '#FFAFCC'}" stroke="${INK}" stroke-width="1.8"/>
-    <circle cx="9.2" cy="12.5" r="1.1" fill="${INK}"/><circle cx="14.8" cy="12.5" r="1.1" fill="${INK}"/>`
+    <circle cx="9.2" cy="12.5" r="1.1" fill="${INK}"/><circle cx="14.8" cy="12.5" r="1.1" fill="${INK}"/>`,
+  dikdik: (c) => `
+    <ellipse cx="7.4" cy="7.2" rx="2.0" ry="3.8" transform="rotate(-18 7.4 7.2)" fill="${c || '#D8A47F'}" stroke="${INK}" stroke-width="1.6"/>
+    <ellipse cx="16.6" cy="7.2" rx="2.0" ry="3.8" transform="rotate(18 16.6 7.2)" fill="${c || '#D8A47F'}" stroke="${INK}" stroke-width="1.6"/>
+    <path d="M10.2 5.4l-.6-2.2M13.8 5.4l.6-2.2" stroke="${INK}" stroke-width="1.6" stroke-linecap="round"/>
+    <ellipse cx="12" cy="13.6" rx="6.5" ry="5.8" fill="${c || '#D8A47F'}" stroke="${INK}" stroke-width="1.8"/>
+    <circle cx="9.3" cy="12.4" r="1.9" fill="#FFF7EE"/><circle cx="14.7" cy="12.4" r="1.9" fill="#FFF7EE"/>
+    <circle cx="9.3" cy="12.4" r="1.15" fill="${INK}"/><circle cx="14.7" cy="12.4" r="1.15" fill="${INK}"/>
+    <ellipse cx="12" cy="15.8" rx="2.1" ry="1.5" fill="#4A322E"/>`
 };
 
 const PAINTED_ICONS = new Set([
   'heart', 'pearl', 'token', 'key', 'yuzu', 'map', 'closet', 'waystone',
-  'trophy', 'chest', 'questBang', 'sparkles', 'fur', 'makeup', 'blush', 'hat'
+  'trophy', 'chest', 'questBang', 'sparkles', 'fur', 'makeup', 'blush', 'hat', 'dikdik'
 ]);
 
 export function speciesIconName(species) {

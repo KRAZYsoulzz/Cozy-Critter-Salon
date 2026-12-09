@@ -7,11 +7,13 @@ import * as THREE from 'three';
 import { clamp, lerp, dist2, TAU, WATER_Y, SQUISHIES, CHAR_SPECS, COSMETICS, WORLD_LAYOUT } from './config.js';
 import { buildRigHats, updateRigHats, makePixarHatMat } from './capybara3d-hats.js';
 import { loadGlbCharacter, SPECIES_COSMETIC_RIGS } from './glb-models.js';
+import { createCritterAI, stepCritterAI, SPA_HANGOUT_SPOTS } from './critter-ai.js';
 
 const SQUISHY_GLB_IDS = [
   'sq_0_mochi', 'sq_1_peaches', 'sq_2_puddles', 'sq_3_gummy',
   'sq_4_boba', 'sq_5_jiggly', 'sq_6_fizz', 'sq_7_sunnybun',
-  'sq_8_starla', 'sq_9_twinkle', 'sq_10_glimmer', 'sq_11_lumi'
+  'sq_8_starla', 'sq_9_twinkle', 'sq_10_glimmer', 'sq_11_lumi',
+  'sq_12_ellie'
 ];
 import {
   makeBlob, blobGeo, tubeGeo, mergeParts, bakeShade, prim, starShapeGeo, heartShapeGeo,
@@ -1014,18 +1016,23 @@ export function createSquishies3D(parentGroup, App) {
     const isPlayingThis = G.activeChar === `sq_${i}`;
     let gx, gz;
     if (rescued) {
-      const spaRingR = WORLD_LAYOUT.SPA_RADIUS + 3.0;
-      const a = (i / 12) * TAU; gx = Math.cos(a) * spaRingR; gz = Math.sin(a) * spaRingR;
+      const spot = SPA_HANGOUT_SPOTS[i % SPA_HANGOUT_SPOTS.length];
+      gx = spot.x; gz = spot.z;
       rig.group.position.set(gx, App.surfaceY(gx, gz), gz);
-      rig.group.rotation.y = Math.atan2(-gx, -gz);
     } else {
       gx = sq.x; gz = i === 11 ? sq.z - 12 : sq.z;
       rig.group.position.set(gx, Math.max(App.surfaceY(gx, gz), WATER_Y - 0.12), gz);
     }
+    const ai = createCritterAI(`sq_${i}`, gx, gz, {
+      kind: rescued ? 'hangout' : 'wild',
+      speed: rescued ? (1.65 + (i % 4) * 0.16) : 1.15,
+      radius: rescued ? 16 : 3.2
+    });
+    rig.group.rotation.y = ai.yaw;
     rig.group.visible = !isPlayingThis && dist2(P.x, P.z, gx, gz) <= 165;
     parentGroup.add(rig.group);
     skipBucket.push(...rig._skipMeshes);
-    return Object.assign(rig, { _yaw: rig.group.rotation.y, _prevT: NaN });
+    return Object.assign(rig, { x: gx, z: gz, _yaw: ai.yaw, _prevT: NaN, _ai: ai, _wasRescued: rescued });
   });
   if (App.World) {
     if (!Array.isArray(App.World.reflectionSkipMeshes)) App.World.reflectionSkipMeshes = [];
@@ -1038,51 +1045,88 @@ export function createSquishies3D(parentGroup, App) {
 export function updateSquishies3D(t, App) {
   const list = App.World?.squishes3D;
   if (!list?.length) return;
-  const { G, P } = App;
+  const { G, P, World, state } = App;
+
+  // Build peer list of Spa Town friends & NPCs so hangout critters mingle naturally!
+  const peers = [];
+  for (let i = 0; i < (World?.npcs?.length || 0); i++) {
+    const n = World.npcs[i];
+    if (n) peers.push({ id: n.id, x: n.x, z: n.z });
+  }
+  if (World?.spaCapyProxy?.group?.visible) {
+    peers.push({ id: 'mochi_hangout', x: World.spaCapyProxy.x, z: World.spaCapyProxy.z });
+  }
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i];
+    if (s && G.activeChar !== `sq_${i}` && G.squishies[i]) {
+      peers.push({ id: `sq_${i}`, x: s.x ?? s.group.position.x, z: s.z ?? s.group.position.z });
+    }
+  }
+
   for (let i = 0; i < list.length; i++) {
     const sqObj = list[i], sq = sqObj.sq;
     if (G.activeChar === `sq_${i}`) { sqObj.group.visible = false; continue; }
 
-    let gx, gz, gy;
-    if (G.squishies[i]) {
-      const spaRingR = WORLD_LAYOUT.SPA_RADIUS + 3.0;
-      const a = (i / 12) * TAU; gx = Math.cos(a) * spaRingR; gz = Math.sin(a) * spaRingR;
-      gy = App.surfaceY(gx, gz);
-    } else {
-      gx = sq.x; gz = i === 11 ? sq.z - 12 : sq.z;
-      gy = Math.max(App.surfaceY(gx, gz), WATER_Y - 0.12);
-    }
-    if (dist2(P.x, P.z, gx, gz) > 165) { sqObj.group.visible = false; continue; }
-    sqObj.group.visible = true;
-    sqObj.group.position.set(gx, gy, gz);
-
-    const rawDt = Number.isFinite(sqObj._prevT) ? t - sqObj._prevT : 1;
-    const snap = !Number.isFinite(sqObj._prevT) || Math.abs(rawDt) > 0.4;
+    const rescued = Boolean(G.squishies[i]);
+    const rawDt = Number.isFinite(sqObj._prevT) ? t - sqObj._prevT : 0.016;
     const dt = clamp(rawDt > 0 ? rawDt : 0.016, 0.001, 0.05);
     sqObj._prevT = t;
 
-    const targetYaw = dist2(P.x, P.z, gx, gz) < 16 ? Math.atan2(P.x - gx, P.z - gz) : (G.squishies[i] ? Math.atan2(-gx, -gz) : 0);
-    const diff = Math.atan2(Math.sin(targetYaw - sqObj._yaw), Math.cos(targetYaw - sqObj._yaw));
-    sqObj._yaw = snap ? targetYaw : sqObj._yaw + diff * clamp(dt * 7, 0, 1);
+    // Newly rescued friend teleports smoothly into the Spa Town Critter Hangout!
+    if (rescued && !sqObj._wasRescued) {
+      sqObj._wasRescued = true;
+      const spot = SPA_HANGOUT_SPOTS[i % SPA_HANGOUT_SPOTS.length];
+      sqObj._ai = createCritterAI(`sq_${i}`, spot.x, spot.z, {
+        kind: 'hangout',
+        speed: 1.65 + (i % 4) * 0.16,
+        radius: 16
+      });
+    } else if (!rescued && sqObj._wasRescued) {
+      sqObj._wasRescued = false;
+      const wx = sq.x, wz = i === 11 ? sq.z - 12 : sq.z;
+      sqObj._ai = createCritterAI(`sq_${i}`, wx, wz, { kind: 'wild', speed: 1.15, radius: 3.2 });
+    }
+
+    let gx = sqObj.x ?? sq.x;
+    let gz = sqObj.z ?? sq.z;
+    let anim = rescued ? 'idle' : 'idle';
+    if (sqObj._ai && state !== 'glam' && state !== 'name') {
+      const step = stepCritterAI(sqObj._ai, dt, t, App, {
+        peers: rescued ? peers : null,
+        name: sq.name
+      });
+      gx = step.x;
+      gz = step.z;
+      sqObj._yaw = step.yaw;
+      anim = step.anim;
+    }
+    sqObj.x = gx;
+    sqObj.z = gz;
+
+    const gy = rescued
+      ? App.surfaceY(gx, gz)
+      : Math.max(App.surfaceY(gx, gz), WATER_Y - 0.12);
+    if (dist2(P.x, P.z, gx, gz) > 165) { sqObj.group.visible = false; continue; }
+    sqObj.group.visible = true;
+    sqObj.group.position.set(gx, gy, gz);
     sqObj.group.rotation.y = sqObj._yaw;
 
     if (sqObj._glb) {
-      // Pure Blender skeletal animation — grounded cleanly without code-gen sine wobble!
       sqObj.squashPivot.position.y = 0;
       sqObj.squashPivot.scale.set(1, 1, 1);
       sqObj.squashPivot.rotation.set(0, 0, 0);
       sqObj.eyesOpen.visible = false;
       sqObj.eyesClosed.visible = false;
-      sqObj._glb.play(G.squishies[i] ? 'happy' : 'idle');
+      sqObj._glb.play(anim);
       sqObj._glb.update(dt);
     } else {
-      const hop = G.squishies[i] ? Math.abs(Math.sin(t * 3.8 + i)) * 0.2 : Math.sin(t * 2.4 + i) * 0.06 + 0.1;
-      const sqW = Math.sin(t * 7.6 + i * 2) * (G.squishies[i] ? 0.07 : 0.035);
+      const hop = anim === 'walk' ? Math.abs(Math.sin(t * 7.2 + i)) * 0.12 : (anim === 'happy' ? Math.abs(Math.sin(t * 4.2 + i)) * 0.18 : Math.sin(t * 2.2 + i) * 0.05 + 0.06);
+      const sqW = Math.sin(t * 6.4 + i * 2) * (anim === 'happy' ? 0.06 : 0.03);
       sqObj.squashPivot.position.y = hop;
       sqObj.squashPivot.scale.set(1 + sqW, 1 - sqW * 0.85, 1 + sqW);
-      sqObj.squashPivot.rotation.z = Math.sin(t * 1.9 + i) * 0.05;
+      sqObj.squashPivot.rotation.z = Math.sin(t * 1.9 + i) * 0.04;
       const blink = (((t + 0.9 + i * 0.77) % 4.2) + 4.2) % 4.2 > 4.06;
-      const sleepy = !G.squishies[i] && Math.sin(t * 1.4 + i) > 0.35;
+      const sleepy = !rescued && Math.sin(t * 1.4 + i) > 0.35;
       sqObj.eyesOpen.visible = !(blink || sleepy);
       sqObj.eyesClosed.visible = blink || sleepy;
     }

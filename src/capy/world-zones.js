@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import {
   TAU, clamp, lerp, dist2, seeded,
   WORLD_W, WORLD_D, PLAY_LIMIT_X, PLAY_LIMIT_Z, WATER_Y,
-  BIOME_DEFS, CAVE_DEFS, GOLDEN_CHEST_SPOTS, ARCADE_SPOTS, WORLD_LAYOUT
+  BIOME_DEFS, CAVE_DEFS, GOLDEN_CHEST_SPOTS, ARCADE_SPOTS, WORLD_LAYOUT, isNearTravelRing
 } from './config.js';
 import { SFX } from './audio.js';
 import { Input } from './input.js';
@@ -416,13 +416,18 @@ export function initWorldZones(scene, app, _heightTex) {
     [ALPINE_SKY_BRIDGE.x, ALPINE_SKY_BRIDGE.z, 24]
   ];
   for (const hp of HIGHWAY_PAIRS) {
-    extraClear.push([hp.hub[0], hp.hub[1], 11], [hp.out[0], hp.out[1], 11]);
+    extraClear.push([hp.hub[0], hp.hub[1], 13], [hp.out[0], hp.out[1], 13]);
     const dx = hp.out[0] - hp.hub[0], dz = hp.out[1] - hp.hub[1];
     const len = Math.hypot(dx, dz) || 1;
     extraClear.push(
-      [hp.out[0] + (dx / len) * 6.5, hp.out[1] + (dz / len) * 6.5, 8],
-      [hp.hub[0] - (dx / len) * 6.5, hp.hub[1] - (dz / len) * 6.5, 8]
+      [hp.out[0] + (dx / len) * 6.5, hp.out[1] + (dz / len) * 6.5, 10],
+      [hp.hub[0] - (dx / len) * 6.5, hp.hub[1] - (dz / len) * 6.5, 10]
     );
+    // Clear every aerial travel ring along the flight corridor so ZERO trees/boulders clip through rings!
+    for (let k = 1; k <= 7; k++) {
+      const f = k / 8;
+      extraClear.push([hp.hub[0] + dx * f, hp.hub[1] + dz * f, 13.5]);
+    }
   }
 
   const registerArchPillars = (x, y, z, yaw, offset, r, height, tag) => {
@@ -791,21 +796,27 @@ export function initWorldZones(scene, app, _heightTex) {
       extraClear.push([ca.x, ca.z, 13]);
     }
 
-    // COLOSSAL Sculpted Underground Geode Grotto Cavern Roof Vaults replacing the old purple torus tubes!
+    // COLOSSAL Sculpted Underground Geode Grotto Cavern Roof Vaults enclosing the entire geode crater!
     const grottoVaults = [
-      { x: 20,   z: -582, yaw: -0.08, sx: 1.35, sy: 1.25, sz: 1.30 },
-      { x: 14,   z: -650, yaw:  0.04, sx: 1.55, sy: 1.35, sz: 1.45 },
-      { x: -16,  z: -718, yaw:  0.15, sx: 2.05, sy: 1.55, sz: 1.65 },
-      { x: -96,  z: -746, yaw:  1.45, sx: 1.95, sy: 1.50, sz: 1.55 },
-      { x: 64,   z: -746, yaw: -1.45, sx: 1.95, sy: 1.50, sz: 1.55 },
-      { x: -24,  z: -792, yaw:  0.05, sx: 2.25, sy: 1.60, sz: 1.85 },
-      { x: -28,  z: -862, yaw:  0.02, sx: 2.55, sy: 1.75, sz: 1.95 },
-      { x: -120, z: -835, yaw:  0.72, sx: 2.05, sy: 1.55, sz: 1.65 },
-      { x: 78,   z: -835, yaw: -0.72, sx: 2.05, sy: 1.55, sz: 1.65 }
+      { x: 20,   z: -582, yaw: -0.08, sx: 1.50, sy: 1.32, sz: 1.40 },
+      { x: 14,   z: -650, yaw:  0.04, sx: 1.72, sy: 1.42, sz: 1.55 },
+      { x: -16,  z: -718, yaw:  0.15, sx: 2.25, sy: 1.62, sz: 1.78 },
+      { x: -96,  z: -746, yaw:  1.45, sx: 2.15, sy: 1.58, sz: 1.70 },
+      { x: 64,   z: -746, yaw: -1.45, sx: 2.15, sy: 1.58, sz: 1.70 },
+      { x: -24,  z: -792, yaw:  0.05, sx: 2.40, sy: 1.68, sz: 1.95 },
+      { x: -28,  z: -862, yaw:  0.02, sx: 2.65, sy: 1.82, sz: 2.05 },
+      { x: -120, z: -835, yaw:  0.72, sx: 2.25, sy: 1.62, sz: 1.80 },
+      { x: 78,   z: -835, yaw: -0.72, sx: 2.25, sy: 1.62, sz: 1.80 },
+      // Outer alcove vaults enclosing all perimeter crystal geodes cleanly under stone ceilings!
+      { x: -182, z: -690, yaw:  0.48, sx: 2.05, sy: 1.52, sz: 1.75 },
+      { x: -180, z: -810, yaw:  0.85, sx: 2.10, sy: 1.56, sz: 1.78 },
+      { x: 158,  z: -690, yaw: -0.48, sx: 2.05, sy: 1.52, sz: 1.75 },
+      { x: 156,  z: -805, yaw: -0.85, sx: 2.10, sy: 1.56, sz: 1.78 },
+      { x: -35,  z: -918, yaw:  0.00, sx: 2.45, sy: 1.70, sz: 1.85 }
     ];
     for (const gv of grottoVaults) {
       const gy = app.terrainY(gv.x, gv.z);
-      mountHeroLandmark(grottoGroup, 'landmark_cavern_vault', [gv.x, gy - 2.4, gv.z], {
+      mountHeroLandmark(grottoGroup, 'landmark_cavern_vault', [gv.x, gy - 2.6, gv.z], {
         yaw: gv.yaw, scale: [gv.sx, gv.sy, gv.sz], castShadow: false, receiveShadow: true
       });
     }
@@ -817,35 +828,24 @@ export function initWorldZones(scene, app, _heightTex) {
       });
     }
 
+    // Sculpted Nano Banana 3 + Blender Rock-Embedded Geode Boulders (sunk deeply into stone — zero floating spheres!)
     const geodeSpots = [
-      [-210, -685], [-195, -830], [-45, -915], [75, -840], [165, -650], [175, -775], [-98, -790], [45, -765],
-      [-180, -640], [-145, -895], [15, -895], [132, -885], [198, -710], [-75, -680], [92, -675], [-25, -818]
+      [-172, -695], [-162, -818], [-45, -905], [75, -838], [148, -672], [156, -778], [-98, -790], [45, -765],
+      [-156, -650], [-136, -882], [15, -888], [124, -868], [168, -718], [-75, -680], [92, -675], [-25, -818]
     ];
-    const geodeShellGeo = mergeParts([
-      { geo: new THREE.SphereGeometry(2.1, 10, 8, 0, Math.PI), rot: [0, 0.2, 0], color: '#3b2c54' },
-      { geo: new THREE.TorusGeometry(1.9, 0.28, 6, 14), color: '#6b4d91' }
-    ]);
-    const geodeCoreGeo = mergeParts([
-      { geo: new THREE.ConeGeometry(0.5, 1.5, 5), pos: [0, 0.4, 0.4], rot: [0.3, 0, 0] },
-      { geo: new THREE.ConeGeometry(0.42, 1.3, 5), pos: [-0.6, -0.1, 0.3], rot: [0.2, 0, 0.4] },
-      { geo: new THREE.ConeGeometry(0.42, 1.3, 5), pos: [0.6, -0.1, 0.3], rot: [0.2, 0, -0.4] }
-    ]);
-    const gShellInst = new THREE.InstancedMesh(geodeShellGeo, mats.matVCol, geodeSpots.length);
-    const gCoreInst = new THREE.InstancedMesh(geodeCoreGeo, mats.matCrystal, geodeSpots.length);
-    gShellInst.castShadow = true;
-    gCoreInst.castShadow = false;
-    setInstFromList(gShellInst, geodeSpots, (d, [gx, gz], i) => {
+    const geodePlacements = [];
+    for (let i = 0; i < geodeSpots.length; i++) {
+      const [gx, gz] = geodeSpots[i];
+      if (isNearTravelRing(gx, gz, 2)) continue;
       const gy = app.terrainY(gx, gz);
-      const yaw = (i * 1.1) % TAU;
-      d.position.set(gx, gy + 1.6, gz); d.rotation.set(0, yaw, 0); d.scale.setScalar(1.1);
-      regStatic({ kind: 'circle', x: gx, z: gz, r: 2.1, baseY: gy - 0.5, topY: gy + 3.8, jumpable: false, camBlock: true, tag: 'geode' });
+      const yaw = Math.atan2(-30 - gx, -760 - gz);
+      const gs = 1.25 + (i % 3) * 0.18;
+      geodePlacements.push({ x: gx, y: gy - 0.58, z: gz, yaw, s: gs });
+      regStatic({ kind: 'circle', x: gx, z: gz, r: 2.15 * gs, baseY: gy - 0.8, topY: gy + 2.8 * gs, jumpable: false, camBlock: true, tag: 'geode' });
+    }
+    mountInstancedWorldProp(grottoGroup, 'prop_crystal_geode', geodePlacements, {
+      castShadow: false, receiveShadow: true, skipBucket: skipMeshes, skipReflection: true
     });
-    setInstFromList(gCoreInst, geodeSpots, (d, [gx, gz], i) => {
-      const gy = app.terrainY(gx, gz);
-      d.position.set(gx, gy + 1.6, gz); d.rotation.set(0, (i * 1.1) % TAU, 0); d.scale.setScalar(1.1);
-    });
-    grottoGroup.add(gShellInst, gCoreInst);
-    skipMeshes.push(gShellInst, gCoreInst);
 
     // Dense Glowing Amethyst & Aqua Crystal Clusters ringing the crater & Twin Star Pools
     const grottoCrystals = [];
@@ -1886,24 +1886,42 @@ export function initWorldZones(scene, app, _heightTex) {
   for (const hp of HIGHWAY_PAIRS) {
     const hyHub = app.surfaceY(hp.hub[0], hp.hub[1]);
     const hyOut = app.surfaceY(hp.out[0], hp.out[1]);
+    const dx = hp.out[0] - hp.hub[0], dz = hp.out[1] - hp.hub[1], dy = hyOut - hyHub;
+    // Sample intermediate terrain along the flight corridor so EVERY guide ring & player arc clears
+    // hills, cliffs, arches, and tall tree canopies by >= 8m with ZERO clipping!
+    const baseArcH = 0.5 * 36 * hp.dur * hp.dur;
+    let arcGrav = 36;
+    for (let s = 1; s <= 11; s++) {
+      const f = s / 12;
+      const sx = lerp(hp.hub[0], hp.out[0], f);
+      const sz = lerp(hp.hub[1], hp.out[1], f);
+      const groundH = app.surfaceY(sx, sz) + 8.5;
+      const baseY = hyHub + dy * f;
+      const denom = 0.5 * hp.dur * hp.dur * f * (1 - f);
+      if (denom > 0.05 && baseY + baseArcH * f * (1 - f) < groundH) {
+        arcGrav = Math.max(arcGrav, (groundH - baseY) / denom);
+      }
+    }
+    arcGrav = Math.min(arcGrav, 118);
+
     launchNodes.push({
       id: `${hp.id}_out`, x: hp.hub[0], y: hyHub, z: hp.hub[1],
-      toX: hp.out[0], toY: hyOut, toZ: hp.out[1], dur: hp.dur, col: hp.col
+      toX: hp.out[0], toY: hyOut, toZ: hp.out[1], dur: hp.dur, col: hp.col, arcGrav
     });
     launchNodes.push({
       id: `${hp.id}_in`, x: hp.out[0], y: hyOut, z: hp.out[1],
-      toX: hp.hub[0], toY: hyHub, toZ: hp.hub[1], dur: hp.dur, col: hp.col
+      toX: hp.hub[0], toY: hyHub, toZ: hp.hub[1], dur: hp.dur, col: hp.col, arcGrav
     });
 
-    // 7 Guide rings arcing along the launch trajectory
+    // 7 Guide rings arcing cleanly in open sky along the exact obstacle-free launch trajectory
     const arcCount = 7;
-    const dx = hp.out[0] - hp.hub[0], dz = hp.out[1] - hp.hub[1], dy = hyOut - hyHub;
     const yaw = Math.atan2(dx, dz);
     for (let k = 1; k <= arcCount; k++) {
       const f = k / (arcCount + 1);
       const rx = lerp(hp.hub[0], hp.out[0], f);
       const rz = lerp(hp.hub[1], hp.out[1], f);
-      const ry = hyHub + dy * f + 0.5 * 36 * hp.dur * hp.dur * f * (1 - f);
+      const parabolaY = hyHub + dy * f + 0.5 * arcGrav * hp.dur * hp.dur * f * (1 - f);
+      const ry = Math.max(parabolaY, app.surfaceY(rx, rz) + 6.8);
       tmpDummy.position.set(rx, ry, rz);
       tmpDummy.rotation.set(0, yaw, 0);
       tmpDummy.scale.setScalar(1.0);
@@ -2016,7 +2034,7 @@ export function initWorldZones(scene, app, _heightTex) {
     active: false,
     startX: 0, startY: 0, startZ: 0,
     landX: 0, landY: 0, landZ: 0,
-    vx: 0, vy0: 0, vz: 0,
+    vx: 0, vy0: 0, vz: 0, arcGrav: 36,
     t: 0, dur: 0,
     cooldown: 0,
     destPadIdx: -1,
@@ -2136,14 +2154,14 @@ export function initWorldZones(scene, app, _heightTex) {
       const tx = lerp(launchState.startX, launchState.landX, u);
       const tz = lerp(launchState.startZ, launchState.landZ, u);
       const arcY = lerp(launchState.startY, launchState.landY, u)
-        + 0.5 * 36 * launchState.dur * launchState.dur * u * (1 - u);
+        + 0.5 * (launchState.arcGrav || 36) * launchState.dur * launchState.dur * u * (1 - u);
       const surfY = appRef.surfaceY(tx, tz);
       P.x = clamp(tx, -PLAY_LIMIT_X, PLAY_LIMIT_X);
       P.z = clamp(tz, -PLAY_LIMIT_Z, PLAY_LIMIT_Z);
       P.y = Math.max(arcY, surfY);
       P.vx = launchState.vx;
       P.vz = launchState.vz;
-      P.vy = launchState.vy0 - 36 * launchState.t;
+      P.vy = launchState.vy0 - (launchState.arcGrav || 36) * launchState.t;
       P.ang = Math.atan2(launchState.vz, launchState.vx);
       P.grounded = false;
       P.iFrames = Math.max(P.iFrames || 0, 0.25);
@@ -2196,9 +2214,11 @@ export function initWorldZones(scene, app, _heightTex) {
             launchState.landX = land.x;
             launchState.landY = land.y;
             launchState.landZ = land.z;
+            const gArc = ln.arcGrav || 36;
+            launchState.arcGrav = gArc;
             launchState.vx = dx / ln.dur;
             launchState.vz = dz / ln.dur;
-            launchState.vy0 = dy / ln.dur + 0.5 * 36 * ln.dur;
+            launchState.vy0 = dy / ln.dur + 0.5 * gArc * ln.dur;
             launchState.dur = ln.dur;
             launchState.t = 0;
             launchState.destPadIdx = destIdx;

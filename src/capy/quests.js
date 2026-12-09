@@ -19,7 +19,7 @@ import {
   ensureLoreFound, getLoreCount, getStoryAct, getLoreProgressSummary, getNoticeBoardStoryHook
 } from './story-lore.js';
 
-export const SQ_MAX_STAGE = [2, 2, 2, 2, 3, 3, 2, 3, 3, 3, 3, 3];
+export const SQ_MAX_STAGE = [2, 2, 2, 2, 3, 3, 2, 3, 3, 3, 3, 3, 1];
 const KEY_ALTAR_POS = WORLD_LAYOUT.KEY_ALTAR;
 const MAX_CRITTERS = 76;
 const MAX_TELEGRAPHS = 32;

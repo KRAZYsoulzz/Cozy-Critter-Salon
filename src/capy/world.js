@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   TAU, clamp, dist2, rand, seeded, WATER_Y, SQUISHIES,
-  WORLD_W, WORLD_D, BIOME_MAP, BIOME_DEFS, ARCADE_SPOTS, GOLDEN_CHEST_SPOTS, WORLD_LAYOUT
+  WORLD_W, WORLD_D, BIOME_MAP, BIOME_DEFS, ARCADE_SPOTS, GOLDEN_CHEST_SPOTS, WORLD_LAYOUT, isNearTravelRing
 } from './config.js';
 import { App, terrainY, surfaceY, biomeAt } from './state.js';
 import { samplePathMask, sampleGrassMask, getContinentTextures } from './continent.js';
@@ -1527,29 +1527,60 @@ export function setupStaticWorld(scene, appRef, heightTex) {
       extraInnerLandmarks.push({ x: px, z: pz, r: 4.5 });
     }
   }
-  // Interlocking Sculpted Underground Cavern Vault Ceilings enclosing Crystal Glow Cavern!
+  // Interlocking Sculpted Underground Cavern Vault Ceilings fully enclosing Crystal Glow Cavern!
   const cavernVaults = [
-    { x: 23,  z: -242, yaw: -0.22, sx: 1.18, sy: 1.08, sz: 1.08 },
-    { x: 16,  z: -280, yaw: -0.22, sx: 1.28, sy: 1.16, sz: 1.15 },
-    { x: 7,   z: -320, yaw: -0.18, sx: 1.38, sy: 1.22, sz: 1.18 },
-    { x: 0,   z: -362, yaw: -0.05, sx: 1.62, sy: 1.38, sz: 1.35 },
-    { x: -72, z: -264, yaw:  0.72, sx: 1.60, sy: 1.32, sz: 1.32 }
+    { x: 24,   z: -210, yaw: -0.18, sx: 1.48, sy: 1.24, sz: 1.28 },
+    { x: 23,   z: -245, yaw: -0.22, sx: 1.56, sy: 1.28, sz: 1.32 },
+    { x: 16,   z: -282, yaw: -0.22, sx: 1.68, sy: 1.36, sz: 1.38 },
+    { x: 7,    z: -322, yaw: -0.18, sx: 1.78, sy: 1.42, sz: 1.42 },
+    { x: 0,    z: -362, yaw: -0.05, sx: 1.92, sy: 1.50, sz: 1.55 },
+    { x: -2,   z: -400, yaw:  0.04, sx: 1.88, sy: 1.48, sz: 1.50 },
+    // Flanking west/east alcove ceilings enclosing Chimes Shore, side crystals & geodes!
+    { x: -38,  z: -242, yaw:  0.35, sx: 1.68, sy: 1.34, sz: 1.38 },
+    { x: -78,  z: -268, yaw:  0.65, sx: 1.82, sy: 1.42, sz: 1.48 },
+    { x: -64,  z: -324, yaw:  0.32, sx: 1.72, sy: 1.38, sz: 1.44 },
+    { x: -58,  z: -372, yaw:  0.18, sx: 1.68, sy: 1.38, sz: 1.40 },
+    { x: 72,   z: -248, yaw: -0.45, sx: 1.62, sy: 1.32, sz: 1.36 },
+    { x: 64,   z: -308, yaw: -0.35, sx: 1.68, sy: 1.36, sz: 1.40 },
+    { x: 58,   z: -366, yaw: -0.22, sx: 1.65, sy: 1.36, sz: 1.38 }
   ];
   for (const cv of cavernVaults) {
     const cy = terrainY(cv.x, cv.z);
-    mountHeroLandmark(scene, 'landmark_cavern_vault', [cv.x, cy - 1.6, cv.z], {
+    mountHeroLandmark(scene, 'landmark_cavern_vault', [cv.x, cy - 2.2, cv.z], {
       yaw: cv.yaw, scale: [cv.sx, cv.sy, cv.sz], castShadow: false, receiveShadow: true
     });
   }
-  // Framing Sculpted Crystal Cluster formations bordering the underground cavern edges (zero smooth dark rock balls!)
+  // Sculpted Rock-Embedded Crystal Geode Boulders nestled along Crystal Glow Cavern walls (sunk deep into stone!)
+  const cavGeodes = [];
+  for (const [gx, gz, gs] of [
+    [-16, -228, 1.25], [56, -234, 1.35], [-24, -268, 1.42], [48, -276, 1.32],
+    [-32, -314, 1.48], [40, -322, 1.38], [-44, -358, 1.52], [44, -360, 1.46],
+    [-98, -252, 1.45], [-96, -296, 1.42], [-58, -236, 1.28], [78, -274, 1.36],
+    [-36, -396, 1.40], [34, -398, 1.38]
+  ]) {
+    if (isNearTravelRing(gx, gz, 2)) continue;
+    const gy = terrainY(gx, gz);
+    // Angle geode cavity inward toward the central cavern corridor!
+    const yaw = Math.atan2(8 - gx, -300 - gz);
+    cavGeodes.push({ x: gx, y: gy - 0.52, z: gz, yaw, s: gs });
+    appRef.Collision?.registerStatic?.({
+      kind: 'circle', x: gx, z: gz, r: 2.05 * gs,
+      baseY: gy - 0.8, topY: gy + 2.6 * gs,
+      jumpable: false, camBlock: true, tag: 'cavern_geode'
+    });
+    extraInnerLandmarks.push({ x: gx, z: gz, r: 5.5 });
+  }
+  mountInstancedWorldProp(scene, 'prop_crystal_geode', cavGeodes, { castShadow: false, receiveShadow: true });
+  // Framing Sculpted Crystal Cluster formations bordering the underground cavern edges
   const cavWallSpots = [];
   for (const [wx, wz, s] of [
-    [-22, -245, 2.5], [58, -248, 2.7], [-28, -285, 2.8], [52, -292, 2.8],
-    [-36, -330, 3.0], [44, -336, 2.9], [-48, -372, 3.1], [48, -376, 3.0],
-    [-112, -255, 2.8], [-108, -298, 2.9], [-34, -220, 2.4], [62, -215, 2.5]
+    [-22, -245, 2.4], [58, -248, 2.5], [-28, -285, 2.6], [52, -292, 2.6],
+    [-36, -330, 2.7], [44, -336, 2.7], [-48, -372, 2.8], [48, -376, 2.7],
+    [-112, -255, 2.6], [-108, -298, 2.7], [-34, -220, 2.3], [62, -215, 2.4]
   ]) {
+    if (isNearTravelRing(wx, wz, 2)) continue;
     const wy = terrainY(wx, wz);
-    cavWallSpots.push({ x: wx, y: wy - 0.55, z: wz, yaw: (wx * 0.13 + wz * 0.07) % TAU, s });
+    cavWallSpots.push({ x: wx, y: wy - 0.65, z: wz, yaw: (wx * 0.13 + wz * 0.07) % TAU, s });
   }
   mountInstancedWorldProp(scene, 'prop_crystal_cluster', cavWallSpots, { castShadow: false });
 
@@ -1695,6 +1726,7 @@ export function setupStaticWorld(scene, appRef, heightTex) {
   const canPlaceBush = (bx, bz) => {
     if (dist2(bx, bz, 0, 0) < 22 || dist2(bx, bz, -32, -10) < 10 || dist2(bx, bz, 0, -50) < 18) return false;
     if (dist2(bx, bz, WORLD_LAYOUT.BOSS.arenaX, WORLD_LAYOUT.BOSS.arenaZ) < 28) return false;
+    if (isNearTravelRing(bx, bz, 1.5)) return false;
     if (samplePathMask(bx, bz) > 0.22) return false;
     const by = terrainY(bx, bz);
     if (by < WATER_Y + 0.55) return false;
@@ -1981,6 +2013,7 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
     const x = Math.cos(ang) * rad, z = Math.sin(ang) * rad;
     if (samplePathMask(x, z) > 0.12) continue;
     if (isNearInnerLandmark(x, z, 9.5)) continue;
+    if (isNearTravelRing(x, z, 2.5)) continue;
     if (SQUISHIES.some(s => dist2(x, z, s.x, s.z) < 10)) continue;
     const gy = terrainY(x, z);
     if (gy < WATER_Y + 0.8) continue;
@@ -1994,6 +2027,7 @@ export function buildLivingWorld(scene = _scene, appRef = _app, heightTex = _hei
     if (samplePathMask(x, z) > maxPath) return false;
     if (terrainY(x, z) < WATER_Y + minWater) return false;
     if (isNearInnerLandmark(x, z, lmPad)) return false;
+    if (isNearTravelRing(x, z, 2.0)) return false;
     if (SQUISHIES.some(s => dist2(x, z, s.x, s.z) < sqPad)) return false;
     return true;
   };

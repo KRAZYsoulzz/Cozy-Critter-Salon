@@ -15,6 +15,7 @@ import { Input } from './input.js';
 import { iconSvg, speciesIconName } from './icons.js';
 import { checkPostRescueMilestones, eatSnack, drinkBeverage, toggleCameraLock, interactOrJump } from './gameplay.js';
 import { TOTEM_DEFS } from './challenges.js';
+import { MapCube } from './map-cube.js';
 
 const PRESETS = ['Mochi', 'Bella', 'Starla', 'Daisy', 'Peaches', 'Bubbles'];
 const STAMP_KEYS = [
@@ -730,7 +731,10 @@ function applyGlamItem(ui, app, tabIdx, itemIdx) {
     if (!spec) return;
     if (id !== 'capy' && !G.squishies[spec.sqIndex]) {
       SFX.bump();
-      pushToast(ui, { title: 'Locked Friend', sub: `Rescue ${spec.name} to play as them!`, icon: 'lock', tone: 'berry' });
+      const hint = spec.sqIndex === 12
+        ? 'Help Ellie find 3 Sweet Clovers west of Spa Town!'
+        : `Rescue ${spec.name} to play as them!`;
+      pushToast(ui, { title: 'Locked Friend', sub: hint, icon: 'lock', tone: 'berry' });
       return;
     }
     G.activeChar = id;
@@ -1031,7 +1035,7 @@ function buildVitalsPillHtml(app, touch) {
     '    <span class="hud-vsep"></span>',
     `    <span class="hud-counter tnum" title="Pearls">${iconSvg('pearl', { size: 15 })}<span>${Number(G.pearls) || 0}</span></span>`,
     '    <span class="hud-vsep"></span>',
-    `    <span class="hud-counter is-squishy tnum" title="Rescued Friends">${iconSvg('squishy', { size: 15 })}<span>${app.sqCount()}/12</span></span>`,
+    `    <span class="hud-counter is-squishy tnum" title="Rescued Friends">${iconSvg('squishy', { size: 15 })}<span>${app.sqCount()}/${SQUISHIES.length}</span></span>`,
     keyHtml,
     '  </div>',
     onsenHtml,
@@ -1520,7 +1524,7 @@ function buildGlamGridHtml(ui, app, curCat) {
   const { G, P } = app;
   if (curCat === 'friends') {
     const selSpec = CHAR_SPECS[CHAR_IDS[ui.glamIdx]] || CHAR_SPECS[G.activeChar] || CHAR_SPECS.capy;
-    const banner = `<div class="glam-perk-banner"><span><strong>${clean(selSpec.name)}</strong> &middot; ${clean(selSpec.perkName)}: ${clean(selSpec.perkDesc)}</span><span class="ui-badge mint">${app.sqCount() + 1}/13</span></div>`;
+    const banner = `<div class="glam-perk-banner"><span><strong>${clean(selSpec.name)}</strong> &middot; ${clean(selSpec.perkName)}: ${clean(selSpec.perkDesc)}</span><span class="ui-badge mint">${app.sqCount() + 1}/${CHAR_IDS.length}</span></div>`;
     const cards = CHAR_IDS.map((id, i) => {
       const sp = CHAR_SPECS[id];
       const unlocked = id === 'capy' || Boolean(G.squishies[sp.sqIndex]);
@@ -1927,7 +1931,7 @@ function buildPauseBodyHtml(ui, app) {
       const isSel = i === selIdx;
       return btn('selectBiome', `${iconSvg(bmLit ? 'waystone' : 'lock', { size: 14 })}<span>${clean(bm.name)} · Lv.${bm.recLevel}</span>`, isSel ? 'primary sm' : (bmLit ? 'mint sm' : 'ghost sm'), `data-idx="${i}"`);
     }).join('');
-    return `<div class="map-layout"><div class="map-canvas-wrap">${buildWorldSvg(ui, app)}</div><div class="waystone-list">${btn('warpHome', `${iconSvg('waystone', { size: 14 })}<span>Warp Home · Spa Town</span>`, 'gold sm pill')}${inspector}<div class="section-heading">11-Biome Atlas (${(G.waystones || []).filter(Boolean).length}/11 Lit)</div>${wsButtons}</div></div>`;
+    return `<div class="map-layout"><div class="map-canvas-wrap map-cube-wrap" data-ui-interactive="1"></div><div class="waystone-list">${btn('warpHome', `${iconSvg('waystone', { size: 14 })}<span>Warp Home · Spa Town</span>`, 'gold sm pill')}${inspector}<div class="section-heading">11-Biome Atlas (${(G.waystones || []).filter(Boolean).length}/11 Lit)</div>${wsButtons}</div></div>`;
   }
   if (tab === 'passport') {
     const claimed = new Set(G.claimedStamps || []);
@@ -2034,7 +2038,7 @@ function buildPauseBodyHtml(ui, app) {
   ].join('');
 }
 
-function syncPause(ui, app) {
+function syncPause(ui, app, t = 0, dt = 0.016) {
   if (Input.LB()) { ui.pauseTab = (ui.pauseTab + PAUSE_TABS.length - 1) % PAUSE_TABS.length; if (ui.focusIdx) ui.focusIdx.pause = 0; SFX.ui(false); }
   if (Input.RB()) { ui.pauseTab = (ui.pauseTab + 1) % PAUSE_TABS.length; if (ui.focusIdx) ui.focusIdx.pause = 0; SFX.ui(false); }
   if (Input.B() || Input.Start() || Input.MapKey()) { SFX.ui(true); app.state = 'play'; return; }
@@ -2042,16 +2046,26 @@ function syncPause(ui, app) {
   const { G, P } = app;
   const touch = isTouchHudActive(app);
   const pinKey = G.mapPin ? `${Math.round(G.mapPin.x)},${Math.round(G.mapPin.z)}` : '';
-  const key = `${touch}|${app.touchModePref || 'auto'}|${ui.pauseTab}|${ui.selectedBiome ?? 0}|${pinKey}|${Math.round(P.x)}|${Math.round(P.z)}|${Math.round((P.ang || 0) * 10)}|${G.waystones?.join('')}|${G.cavesCleared?.join('')}|${G.totemsCleared?.join('')}|${G.goldenChests?.join('')}|${G.squishies?.join('')}|${G.pinnedQuest}|${G.gachaOwned?.length}|${G.wishDust}|${G.loreFound?.filter(Boolean).length || 0}|${G.photosFound?.filter(Boolean).length || 0}|${G.fishCaught?.filter(Boolean).length || 0}|${G.ducklingsFound?.filter(Boolean).length || 0}|${G.claimedStamps?.length || 0}|${Math.floor(G.joyPoints || 0)}|${G.controlFeel || 'cozy'}|${app.timeOfDay || app.Atmosphere?.timeOfDay || ''}|${app.quality.mode}|${app.quality.tier}|${SFX.muted}|${SFX.musicMuted}|${Input.gpConnected}|${Input.invertCamY}|${Input.invertCamX}|${G.guide}|${G.cozy}|${Boolean(app.cam.forwardLock)}`;
+  const key = `${touch}|${app.touchModePref || 'auto'}|${ui.pauseTab}|${ui.selectedBiome ?? 0}|${pinKey}|${Math.round(P.x / 10)}|${Math.round(P.z / 10)}|${G.waystones?.join('')}|${G.cavesCleared?.join('')}|${G.totemsCleared?.join('')}|${G.goldenChests?.join('')}|${G.squishies?.join('')}|${G.pinnedQuest}|${G.gachaOwned?.length}|${G.wishDust}|${G.loreFound?.filter(Boolean).length || 0}|${G.photosFound?.filter(Boolean).length || 0}|${G.fishCaught?.filter(Boolean).length || 0}|${G.ducklingsFound?.filter(Boolean).length || 0}|${G.claimedStamps?.length || 0}|${Math.floor(G.joyPoints || 0)}|${G.controlFeel || 'cozy'}|${app.timeOfDay || app.Atmosphere?.timeOfDay || ''}|${app.quality.mode}|${app.quality.tier}|${SFX.muted}|${SFX.musicMuted}|${Input.gpConnected}|${Input.invertCamY}|${Input.invertCamX}|${G.guide}|${G.cozy}|${Boolean(app.cam.forwardLock)}`;
   if (ui.keys.pause !== key) {
     ui.keys.pause = key;
     const tabsHtml = PAUSE_TABS.map((tId, i) => btn('pauseTab', `${iconSvg(PAUSE_TAB_META[tId].icon, { size: 15 })}<span>${PAUSE_TAB_META[tId].label}</span>`, i === ui.pauseTab ? 'primary sm pill' : 'ghost sm pill', `data-tab="${i}"`)).join('');
     ui.els.pause.innerHTML = [
       '<div class="vellum-panel pause-shell" data-ui-interactive="1">',
-      `  <div class="panel-header"><span class="panel-title">${iconSvg('map', { size: 20 })}<span>Explorer Atlas</span></span>${btn('resumePlay', touch ? 'Resume' : 'Resume [Esc]', 'mint sm pill')}</div>`,
+      `  <div class="panel-header"><span class="panel-title">${iconSvg('map', { size: 20 })}<span>Explorer Atlas &middot; 3D Topo Cube</span></span>${btn('resumePlay', touch ? 'Resume' : 'Resume [Esc]', 'mint sm pill')}</div>`,
       `  <div class="pause-tabs">${tabsHtml}</div><div class="pause-body">${buildPauseBodyHtml(ui, app)}</div>`,
       '</div>'
     ].join('');
+  }
+  if (PAUSE_TABS[ui.pauseTab] === 'map') {
+    const wrap = ui.els.pause.querySelector('.map-cube-wrap');
+    if (wrap) {
+      MapCube.mount(wrap, app, ui, {
+        onSelectBiome: (idx) => { ui.selectedBiome = idx; SFX.ui(false); },
+        onFastTravel: (idx) => triggerFastTravel(ui, app, idx)
+      });
+      MapCube.update(t, dt, app);
+    }
   }
   driveDomFocus(ui.els.pause, ui, 'pause', true);
 }
@@ -2321,7 +2335,7 @@ function bindActions(ui, app) {
     pauseTab: (d) => { ui.pauseTab = Number(d.tab) || 0; SFX.ui(false); },
     resumePlay: () => { SFX.ui(true); app.state = 'play'; },
     waystone: (d) => triggerFastTravel(ui, app, Number(d.idx) || 0),
-    selectBiome: (d) => { ui.selectedBiome = Number(d.idx) || 0; SFX.ui(false); },
+    selectBiome: (d) => { ui.selectedBiome = Number(d.idx) || 0; MapCube.focusBiome(ui.selectedBiome, app); SFX.ui(false); },
     pinBiome: (d) => {
       const b = BIOME_LIST[Number(d.idx) || 0];
       if (b) { app.G.mapPin = { x: b.waystone[0], z: b.waystone[1] }; SFX.ui(true); }
@@ -2430,7 +2444,7 @@ export function syncUI(t, dt = 0.016, app = App) {
   else if (st === 'name') syncName(_ui, app);
   else if (st === 'diff') syncDiff(_ui, app);
   else if (st === 'glam') syncGlam(_ui, app);
-  else if (st === 'pause') syncPause(_ui, app);
+  else if (st === 'pause') syncPause(_ui, app, t, dt);
   else if (st === 'rescue') syncRescue(_ui, app);
 
   if (st === 'play' || st === 'arcade') {
@@ -2487,6 +2501,7 @@ export function initUI(app = App) {
   buildTouchDom(ui, app);
   bindActions(ui, app);
   _ui = ui;
+  app.MapCube = MapCube;
   app.UI = {
     sync: syncUI,
     toast: (item) => pushToast(ui, item),

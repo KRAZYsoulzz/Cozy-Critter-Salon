@@ -1,7 +1,7 @@
 // ============================================================================
 // MULTI-LAYERED PROCEDURAL MUSIC & SFX ENGINE
 // ============================================================================
-import { rand } from './config.js';
+import { clamp, rand } from './config.js';
 
 const CHOIR_FREQS = [523.25, 587.33, 659.25, 783.99, 880.0]; // C5, D5, E5, G5, A5
 
@@ -196,6 +196,63 @@ export const SFX = {
     this.ambWindGain.connect(this.ambGain);
     windSrc.start();
 
+    // Channel C: Light, Airy Bamboo Drone Flute Bed (open-fifth soft drone + slow breath swell)
+    this.fluteBus = this.ctx.createGain();
+    this.fluteBus.gain.value = (this.muted || this.musicMuted) ? 0 : 0.42;
+    this.fluteBus.connect(this.mGain);
+    this.fluteBus.connect(this.delay);
+
+    this.droneFilter = this.ctx.createBiquadFilter();
+    this.droneFilter.type = 'lowpass';
+    this.droneFilter.frequency.value = 680;
+    this.droneFilter.Q.value = 0.7;
+    this.droneGain = this.ctx.createGain();
+    this.droneGain.gain.value = 0.022;
+    this.droneFilter.connect(this.droneGain);
+    this.droneGain.connect(this.fluteBus);
+
+    this.droneOsc1 = this.ctx.createOscillator();
+    this.droneOsc1.type = 'sine';
+    this.droneOsc1.frequency.value = 261.63; // C4 soft root
+    this.droneOsc2 = this.ctx.createOscillator();
+    this.droneOsc2.type = 'triangle';
+    this.droneOsc2.frequency.value = 392.00; // G4 airy open fifth
+    const d2Gain = this.ctx.createGain();
+    d2Gain.gain.value = 0.34;
+    this.droneOsc1.connect(this.droneFilter);
+    this.droneOsc2.connect(d2Gain);
+    d2Gain.connect(this.droneFilter);
+
+    // Subtle organic breath swell LFO modulating the drone flute bed
+    const breathLfo = this.ctx.createOscillator();
+    breathLfo.type = 'sine';
+    breathLfo.frequency.value = 0.14;
+    const breathDepth = this.ctx.createGain();
+    breathDepth.gain.value = 0.008;
+    breathLfo.connect(breathDepth);
+    breathDepth.connect(this.droneGain.gain);
+
+    // Whisper-soft wooden flute air shimmer
+    const droneAir = this.ctx.createBufferSource();
+    droneAir.buffer = this.ambNoiseBuf;
+    droneAir.loop = true;
+    this.droneAirFilter = this.ctx.createBiquadFilter();
+    this.droneAirFilter.type = 'bandpass';
+    this.droneAirFilter.frequency.value = 1046;
+    this.droneAirFilter.Q.value = 3.6;
+    const droneAirGain = this.ctx.createGain();
+    droneAirGain.gain.value = 0.011;
+    droneAir.connect(this.droneAirFilter);
+    this.droneAirFilter.connect(droneAirGain);
+    droneAirGain.connect(this.fluteBus);
+
+    this.droneOsc1.start();
+    this.droneOsc2.start();
+    breathLfo.start();
+    droneAir.start();
+    this.fluteTimer = 1.6;
+    this.flutePhraseIdx = 0;
+
     this.ready = true;
   },
 
@@ -204,6 +261,7 @@ export const SFX = {
     this.muted = !this.muted;
     if (this.master) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.65, this.ctx.currentTime, 0.04);
     if (this.ambGain) this.ambGain.gain.setTargetAtTime(this.muted ? 0 : 0.22, this.ctx.currentTime, 0.06);
+    if (this.fluteBus) this.fluteBus.gain.setTargetAtTime((this.muted || this.musicMuted) ? 0 : 0.42, this.ctx.currentTime, 0.12);
   },
 
   toggleMusic() {
@@ -211,6 +269,7 @@ export const SFX = {
     this.musicMuted = !this.musicMuted;
     try { localStorage.setItem('capy_music_muted', this.musicMuted ? '1' : '0'); } catch {}
     if (this.mGain) this.mGain.gain.setTargetAtTime(this.musicMuted ? 0 : 0.09, this.ctx.currentTime, 0.08);
+    if (this.fluteBus) this.fluteBus.gain.setTargetAtTime((this.muted || this.musicMuted) ? 0 : 0.42, this.ctx.currentTime, 0.12);
   },
 
   cycleJukeboxMode() {
@@ -625,6 +684,111 @@ export const SFX = {
     return undefined;
   },
 
+  playDroneFluteNote(freq, dur = 1.9, vol = 0.068, wait = 0, graceFrom = 0) {
+    if (!this.ready || this.muted || this.musicMuted || !this.fluteBus) return;
+    if (!Number.isFinite(freq) || freq <= 0) return;
+    const now = this.ctx.currentTime;
+    const t = now + Math.max(0, wait);
+    const f = Math.max(196, Math.min(1480, freq));
+
+    // Warm hollow bamboo flute fundamental + delicate 2nd-harmonic overtone
+    const o1 = this.ctx.createOscillator();
+    o1.type = 'sine';
+    const o2 = this.ctx.createOscillator();
+    o2.type = 'triangle';
+    if (graceFrom > 0) {
+      o1.frequency.setValueAtTime(graceFrom, t);
+      o1.frequency.exponentialRampToValueAtTime(f, t + 0.14);
+      o2.frequency.setValueAtTime(graceFrom * 2, t);
+      o2.frequency.exponentialRampToValueAtTime(f * 2, t + 0.14);
+    } else {
+      o1.frequency.setValueAtTime(f, t);
+      o2.frequency.setValueAtTime(f * 2, t);
+    }
+
+    // Gentle human flute vibrato fading in during sustained hold
+    const vib = this.ctx.createOscillator();
+    vib.type = 'sine';
+    vib.frequency.value = 4.6 + Math.random() * 0.7;
+    const vibGain = this.ctx.createGain();
+    vibGain.gain.setValueAtTime(0.0001, t);
+    vibGain.gain.linearRampToValueAtTime(f * 0.0055, t + Math.min(0.65, dur * 0.45));
+    vib.connect(vibGain);
+    vibGain.connect(o1.frequency);
+
+    const o2Gain = this.ctx.createGain();
+    o2Gain.gain.value = 0.16;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = f * 2.3;
+    const env = this.ctx.createGain();
+    env.gain.setValueAtTime(0.0004, t);
+    env.gain.linearRampToValueAtTime(vol, t + Math.min(0.32, dur * 0.28));
+    env.gain.setTargetAtTime(vol * 0.62, t + Math.min(0.55, dur * 0.45), dur * 0.32);
+    env.gain.exponentialRampToValueAtTime(0.0004, t + dur);
+
+    o1.connect(lp);
+    o2.connect(o2Gain);
+    o2Gain.connect(lp);
+    lp.connect(env);
+    env.connect(this.fluteBus);
+
+    // Subtle airy breath-chiff onset for authentic wooden flute warmth
+    if (this.ambNoiseBuf) {
+      const br = this.ctx.createBufferSource();
+      br.buffer = this.ambNoiseBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = Math.min(3400, f * 2.1);
+      bp.Q.value = 5.5;
+      const bg = this.ctx.createGain();
+      bg.gain.setValueAtTime(0.0004, t);
+      bg.gain.linearRampToValueAtTime(vol * 0.34, t + 0.09);
+      bg.gain.exponentialRampToValueAtTime(0.0003, t + Math.min(0.45, dur * 0.45));
+      br.connect(bp);
+      bp.connect(bg);
+      bg.connect(this.fluteBus);
+      br.start(t, Math.random() * 1.5, Math.min(0.5, dur));
+    }
+
+    o1.onended = () => { try { o1.disconnect(); o2.disconnect(); vib.disconnect(); lp.disconnect(); env.disconnect(); } catch {} };
+    o1.start(t); o2.start(t); vib.start(t);
+    o1.stop(t + dur + 0.05); o2.stop(t + dur + 0.05); vib.stop(t + dur + 0.05);
+  },
+
+  _updateDroneFlute(dt, mode) {
+    if (!this.ready || !this.droneOsc1 || !this.droneOsc2) return;
+    const now = this.ctx.currentTime;
+    const sc = BIOME_SCALES[mode] || BIOME_SCALES.hub;
+    // Tune continuous airy drone to the biome's peaceful open-fifth root
+    const rootHz = clamp(sc[0] * 0.5, 196, 330);
+    this.droneOsc1.frequency.setTargetAtTime(rootHz, now, 1.4);
+    this.droneOsc2.frequency.setTargetAtTime(rootHz * 1.5, now, 1.4);
+    if (this.droneAirFilter) this.droneAirFilter.frequency.setTargetAtTime(rootHz * 4.0, now, 1.4);
+
+    if (this.muted || this.musicMuted) return;
+    this.fluteTimer = (this.fluteTimer ?? 1.8) - dt;
+    if (this.fluteTimer > 0) return;
+
+    // Sparse, light, meditative 2-3 note pentatonic flute phrase with generous breathing pauses!
+    const patterns = [
+      [[0, 1.85], [2, 1.55], [4, 2.35]],
+      [[4, 1.65], [2, 1.45], [0, 2.55]],
+      [[2, 1.75], [3, 1.35], [5, 2.40]],
+      [[5, 1.80], [4, 1.50], [2, 2.30]]
+    ];
+    const pat = patterns[(this.flutePhraseIdx++) % patterns.length];
+    let offset = 0;
+    for (let i = 0; i < pat.length; i++) {
+      const [deg, noteDur] = pat[i];
+      const f = sc[deg % sc.length];
+      const grace = (i === 0 && Math.random() < 0.65) ? f * 0.89 : 0;
+      this.playDroneFluteNote(f, noteDur, i === pat.length - 1 ? 0.062 : 0.052, offset, grace);
+      offset += noteDur * 0.68;
+    }
+    this.fluteTimer = offset + rand(3.0, 5.8);
+  },
+
   update(dt, biome) {
     const mode = biome === 'arcade'
       ? 'arcade'
@@ -632,6 +796,7 @@ export const SFX = {
     this.currentTheme = mode || 'hub';
     if (!this.ready) return;
     this._updateAmbient(dt, biome || this.currentTheme);
+    this._updateDroneFlute(dt, this.currentTheme);
     if (this.muted || this.musicMuted) return;
     this.timer -= dt;
     if (this.timer > 0) return;

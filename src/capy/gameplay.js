@@ -310,18 +310,21 @@ function syncNpcInteractPrompt(appRef) {
   const spaVis = Boolean(spaProxy?.group?.visible ?? spaProxy?.visible);
   const spPos = spaProxy?.group?.position || spaProxy?.position;
   const dSpa = spaVis && spPos ? dist2(P.x, P.z, spPos.x, spPos.z) : 999;
+  const elliePrompt = appRef.WorldLife?.getElliePrompt?.(appRef) || null;
   const cur = appRef.InteractPrompt;
-  if (hit && hit.d <= dSpa) {
+  if (elliePrompt && (!hit || elliePrompt.dist <= hit.d)) {
+    appRef.InteractPrompt = { ...elliePrompt, key: Input.usingGP ? 'A' : 'F' };
+  } else if (hit && hit.d <= dSpa) {
     const { n, d } = hit;
-    if (!cur || cur._owner === 'npc' || d < (cur.dist ?? 999)) {
+    if (!cur || cur._owner === 'npc' || cur._owner === 'ellie' || d < (cur.dist ?? 999)) {
       const label = n.id === 'mimi' ? 'Open Glam & Friends Closet' : `Talk to ${n.name}`;
       appRef.InteractPrompt = { text: label, key: Input.usingGP ? 'A' : 'F', x: n.x, y: appRef.surfaceY(n.x, n.z) + 2.2, z: n.z, dist: d, _owner: 'npc' };
     }
   } else if (dSpa < 5.5 && spPos) {
-    if (!cur || cur._owner === 'npc' || dSpa < (cur.dist ?? 999)) {
+    if (!cur || cur._owner === 'npc' || cur._owner === 'ellie' || dSpa < (cur.dist ?? 999)) {
       appRef.InteractPrompt = { text: 'Chat with Relaxing Mochi', key: Input.usingGP ? 'A' : 'F', x: spPos.x, y: 2.0, z: spPos.z, dist: dSpa, _owner: 'npc' };
     }
-  } else if (cur?._owner === 'npc' || cur?._owner === 'totem') {
+  } else if (cur?._owner === 'npc' || cur?._owner === 'totem' || cur?._owner === 'ellie') {
     appRef.InteractPrompt = appRef.Challenges?.getNearbyPrompt?.(appRef) || null;
   } else if (!cur) {
     appRef.InteractPrompt = appRef.Challenges?.getNearbyPrompt?.(appRef) || null;
@@ -370,6 +373,7 @@ export function tryInteract(appRef = App) {
   const { G, P, World } = appRef;
   if (!appRef || appRef.state !== 'play' || appRef.Dialog || appRef.Quests?.boardModal || appRef.Arcade?.overlay) return false;
   if (appRef.Capture?.isActive?.()) return Boolean(appRef.Capture.handleInteract(appRef));
+  if (appRef.WorldLife?.interactEllieQuest?.(appRef)) return true;
   if (appRef.Cozy?.handlePriorityInteract?.(appRef)) return true;
   if (appRef.Challenges?.interactNearby?.(appRef)) return true;
   if (appRef.Quests?.interactNearby?.(appRef)) {
@@ -399,6 +403,7 @@ export function tryInteract(appRef = App) {
   return false;
 }
 App.tryInteract = (appRef = App) => tryInteract(appRef);
+App.rescueSquishy = (id, appRef = App) => rescueSquishy(id, appRef);
 App.toggleFloatie = () => App.Cozy?.toggleFloatie?.(App);
 
 export function interactOrJump(appRef = App) {

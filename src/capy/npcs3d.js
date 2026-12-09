@@ -12,6 +12,7 @@ import {
   critterMats, addOutline, onSurf, offset, eulerFacing, fibDirs, pointyEar, buildFaceGeos, bowGeo, featheryGills
 } from './critter-kit.js';
 import { getNpcStoryDialogue, getStoryAct } from './story-lore.js';
+import { createCritterAI, stepCritterAI, SPA_HANGOUT_SPOTS } from './critter-ai.js';
 
 export { getStoryAct };
 
@@ -452,18 +453,22 @@ function createSpaCapyProxy(parentGroup, App) {
     for (const m of skipMeshes) if (m && !App.World.reflectionSkipMeshes.includes(m)) App.World.reflectionSkipMeshes.push(m);
   }
 
+  const startSpot = SPA_HANGOUT_SPOTS[2];
+  const capyAi = createCritterAI('mochi_hangout', startSpot.x, startSpot.z, { kind: 'hangout', speed: 1.65 });
+  inst.group.position.set(startSpot.x, App.surfaceY ? App.surfaceY(startSpot.x, startSpot.z) : 0.4, startSpot.z);
   return {
     group: inst.group, headGroup: inst.headGroup, hatMeshes: inst.hatMeshes, axolotlGills: inst.axolotlGills, skipMeshes,
     get visible() { return inst.group.visible; },
     position: inst.group.position,
-    x: 2.2, z: -2.4, name: App.G?.name || 'Mochi', role: 'Relaxing Spa Guardian',
+    x: startSpot.x, z: startSpot.z, name: App.G?.name || 'Mochi', role: 'Spa Town Hangout Buddy',
     col: '#ffafcc', gill: '#ff5d8f', pitch: 540,
-    syncEq(eq, t) {
+    _ai: capyAi, _prevT: NaN,
+    syncEq(eq, t, anim = 'idle', dt = 0.016) {
       inst.applyCosmetics(eq || App.P?.eq || {}, t);
       const glb = inst.getGlb?.();
       if (glb) {
-        glb.play('idle');
-        glb.update(0.016);
+        glb.play(anim);
+        glb.update(dt);
       }
     }
   };
@@ -488,7 +493,10 @@ export function createNpcs3D(parentGroup, App) {
       ...rig.bodyMesh.children, ...rig.headMesh.children);
     const baseYaw = idx === 0 ? 0 : Math.atan2(-def.x, -def.z);
     rig.group.rotation.y = baseYaw;
-    const entry = { ...def, ...rig, sp: rig.group, eyesMesh: rig.eyesOpen, _yaw: baseYaw, _baseYaw: baseYaw, _prevT: NaN, _glb: null };
+    const npcAi = createCritterAI(def.id, def.x, def.z, { kind: 'npc' });
+    npcAi.yaw = baseYaw;
+    npcAi.gazeYaw = baseYaw;
+    const entry = { ...def, homeX: def.x, homeZ: def.z, ...rig, sp: rig.group, eyesMesh: rig.eyesOpen, _yaw: baseYaw, _baseYaw: baseYaw, _prevT: NaN, _glb: null, _ai: npcAi };
     loadGlbCharacter(`npc_${def.id}`, { castShadow: Math.hypot(def.x, def.z) < 40 }).then(ctrl => {
       entry._glb = ctrl;
       rig.group.add(ctrl.root);
@@ -505,42 +513,68 @@ export function createNpcs3D(parentGroup, App) {
 }
 
 export function updateNpcs3D(t, App) {
-  const { P, G, Dialog, camera, World, state } = App;
+  const { P, G, Dialog, World, state } = App;
+  const npcs = World?.npcs || [];
+  const sqList = World?.squishes3D || [];
+
+  // Build shared peer snapshot so NPCs, Mochi & rescued friends socially chat and avoid bumping
+  const peers = [];
+  for (let i = 0; i < npcs.length; i++) {
+    const n = npcs[i];
+    if (n) peers.push({ id: n.id, x: n.x, z: n.z });
+  }
   const proxy = World?.spaCapyProxy;
+  if (proxy && proxy.group?.visible) {
+    peers.push({ id: 'mochi_hangout', x: proxy.x, z: proxy.z });
+  }
+  for (let i = 0; i < sqList.length; i++) {
+    const s = sqList[i];
+    if (s && s.group?.visible && G?.squishies?.[i]) {
+      peers.push({ id: `sq_${i}`, x: s.x ?? s.group.position.x, z: s.z ?? s.group.position.z });
+    }
+  }
+
+  // 1. Mochi the Capybara Hangout AI (when playing as Ellie or any Squishy, Mochi roams Spa Town Hangout!)
   if (proxy) {
     const showProxy = Boolean(G?.activeChar && G.activeChar !== 'capy' && state !== 'glam' && state !== 'name');
     proxy.group.visible = showProxy;
-    if (showProxy) {
-      proxy.syncEq(P.eq, t);
-      proxy.group.position.y = 0.42 - 0.86 + Math.sin(t * 2.1) * 0.035;
-      proxy.headGroup.rotation.x = 0.06 + Math.sin(t * 1.4) * 0.03;
+    if (showProxy && proxy._ai) {
+      const rawDt = Number.isFinite(proxy._prevT) ? t - proxy._prevT : 0.016;
+      const dt = clamp(rawDt > 0 ? rawDt : 0.016, 0.001, 0.05);
+      proxy._prevT = t;
+      const step = stepCritterAI(proxy._ai, dt, t, App, { peers, name: G?.name || 'Mochi' });
+      proxy.x = step.x;
+      proxy.z = step.z;
+      const gy = App.surfaceY ? App.surfaceY(step.x, step.z) : 0.4;
+      proxy.group.position.set(step.x, gy, step.z);
+      proxy.group.rotation.y = step.yaw;
+      proxy.syncEq(P.eq, t, step.anim, dt);
+      proxy.headGroup.rotation.x = 0.04 + Math.sin(t * 1.6) * 0.03;
     }
   }
-  const npcs = World?.npcs;
-  if (!npcs?.length) return;
+
+  if (!npcs.length) return;
   for (let i = 0; i < npcs.length; i++) {
     const n = npcs[i];
     if (!n.group) continue;
-    if (dist2(P.x, P.z, n.x, n.z) > 165) { n.group.visible = false; continue; }
-    n.group.visible = true;
-    const rawDt = Number.isFinite(n._prevT) ? t - n._prevT : 1;
-    const snap = !Number.isFinite(n._prevT) || Math.abs(rawDt) > 0.4;
+    const rawDt = Number.isFinite(n._prevT) ? t - n._prevT : 0.016;
     const dt = clamp(rawDt > 0 ? rawDt : 0.016, 0.001, 0.05);
     n._prevT = t;
-    n.group.position.set(n.x, App.surfaceY(n.x, n.z), n.z);
 
-    let targetYaw = n._baseYaw;
+    // Step living AI even at medium distance so NPCs move live on the 3D Map Cube too!
     const talking = Dialog?.speaker === n.name;
-    if (dist2(P.x, P.z, n.x, n.z) < 14 || talking) {
-      targetYaw = Math.atan2(P.x - n.x, P.z - n.z);
-      if (talking && camera) {
-        const camYaw = Math.atan2(camera.position.x - n.x, camera.position.z - n.z);
-        const rel = Math.atan2(Math.sin(camYaw - targetYaw), Math.cos(camYaw - targetYaw));
-        targetYaw += clamp(rel * 0.25, -0.26, 0.26);
-      }
+    let anim = talking ? 'happy' : 'idle';
+    if (n._ai && state !== 'glam' && state !== 'name') {
+      const step = stepCritterAI(n._ai, dt, t, App, { peers, name: n.name, talking });
+      n.x = step.x;
+      n.z = step.z;
+      n._yaw = step.yaw;
+      anim = step.anim;
     }
-    const diff = Math.atan2(Math.sin(targetYaw - n._yaw), Math.cos(targetYaw - n._yaw));
-    n._yaw = snap ? targetYaw : n._yaw + diff * clamp(dt * 8, 0, 1);
+
+    if (dist2(P.x, P.z, n.x, n.z) > 165) { n.group.visible = false; continue; }
+    n.group.visible = true;
+    n.group.position.set(n.x, App.surfaceY(n.x, n.z), n.z);
     n.group.rotation.y = n._yaw;
 
     const festMul = (App.Boss?.cured || G?.party) ? 1.32 : 1.0;
@@ -557,7 +591,7 @@ export function updateNpcs3D(t, App) {
     n.eyesClosed.visible = blink;
     n.singMouth.visible = talking && Math.sin(t * 9 + i) > 0.2;
     if (n._glb) {
-      n._glb.play(talking ? 'happy' : 'idle');
+      n._glb.play(anim);
       n._glb.update(dt);
     }
   }

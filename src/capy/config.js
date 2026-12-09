@@ -220,7 +220,8 @@ export const SQUISHIES = [
   { id: 8,  name: 'Starla',        title: 'Mermaid Narwhal Squishy',   sp: 'narwhal', col: '#a0c4ff', acc: '#ff85d0', x: _SQ_COORDS[8].x,  z: _SQ_COORDS[8].z,  q: 'Whoooosh! Riding those Ocean Speed Rings was awesome!' },
   { id: 9,  name: 'Twinkle',       title: 'Pastel Unicorn Squishy',    sp: 'unicorn', col: '#ffccf9', acc: '#ffd166', x: _SQ_COORDS[9].x,  z: _SQ_COORDS[9].z,  q: 'Zoom-sparkle! You dashed through every Beach Hoop!' },
   { id: 10, name: 'Glimmer',       title: 'Amethyst Fox Squishy',      sp: 'fox',     col: '#c77dff', acc: '#72efdd', x: _SQ_COORDS[10].x, z: _SQ_COORDS[10].z, q: 'Your singing made the Crystal Lotuses bloom like stars!' },
-  { id: 11, name: 'Princess Lumi', title: 'Royal Axolotl Squishy',     sp: 'axolotl', col: '#ffafcc', acc: '#ffd166', x: _SQ_COORDS[11].x, z: _SQ_COORDS[11].z, q: 'Hooray!! King Wobble’s hiccups are cured—SPA PARTY TIME!!' }
+  { id: 11, name: 'Princess Lumi', title: 'Royal Axolotl Squishy',     sp: 'axolotl', col: '#ffafcc', acc: '#ffd166', x: _SQ_COORDS[11].x, z: _SQ_COORDS[11].z, q: 'Hooray!! King Wobble’s hiccups are cured—SPA PARTY TIME!!' },
+  { id: 12, name: 'Ellie',         title: 'Velvet Meadow Dik-Dik',     sp: 'dikdik',  col: '#d8a47f', acc: '#f4a261', x: -116,            z: -18,              q: 'Eep-yay!! Thank you for finding my 3 Sweet Clover Blossoms! Let’s prance around Spa Town together!' }
 ];
 
 // ============================================================================
@@ -318,6 +319,12 @@ export const CHAR_SPECS = {
     perkName: 'Royal Aura', perkDesc: 'Amplifies speed, swim, sing radius & magnet!',
     speedMul: 1.10, jumpVel: 15.8, swimSpdMul: 1.30, slideSpd: 33, singR: 24, magnetR: 6.0,
     gait: 'float', submergeY: -0.30, hatOffset: [0, 1.10, 0.0], accent: SQUISHIES[11].acc
+  },
+  sq_12: {
+    id: 'sq_12', sqIndex: 12, name: SQUISHIES[12].name, species: SQUISHIES[12].sp, title: SQUISHIES[12].title,
+    perkName: 'Nimble Meadow Grace', perkDesc: 'Springy dik-dik hops, breezy trot & sweet clover sparkle!',
+    speedMul: 1.15, jumpVel: 16.9, swimSpdMul: 1.04, slideSpd: 32, singR: 17, magnetR: 4.2,
+    gait: 'trot', submergeY: -0.24, hatOffset: [0, 1.075, 0.275], accent: SQUISHIES[12].acc
   }
 };
 
@@ -443,3 +450,45 @@ export const QUEST_BOARDS = BIOME_ENTRIES
     accent: b.accent,
     boardQuests: BOARD_QUEST_CATALOG[b.id] || []
   }));
+
+// Shared clearance helper for ALL Launch Highways (pads + 7 aerial guide rings + overshoot landings),
+// Ocean Speed Rings, Beach Hoops, and Launch Blossoms so trees/crystals/props never block or clip a ring!
+let _travelRingClearPts = null;
+function getTravelRingClearPts() {
+  if (_travelRingClearPts) return _travelRingClearPts;
+  const pts = [];
+  for (const hp of (WORLD_LAYOUT.HIGHWAYS || [])) {
+    const [hx, hz] = hp.hub;
+    const [ox, oz] = hp.out;
+    const dx = ox - hx, dz = oz - hz;
+    const len = Math.hypot(dx, dz) || 1;
+    pts.push([hx, hz, 12], [ox, oz, 12]);
+    pts.push([ox + (dx / len) * 6.5, oz + (dz / len) * 6.5, 9], [hx - (dx / len) * 6.5, hz - (dz / len) * 6.5, 9]);
+    for (let k = 1; k <= 7; k++) {
+      const f = k / 8;
+      pts.push([hx + dx * f, hz + dz * f, 11.5]);
+    }
+  }
+  for (const sr of (WORLD_LAYOUT.SPEED_RINGS || [])) {
+    pts.push([sr[0], sr[1], 10]);
+  }
+  for (const bh of (WORLD_LAYOUT.BEACH_HOOPS || [])) {
+    pts.push([bh.x, bh.z, 9.5]);
+  }
+  for (const lp of (WORLD_LAYOUT.LAUNCH_PADS || WORLD_LAYOUT.PADS || [])) {
+    pts.push([lp.x, lp.z, 9.5]);
+  }
+  _travelRingClearPts = pts;
+  return pts;
+}
+
+export function isNearTravelRing(x, z, extraPad = 0) {
+  const pts = getTravelRingClearPts();
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const r = p[2] + extraPad;
+    const dx = x - p[0], dz = z - p[1];
+    if (dx * dx + dz * dz < r * r) return true;
+  }
+  return false;
+}

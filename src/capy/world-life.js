@@ -4,7 +4,7 @@
 // ============================================================================
 import * as THREE from 'three';
 import {
-  TAU, clamp, lerp, dist2, seeded, WATER_Y, BIOME_DEFS, WORLD_LAYOUT
+  TAU, clamp, lerp, dist2, seeded, WATER_Y, BIOME_DEFS, WORLD_LAYOUT, isNearTravelRing
 } from './config.js';
 import { samplePathMask } from './continent.js';
 import { SFX } from './audio.js';
@@ -60,6 +60,7 @@ function isClearSpot(x, z, app) {
   const y = app.terrainY(x, z);
   if (y < WATER_Y + 0.55) return false;
   if (Math.hypot(x, z) < 38) return false; // keep central Hub Onsen plaza crisp
+  if (isNearTravelRing(x, z, 2.5)) return false; // never block or clip any travel ring or launch pad
   const cp = WORLD_LAYOUT.CARNIVAL_PLAZA;
   if (cp && x >= cp.minX - 6 && x <= cp.maxX + 6 && z >= cp.minZ - 6 && z <= cp.maxZ + 6) return false;
   if (samplePathMask(x, z) > 0.24) return false;
@@ -582,6 +583,95 @@ export function initWorldLife(scene, app) {
   const wildlife = buildAmbientWildlife(scene, app, skipMeshes);
   const glider = buildYuzuGliderMount(scene, skipMeshes);
 
+  // Ellie the Dik-Dik's Unlock Quest ("Ellie's Sweet Clover Search") right west of Spa Town!
+  const ELLIE_POS = { x: -116, z: -18 };
+  const CLOVER_SPOTS = [
+    { x: -102, z: -10 },
+    { x: -128, z: -8 },
+    { x: -120, z: -34 }
+  ];
+  const ellieGroup = new THREE.Group();
+  const ellieRing = new THREE.Mesh(
+    new THREE.TorusGeometry(2.1, 0.09, 8, 32).rotateX(Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: '#ffd166', transparent: true, opacity: 0.78, depthWrite: false })
+  );
+  ellieRing.position.set(ELLIE_POS.x, app.surfaceY(ELLIE_POS.x, ELLIE_POS.z) + 0.16, ELLIE_POS.z);
+  ellieGroup.add(ellieRing);
+
+  const cloverLeafGeo = new THREE.SphereGeometry(0.32, 10, 8);
+  const cloverLeafMat = new THREE.MeshStandardMaterial({ color: '#6ee090', emissive: '#38b000', emissiveIntensity: 0.34, roughness: 0.38 });
+  const cloverCoreMat = new THREE.MeshStandardMaterial({ color: '#ffe57f', emissive: '#ffd166', emissiveIntensity: 0.55, roughness: 0.25 });
+  const cloverMeshes = CLOVER_SPOTS.map((sp, ci) => {
+    const cg = new THREE.Group();
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * TAU + Math.PI / 4;
+      const lf = new THREE.Mesh(cloverLeafGeo, cloverLeafMat);
+      lf.scale.set(1.0, 0.32, 1.0);
+      lf.position.set(Math.cos(a) * 0.28, 0.42, Math.sin(a) * 0.28);
+      cg.add(lf);
+    }
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), cloverCoreMat);
+    core.position.y = 0.72;
+    const halo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.68, 0.045, 6, 20).rotateX(Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: '#ffd166', transparent: true, opacity: 0.75, depthWrite: false })
+    );
+    halo.position.y = 0.22;
+    cg.add(core, halo);
+    const cy = app.surfaceY(sp.x, sp.z);
+    cg.position.set(sp.x, cy, sp.z);
+    ellieGroup.add(cg);
+    return { group: cg, baseY: cy, x: sp.x, z: sp.z, idx: ci };
+  });
+  scene.add(ellieGroup);
+  skipMeshes.push(ellieGroup);
+
+  function getElliePrompt(appRef) {
+    const { G, P } = appRef;
+    if (!G || G.squishies?.[12]) return null;
+    const d = dist2(P.x, P.z, ELLIE_POS.x, ELLIE_POS.z);
+    if (d > 5.8) return null;
+    G.ellieQuest ??= { started: false, clovers: [false, false, false] };
+    const got = (G.ellieQuest.clovers || []).filter(Boolean).length;
+    const label = got >= 3 ? 'Give Sweet Clovers to Ellie!' : (G.ellieQuest.started ? `Talk to Ellie (${got}/3 Clovers)` : 'Meet Ellie the Dik-Dik');
+    return { text: label, x: ELLIE_POS.x, y: appRef.surfaceY(ELLIE_POS.x, ELLIE_POS.z) + 2.0, z: ELLIE_POS.z, dist: d, _owner: 'ellie' };
+  }
+
+  function interactEllieQuest(appRef) {
+    const { G, P } = appRef;
+    if (!G || G.squishies?.[12]) return false;
+    if (dist2(P.x, P.z, ELLIE_POS.x, ELLIE_POS.z) > 5.8) return false;
+    G.ellieQuest ??= { started: false, clovers: [false, false, false] };
+    const got = (G.ellieQuest.clovers || []).filter(Boolean).length;
+    SFX.ui(true);
+    if (got >= 3) {
+      G.pearls = (G.pearls || 0) + 25;
+      addJoy(appRef, 40);
+      burst3D(ELLIE_POS.x, appRef.surfaceY(ELLIE_POS.x, ELLIE_POS.z) + 1.1, ELLIE_POS.z, '#ffd166', 24);
+      burst3D(ELLIE_POS.x, appRef.surfaceY(ELLIE_POS.x, ELLIE_POS.z) + 1.3, ELLIE_POS.z, '#ff9ebb', 16);
+      if (typeof appRef.rescueSquishy === 'function') {
+        const prevForce = appRef._forceInstantRescue;
+        appRef._forceInstantRescue = true;
+        appRef.rescueSquishy(12, appRef);
+        appRef._forceInstantRescue = prevForce;
+      } else {
+        G.squishies[12] = true;
+        SFX.fanfare();
+        appRef.saveGame?.();
+      }
+      appRef.Quests?.pushToast?.('Ellie the Dik-Dik Joined!', 'Play as Ellie in Mimi\'s Pocket Mirror & visit her in Spa Town! (+25 Gems)', '#ffd166', 4.5);
+      return true;
+    }
+    G.ellieQuest.started = true;
+    appRef.saveGame?.();
+    const rem = 3 - got;
+    const line = got === 0
+      ? `Oh, hi there! I'm Ellie the Dik-Dik! I dropped my 3 glowing Sweet Clover Blossoms right around this meadow clearing. Could you help me gather them so I can come play in Spa Town with you?`
+      : `Eep! You already found ${got} of my Sweet Clover Blossoms! Only ${rem} glowing clover${rem === 1 ? '' : 's'} left right around this clearing!`;
+    appRef.say('Ellie', 'Velvet Meadow Dik-Dik', '#d8a47f', '#f4a261', line, 640);
+    return true;
+  }
+
   if (app.World) {
     app.World.reflectionSkipMeshes ??= [];
     app.World.reflectionSkipMeshes.push(...skipMeshes);
@@ -851,9 +941,45 @@ export function initWorldLife(scene, app) {
     } else {
       glider.holder.visible = false;
     }
+
+    // 5. Ellie the Dik-Dik's Sweet Clover Unlock Quest
+    const G = appRef.G;
+    const ellieUnlocked = Boolean(G?.squishies?.[12]);
+    ellieGroup.visible = !ellieUnlocked && dist2(P.x, P.z, ELLIE_POS.x, ELLIE_POS.z) < 160;
+    if (ellieGroup.visible) {
+      G.ellieQuest ??= { started: false, clovers: [false, false, false] };
+      const pulse = 1 + Math.sin(t * 3.4) * 0.10;
+      ellieRing.scale.set(pulse, pulse, 1);
+      ellieRing.rotation.z = t * 0.9;
+      for (let i = 0; i < cloverMeshes.length; i++) {
+        const cm = cloverMeshes[i];
+        const collected = Boolean(G.ellieQuest.clovers?.[i]);
+        cm.group.visible = !collected;
+        if (!collected) {
+          cm.group.position.y = cm.baseY + Math.sin(t * 2.8 + i * 1.4) * 0.14;
+          cm.group.rotation.y = t * 1.5 + i;
+          if (appRef.state === 'play' && dist2(P.x, P.z, cm.x, cm.z) < 2.6) {
+            G.ellieQuest.clovers[i] = true;
+            G.ellieQuest.started = true;
+            G.pearls = (G.pearls || 0) + 5;
+            addJoy(appRef, 12);
+            const gotNow = G.ellieQuest.clovers.filter(Boolean).length;
+            SFX.pearl(gotNow + 2);
+            burst3D(cm.x, cm.baseY + 0.8, cm.z, '#80ed99', 14);
+            burst3D(cm.x, cm.baseY + 0.9, cm.z, '#ffd166', 10);
+            appRef.saveGame?.();
+            appRef.Quests?.pushToast?.(
+              `Sweet Clover ${gotNow}/3 Found!`,
+              gotNow >= 3 ? 'Bring them back to Ellie the Dik-Dik!' : 'Look around Ellie\'s meadow clearing for more!',
+              '#80ed99', 3.0
+            );
+          }
+        }
+      }
+    }
   }
 
-  const api = { update, popSurprisesNear, addAirCombo, onPlayerLand, addJoy, surpriseSpots, ribbons };
+  const api = { update, popSurprisesNear, addAirCombo, onPlayerLand, addJoy, getElliePrompt, interactEllieQuest, surpriseSpots, ribbons };
   app.WorldLife = api;
   return api;
 }

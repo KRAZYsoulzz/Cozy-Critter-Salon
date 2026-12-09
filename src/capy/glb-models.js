@@ -189,6 +189,19 @@ export const SPECIES_COSMETIC_RIGS = {
     snoutBridge: [0, 0.718, 0.400], glassesWrap: false, glassesLensScale: 0.88,
     templeBack: [0.355, 0.735, 0.135],
     mustache: [0, 0.605, 0.466], mustacheScale: 0.60
+  },
+  sq_12_ellie: {
+    boneFace: 'Head', boneHat: 'Head',
+    hatPos: [0.0, 1.075, 0.275], hatScale: 0.56, hatRotX: 0.04,
+    eyeL: [-0.156, 0.888, 0.432], eyeR: [0.156, 0.888, 0.432],
+    eyeNrmL: [-0.46, 0.04, 0.88], eyeNrmR: [0.46, 0.04, 0.88],
+    eyeSize: [0.132, 0.126], eyeCutout: [0.24, 0.23], lashArc: [0.048, 0.042],
+    cheekL: [-0.168, 0.815, 0.425], cheekR: [0.168, 0.815, 0.425],
+    cheekNrmL: [-0.54, -0.05, 0.84], cheekNrmR: [0.54, -0.05, 0.84],
+    cheekSize: [0.118, 0.086], charmScale: 0.72,
+    snoutBridge: [0.0, 0.875, 0.495], glassesWrap: false, glassesLensScale: 0.78,
+    templeBack: [0.205, 0.895, 0.270],
+    mustache: [0.0, 0.780, 0.565], mustacheScale: 0.48
   }
 };
 

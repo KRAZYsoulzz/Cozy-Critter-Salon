@@ -91,7 +91,8 @@ export function createDefaultG() {
     joyPoints: 0,
     totemsCleared: Array(6).fill(false),
     pearls: 6,
-    squishies: Array(12).fill(false),
+    squishies: Array(SQUISHIES.length).fill(false),
+    ellieQuest: { started: false, clovers: [false, false, false] },
     yuzuStatues: Array(10).fill(false),
     owned: {
       fur: ['cocoa', 'pink'],
@@ -120,9 +121,9 @@ export function createDefaultG() {
     waystones: [true, ...Array(10).fill(false)],
     activeChar: 'capy',
     itemStars: {},
-    sqStage: Array(12).fill(0),
-    storyStep: Array(12).fill(0),
-    storyDone: Array(12).fill(false),
+    sqStage: Array(SQUISHIES.length).fill(0),
+    storyStep: Array(SQUISHIES.length).fill(0),
+    storyDone: Array(SQUISHIES.length).fill(false),
     boardQuests: {},
     cavesCleared: Array(6).fill(false),
     minigameStars: {},
@@ -158,15 +159,19 @@ export function migrateSave(raw) {
     merged.tutorialStep = 7;
   }
 
-  merged.squishies = padBoolArray(rawG.squishies, 12, false);
+  merged.squishies = padBoolArray(rawG.squishies, SQUISHIES.length, false);
+  merged.ellieQuest = {
+    started: Boolean(rawG.ellieQuest?.started),
+    clovers: padBoolArray(rawG.ellieQuest?.clovers, 3, false)
+  };
   merged.totemsCleared = padBoolArray(rawG.totemsCleared, 6, false);
   merged.yuzuStatues = padBoolArray(rawG.yuzuStatues, 10, false);
   merged.goldenChests = padBoolArray(rawG.goldenChests, 10, false);
   merged.waystones = padBoolArray(rawG.waystones, 11, true);
   merged.waystones[0] = true;
-  merged.sqStage = padNumArray(rawG.sqStage, 12, 0);
-  merged.storyStep = padNumArray(rawG.storyStep, 12, 0);
-  merged.storyDone = padBoolArray(rawG.storyDone, 12, false);
+  merged.sqStage = padNumArray(rawG.sqStage, SQUISHIES.length, 0);
+  merged.storyStep = padNumArray(rawG.storyStep, SQUISHIES.length, 0);
+  merged.storyDone = padBoolArray(rawG.storyDone, SQUISHIES.length, false);
   merged.cavesCleared = padBoolArray(rawG.cavesCleared, 6, false);
 
   merged.owned = { ...def.owned };
