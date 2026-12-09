@@ -82,8 +82,13 @@ export function createDefaultG() {
     version: 4,
     name: 'Mochi',
     cozy: true,
+    controlFeel: 'cozy',
     guide: true,
     camLock: false,
+    tutorialStep: 0,
+    tutorialDone: false,
+    claimedStamps: [],
+    joyPoints: 0,
     totemsCleared: Array(6).fill(false),
     pearls: 6,
     squishies: Array(12).fill(false),
@@ -138,13 +143,19 @@ export function migrateSave(raw) {
 
   const merged = { ...def };
   const scalarKeys = [
-    'name', 'cozy', 'guide', 'camLock', 'pearls', 'lotus', 'party', 'talkedLottie',
+    'name', 'cozy', 'controlFeel', 'guide', 'camLock', 'tutorialStep', 'tutorialDone', 'joyPoints',
+    'pearls', 'lotus', 'party', 'talkedLottie',
     'swimUnlocked', 'singUnlocked', 'level', 'xp', 'hearts', 'maxHearts',
     'hunger', 'thirst', 'snacks', 'drinks',
     'tokens', 'goldenKey', 'activeChar', 'wishDust', 'pinnedQuest'
   ];
   for (const k of scalarKeys) {
     if (rawG[k] !== undefined) merged[k] = rawG[k];
+  }
+  if (Array.isArray(rawG.claimedStamps)) merged.claimedStamps = [...rawG.claimedStamps];
+  if (rawG.tutorialDone === undefined && (merged.talkedLottie || (Array.isArray(rawG.squishies) && rawG.squishies.some(Boolean)))) {
+    merged.tutorialDone = true;
+    merged.tutorialStep = 7;
   }
 
   merged.squishies = padBoolArray(rawG.squishies, 12, false);
@@ -273,29 +284,29 @@ export const App = {
     const tracked = App.Quests?.getTrackedMission?.(App);
     if (tracked) return tracked;
     const { G, World, Boss } = App;
-    if (!G.talkedLottie && App.sqCount() === 0) return { title: 'Chapter 1: Welcome to Sparkle Springs', desc: 'Talk to Lottie (A / Space) by the Central Hot Spring.', x: WORLD_LAYOUT.NPCS.lottie.x, z: WORLD_LAYOUT.NPCS.lottie.z, prog: '0 / 1' };
-    if (!G.squishies[0]) return { title: 'Chapter 1: First Squishy Rescue!', desc: 'Bounce or Belly-Flop Slam [Ctrl] on the Pink Lotus Pad West of the Spa to reach Mochi!', x: SQUISHIES[0].x, z: SQUISHIES[0].z, prog: '0 / 1' };
+    if (!G.talkedLottie && App.sqCount() === 0) return { title: 'Chapter 1: Welcome to Sparkle Springs', desc: 'Walk over and say hi to Lottie by the Central Hot Spring.', x: WORLD_LAYOUT.NPCS.lottie.x, z: WORLD_LAYOUT.NPCS.lottie.z, prog: '0 / 1' };
+    if (!G.squishies[0]) return { title: 'Chapter 1: First Squishy Rescue!', desc: 'Hop onto the giant Pink Bounce Flower west of the Spa to reach Mochi!', x: SQUISHIES[0].x, z: SQUISHIES[0].z, prog: '0 / 1' };
     if (!App.hasSwim()) {
       const lit = World.ring.filter(p => p.lit).length;
-      if (!G.squishies[1]) return { title: 'Chapter 2: Blossom Rhythm Ring', desc: `Step on each glowing Target Petal in order (${lit}/5) & Jump over the shockwaves!`, x: SQUISHIES[1].x, z: SQUISHIES[1].z, prog: `${lit} / 5` };
+      if (!G.squishies[1]) return { title: 'Chapter 2: Blossom Rhythm Ring', desc: `Step on each glowing Target Petal in order (${lit}/5) & hop the shockwaves!`, x: SQUISHIES[1].x, z: SQUISHIES[1].z, prog: `${lit} / 5` };
       return { title: 'Chapter 2: Meadow Cliff Jumper', desc: 'Bounce up the Meadow Lotus Pads to rescue Puddles & unlock Aqua-Swim!', x: SQUISHIES[2].x, z: SQUISHIES[2].z, prog: `${App.sqCount()} / 3` };
     }
     if (!App.hasSing()) {
-      if (!G.squishies[8]) return { title: 'Chapter 3: Lagoon Reef Run', desc: 'Chain all 3 Ocean Speed Rings in one run & dodge Fizzy Urchins to unseal Starla!', x: SQUISHIES[8].x, z: SQUISHIES[8].z, prog: `${App.sqCount()} / 6` };
+      if (!G.squishies[8]) return { title: 'Chapter 3: Lagoon Reef Run', desc: 'Chain all 3 Golden Speed Rings in one run & dodge Fizzy Urchins to unseal Starla!', x: SQUISHIES[8].x, z: SQUISHIES[8].z, prog: `${App.sqCount()} / 6` };
       if (!G.squishies[9]) {
         const hp = World.hoops.filter(h => h.lit).length;
-        return { title: 'Chapter 3: Tidal Hoop Gauntlet', desc: `Jump through bobbing Hoops & Slide [Shift] under Sweepers in SE Lagoon (${hp}/5)!`, x: SQUISHIES[9].x, z: SQUISHIES[9].z, prog: `${hp} / 5` };
+        return { title: 'Chapter 3: Tidal Hoop Gauntlet', desc: `Jump through bobbing Hoops & Slide under Sweepers in SE Lagoon (${hp}/5)!`, x: SQUISHIES[9].x, z: SQUISHIES[9].z, prog: `${hp} / 5` };
       }
       if (!G.squishies[3]) return { title: 'Chapter 3: Heart Island Swim', desc: 'Swim through all 4 glowing Lily Rings & dodge Spinners around Heart Island to rescue Gummy!', x: SQUISHIES[3].x, z: SQUISHIES[3].z, prog: `${App.sqCount()} / 6` };
       const tads = World.tads.filter(t => t.home).length;
-      return { title: 'Chapter 4: Skittish Glow-Tadpoles', desc: `Catch 3 skittish Tadpoles with Slide [Shift] & weave past Slime Geysers to Pip (${tads}/3)!`, x: WORLD_LAYOUT.NPCS.pip.x, z: WORLD_LAYOUT.NPCS.pip.z, prog: `${tads} / 3` };
+      return { title: 'Chapter 4: Skittish Glow-Tadpoles', desc: `Catch 3 skittish Tadpoles with Dash & guide them back to Pip (${tads}/3)!`, x: WORLD_LAYOUT.NPCS.pip.x, z: WORLD_LAYOUT.NPCS.pip.z, prog: `${tads} / 3` };
     }
-    if (!G.barriers.north) return { title: 'Chapter 5: The Crystal Gate', desc: 'Head North behind the Ryokan & use Sparkle Sing (X / E) to bloom the Crystal Gate!', x: WORLD_LAYOUT.BARRIERS[0].x, z: WORLD_LAYOUT.BARRIERS[0].z, prog: 'Sing (X)' };
+    if (!G.barriers.north) return { title: 'Chapter 5: The Crystal Gate', desc: 'Head North behind the Ryokan & use Sparkle Sing to bloom the Crystal Gate!', x: WORLD_LAYOUT.BARRIERS[0].x, z: WORLD_LAYOUT.BARRIERS[0].z, prog: 'Sing!' };
     if (!G.squishies[10]) {
       const ch = World.chimes.filter(c => c.lit).length;
-      return { title: 'Chapter 5: Harmonic Chime Sequence', desc: `Sing (X / E) at the glowing Target Chime in 1-2-3 order & jump Prism Waves (${ch}/3)!`, x: SQUISHIES[10].x, z: SQUISHIES[10].z, prog: `${ch} / 3` };
+      return { title: 'Chapter 5: Harmonic Chime Sequence', desc: `Use Sparkle Sing at the glowing Target Chime in 1-2-3 order (${ch}/3)!`, x: SQUISHIES[10].x, z: SQUISHIES[10].z, prog: `${ch} / 3` };
     }
-    if (!Boss.cured) return { title: 'Finale: Cure King Wobble!', desc: `Sing (X) at Yuzu Buds & bump 3 Oranges into King Wobble (${Boss.hits}/3)!`, x: WORLD_LAYOUT.BOSS.arenaX, z: WORLD_LAYOUT.BOSS.arenaZ, prog: `${Boss.hits} / 3` };
+    if (!Boss.cured) return { title: 'Finale: Cure King Wobble!', desc: `Sing at Yuzu Buds & bump 3 Golden Yuzus into King Wobble (${Boss.hits}/3)!`, x: WORLD_LAYOUT.BOSS.arenaX, z: WORLD_LAYOUT.BOSS.arenaZ, prog: `${Boss.hits} / 3` };
     if (App.sqCount() < 12) {
       const next = SQUISHIES.find((_s, i) => !G.squishies[i]);
       return { title: 'Post-Game: Find Every Squishy!', desc: `Rescue ${next.name} (${next.title})!`, x: next.x, z: next.z, prog: `${App.sqCount()} / 12` };

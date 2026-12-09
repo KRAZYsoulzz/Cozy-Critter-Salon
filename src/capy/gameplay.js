@@ -457,6 +457,7 @@ function updatePlayerVelocity(dt, appRef) {
   const spaMul = (P.spaBuffT || 0) > 0 ? 1.14 : 1.0;
   const moveInputMag = Math.hypot(Input.mx, Input.my);
   const touchStickMag = Math.hypot(Input.touchMoveX || 0, Input.touchMoveY || 0);
+  const isExplorer = G?.controlFeel === 'explorer';
   const heldSprint = Boolean(Input.SprintHeld() && P.slideT <= 0 && moveInputMag > 0.12);
   const touchAutoSprint = Boolean(!heldSprint && Input.touchMode && P.slideT <= 0 && touchStickMag > 0.90);
   const sprinting = heldSprint || touchAutoSprint;
@@ -464,10 +465,12 @@ function updatePlayerVelocity(dt, appRef) {
   const sprintMul = heldSprint ? 1.38 : (touchAutoSprint ? 1.32 : 1.0);
   const floatieMul = (P.floatieOn && (P.inWater || P.inSpa)) ? 1.38 : 1.0;
   const waterMul = floatieMul > 1 ? floatieMul * (heldSprint ? 1.06 : 1.0) : sprintMul;
-  const glideMul = P.gliding ? 1.15 : 1.0;
-  const slideSpd = (spec.slideSpd || 26) * 1.06 * boost;
-  const swimSpd = 15.2 * (spec.swimSpdMul || 1) * boost * spaMul * waterMul;
-  const walkSpd = 15.0 * (spec.speedMul || 1) * boost * spaMul * sprintMul * glideMul;
+  const lvGliderBonus = 1 + Math.min(8, Math.max(0, (Number(G.level) || 1) - 1)) * 0.025;
+  const glideMul = P.gliding ? (1.16 * lvGliderBonus) : 1.0;
+  const baseWalk = isExplorer ? 18.2 : 15.0;
+  const slideSpd = (spec.slideSpd || 26) * (isExplorer ? 1.12 : 1.04) * boost;
+  const swimSpd = (isExplorer ? 17.4 : 15.2) * (spec.swimSpdMul || 1) * boost * spaMul * waterMul;
+  const walkSpd = baseWalk * (spec.speedMul || 1) * boost * spaMul * sprintMul * glideMul;
   const maxSpd = P.slideT > 0 ? slideSpd : (P.inWater ? swimSpd : walkSpd);
   let tx = moveX * maxSpd, tz = moveZ * maxSpd;
   if (P.slideT > 0 && moveInputMag < 0.2) {
@@ -492,8 +495,9 @@ function updatePlayerVelocity(dt, appRef) {
       appRef.Juice?.slidePuff?.(P.x, P.y, P.z); Input.rumble(0.06, 0.10, 40);
     }
   }
-  // Natural cozy inertia: smooth ramp-up & gentle coast-to-stop (zero twitchy snap!)
-  const accel = P.onWindRibbon ? 5.2 : (P.grounded ? (tMag > 0.4 ? 8.2 : 10.5) : (P.gliding ? 4.8 : 5.8));
+  // Natural cozy inertia: smooth ramp-up & gentle coast-to-stop (adapts to Kid Cozy vs Explorer feel!)
+  const gAccel = isExplorer ? (tMag > 0.4 ? 12.2 : 14.2) : (tMag > 0.4 ? 8.2 : 10.5);
+  const accel = P.onWindRibbon ? 5.2 : (P.grounded ? gAccel : (P.gliding ? 5.0 : 6.0));
   P.vx = lerp(P.vx, tx, clamp(dt * accel, 0, 1));
   P.vz = lerp(P.vz, tz, clamp(dt * accel, 0, 1));
   P.spd = Math.hypot(P.vx, P.vz);
@@ -505,7 +509,8 @@ function updatePlayerVelocity(dt, appRef) {
   } else if (P.spd > 0.85) {
     const targetAng = Math.atan2(P.vz, P.vx);
     const diff = Math.atan2(Math.sin(targetAng - P.ang), Math.cos(targetAng - P.ang));
-    const stepAng = diff * clamp(dt * (P.gliding ? 5.5 : 8.5), 0, 1);
+    const turnK = P.gliding ? 5.5 : (isExplorer ? 11.5 : 8.5);
+    const stepAng = diff * clamp(dt * turnK, 0, 1);
     P.ang += stepAng;
     P.turnRate = stepAng / Math.max(dt, 0.008);
     P.wPh += dt * (P.spd * 0.92);
@@ -622,6 +627,7 @@ function updatePlayerPhysics(dt, appRef) {
     P.sx = 0.72; P.sy = superBounce ? 1.42 : 1.30; SFX.boing(superBounce ? 1.32 : 1.1);
     if (superBounce) appRef.engine?.pulseBloom?.(0.16, 0.30);
     appRef.Quests?.notifyBoardProgress?.('bounce', 1);
+    appRef.WorldLife?.addAirCombo?.(appRef, 'Bounce');
   }
   const jumpHeld = Boolean(Input.keys.Space || Input.gp[0] || Input.vBtns.A);
   if (P._varJump && !P.grounded && P.vy > 3.0 && !jumpHeld) {
@@ -656,7 +662,9 @@ function updatePlayerPhysics(dt, appRef) {
     }
     if (P.slamming) finishBellySlamImpact(appRef, landY);
     else if (P.vy < -8) { P.sx = 1.2; P.sy = 0.82; appRef.Juice?.landPuff?.(P.x, landY, P.z); Input.rumble(0.08, 0.14, 55); }
-    P.y = landY; P.vy = 0; P.grounded = true; P._airDashUsed = false; P._varJump = false; P.coyoteT = 0.22;
+    P.y = landY; P.vy = 0; P.grounded = true; P._airDashUsed = false; P._varJump = false;
+    P.coyoteT = G?.controlFeel === 'explorer' ? 0.18 : 0.24;
+    appRef.WorldLife?.onPlayerLand?.(appRef);
     if ((P.jumpBufT || 0) > 0) performJump(appRef);
   } else {
     P.grounded = false;
@@ -725,7 +733,8 @@ function updateWaterAndBodySpring(dt, appRef) {
 
 function updateSlimesAndPickups(dt, appRef) {
   const { G, P, World } = appRef;
-  const magR = activeSpec(appRef).magnetR || 3.2;
+  const lvBonusMag = Math.min(3.6, Math.max(0, (Number(G.level) || 1) - 1) * 0.30);
+  const magR = (activeSpec(appRef).magnetR || 3.2) + lvBonusMag;
   World.slimes.forEach(s => {
     if (s.w > 0) s.w = Math.max(0, s.w - dt * 3);
     s.mesh.scale.set(1 + Math.sin(s.w * 18) * s.w * 0.25, 1 - Math.sin(s.w * 18) * s.w * 0.25, 1 + Math.sin(s.w * 18) * s.w * 0.25);
@@ -738,6 +747,7 @@ function updateSlimesAndPickups(dt, appRef) {
       SFX.boing(superB ? 1.28 : 1); Input.rumble(0.35, 0.6, 150);
       if (superB) appRef.engine?.pulseBloom?.(0.16, 0.30);
       appRef.Quests?.notifyBoardProgress?.('bounce', 1);
+      appRef.WorldLife?.addAirCombo?.(appRef, 'Lotus Hop');
       if (appRef.Juice?.boingPuff) appRef.Juice.boingPuff(s.x, appRef.terrainY(s.x, s.z) + 0.5, s.z, s.col);
       else burst3D(s.x, appRef.terrainY(s.x, s.z) + 0.8, s.z, s.col, 14);
     }
@@ -827,7 +837,7 @@ function updateLagoonQuests(dt, appRef) {
       const hasV = P.spd > 2.2;
       const hx = hasV ? P.vx / P.spd : Math.cos(P.ang), hz = hasV ? P.vz / P.spd : Math.sin(P.ang);
       P.vx = hx * spd; P.vz = hz * spd; P.speedBoostT = 0.65;
-      if (!r.cd) { r.cd = 1.4; SFX.slide(); burst3D(r.x, WATER_Y + 1, r.z, '#9bf6ff', 10); appRef.Quests?.notifyBoardProgress?.('rings', 1, 'lagoon'); }
+      if (!r.cd) { r.cd = 1.4; SFX.slide(); burst3D(r.x, WATER_Y + 1, r.z, '#9bf6ff', 10); appRef.Quests?.notifyBoardProgress?.('rings', 1, 'lagoon'); appRef.WorldLife?.addAirCombo?.(appRef, 'Speed Ring'); }
     }
   });
   if (G.squishies[9]) return;
@@ -937,10 +947,11 @@ export function updatePlay(dt, appRef = App) {
 
   if (appRef.Quests?.boardModal || appRef.Arcade?.overlay) return;
   if (!appRef.Dialog) {
+    const isExp = appRef.G?.controlFeel === 'explorer';
     const dxDrag = clamp(Input.pointer.dragX, -42, 42);
     const dyDrag = clamp(Input.pointer.dragY, -36, 36);
-    cam.yaw -= (Input.camX * 1.75 * dt) + (dxDrag * 0.0044);
-    cam.pitch = clamp(cam.pitch + (Input.camY * 1.15 * dt) + (dyDrag * 0.0034), 0.14, 0.88);
+    cam.yaw -= (Input.camX * (isExp ? 2.15 : 1.72) * dt) + (dxDrag * (isExp ? 0.0056 : 0.0040));
+    cam.pitch = clamp(cam.pitch + (Input.camY * (isExp ? 1.35 : 1.12) * dt) + (dyDrag * (isExp ? 0.0042 : 0.0032)), 0.14, 0.88);
   }
   updateNeeds(dt, appRef);
   if (appRef.Dialog) { advanceDialog(dt, appRef); return; }

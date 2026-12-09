@@ -192,6 +192,31 @@ function scatterBiomeDressing(scene, app, skipMeshes) {
     castShadow: false, receiveShadow: true, windSway: 0.03, skipBucket: skipMeshes, skipReflection: true
   });
 
+  // 6B. Soft Road-Edge Moss, Cobbles & Fallen Blossoms blending flagstone paths naturally into grass!
+  const pathEdges = [];
+  const roadZones = [
+    [0, 0, 130], [-250, 10, 190], [-740, -190, 180], [-740, 520, 195], [-20, 740, 170]
+  ];
+  for (const [rcx, rcz, rrad] of roadZones) {
+    let peAdded = 0, peTries = 0;
+    while (peAdded < 36 && peTries < 450) {
+      peTries++;
+      const a = rng() * TAU;
+      const rr = (rcx === 0 && rcz === 0 ? 28 : 12) + rng() * rrad;
+      const x = rcx + Math.cos(a) * rr;
+      const z = rcz + Math.sin(a) * rr;
+      const pm = samplePathMask(x, z);
+      if (pm < 0.10 || pm > 0.34) continue; // exact stone-road border!
+      const y = app.terrainY(x, z);
+      if (y < WATER_Y + 0.55) continue;
+      pathEdges.push({ x, y: y - 0.02, z, yaw: rng() * TAU, s: 0.85 + rng() * 0.55 });
+      peAdded++;
+    }
+  }
+  mountInstancedWorldProp(scene, 'prop_path_edge', pathEdges, {
+    castShadow: false, receiveShadow: true, skipBucket: skipMeshes, skipReflection: true
+  });
+
   // 7. Playful Extra Bounce-Mushroom Stepping Courses across open meadows/hills/canyon (18!)
   const bounceCoords = [
     [-168, -42], [-186, -54], [-204, -64],
@@ -564,6 +589,56 @@ export function initWorldLife(scene, app) {
 
   let ribbonChimeCd = 0;
   let ribbonVfxCd = 0;
+  let airCombo = 0;
+  let airComboCd = 0;
+  let radarCd = 0;
+  let wasOnRibbon = false;
+  let showerT = 0;
+
+  function addJoy(appRef, pts = 15) {
+    const G = appRef.G;
+    if (!G) return;
+    G.joyPoints = (Number(G.joyPoints) || 0) + pts;
+    if (G.joyPoints >= 100) {
+      G.joyPoints -= 100;
+      G.pearls = (G.pearls || 0) + 8;
+      showerT = 4.2;
+      SFX.fanfare();
+      const P = appRef.P;
+      if (P) {
+        burst3D(P.x, P.y + 1.6, P.z, '#ff8fab', 16);
+        burst3D(P.x, P.y + 1.8, P.z, '#ffd166', 14);
+        burst3D(P.x, P.y + 2.0, P.z, '#80ffdb', 12);
+      }
+      appRef.Quests?.pushToast?.('Rainbow Petal Shower!', 'Full Cozy Joy! +8 Bonus Sparkle Pearls!', '#ffd166', 3.6);
+      appRef.saveGame?.();
+    }
+  }
+
+  function addAirCombo(appRef, label = 'Sky Hop') {
+    if (airComboCd > 0) return;
+    airComboCd = 0.42;
+    airCombo = Math.min(9, airCombo + 1);
+    SFX.pearl(Math.min(7, airCombo));
+    if (airCombo >= 2) {
+      const P = appRef.P;
+      if (P) burst3D(P.x, P.y + 1.0, P.z, '#80ffdb', 10);
+      appRef.Quests?.pushToast?.(`${label} Combo x${airCombo}!`, 'Keep chaining bounces, ribbons & rings!', '#80ffdb', 1.8);
+    }
+  }
+
+  function onPlayerLand(appRef) {
+    if (airCombo >= 2) {
+      const bonus = Math.min(12, airCombo * 2);
+      appRef.G.pearls = (appRef.G.pearls || 0) + bonus;
+      addJoy(appRef, airCombo * 8);
+      const P = appRef.P;
+      if (P) burst3D(P.x, P.y + 0.8, P.z, '#ffd166', 14);
+      SFX.glam();
+      appRef.Quests?.pushToast?.(`Sky Combo x${airCombo} Landed!`, `+${bonus} Bonus Sparkle Pearls!`, '#ffd166', 2.4);
+    }
+    airCombo = 0;
+  }
 
   function triggerSurprise(s, appRef) {
     if (s.cooldown > 0) return false;
@@ -571,6 +646,7 @@ export function initWorldLife(scene, app) {
     s.bounceT = 0.65;
     appRef.G.pearls += 3;
     appRef.Quests?.awardXp?.(12, 'surprise');
+    addJoy(appRef, 22);
     SFX.pearl(4);
     SFX.glam();
     burst3D(s.x, s.y + 0.9, s.z, s.col, 16);
@@ -596,6 +672,21 @@ export function initWorldLife(scene, app) {
     wildlife.bTime.value = t;
     ribbonChimeCd = Math.max(0, ribbonChimeCd - dt);
     ribbonVfxCd = Math.max(0, ribbonVfxCd - dt);
+    airComboCd = Math.max(0, airComboCd - dt);
+    radarCd = Math.max(0, radarCd - dt);
+
+    // Rainbow Petal Shower particle celebration when Cozy Joy hits 100!
+    if (showerT > 0 && P) {
+      showerT = Math.max(0, showerT - dt);
+      if (Math.random() < dt * 24) {
+        const cols = ['#ff8fab', '#ffd166', '#80ffdb', '#c77dff', '#9bf6ff'];
+        spawnParticle3D(
+          P.x + (Math.random() - 0.5) * 9, P.y + 5.5 + Math.random() * 2.5, P.z + (Math.random() - 0.5) * 9,
+          (Math.random() - 0.5) * 1.4, -1.6 - Math.random() * 1.2, (Math.random() - 0.5) * 1.4,
+          cols[Math.floor(Math.random() * cols.length)], 1.2
+        );
+      }
+    }
 
     // 1. Wind-Ribbon Slipstream Boost Check (glides Capy smoothly along open-world breeze currents!)
     let onRibbon = false;
@@ -627,7 +718,26 @@ export function initWorldLife(scene, app) {
         if (onRibbon) break;
       }
     }
+    if (onRibbon && !wasOnRibbon) addAirCombo(appRef, 'Wind Surf');
+    wasOnRibbon = onRibbon;
     P.onWindRibbon = onRibbon;
+
+    // Sparkle Radar Ping when Capy Sings: hints nearest hidden Sparkle Surprise within 135m!
+    if ((P.singT || 0) > 0.35 && radarCd <= 0 && appRef.state === 'play') {
+      radarCd = 5.5;
+      let near = null, nearD = 135;
+      for (const s of surpriseSpots) {
+        if (s.cooldown > 0) continue;
+        const d = dist2(P.x, P.z, s.x, s.z);
+        if (d > 6 && d < nearD) { nearD = d; near = s; }
+      }
+      if (near) {
+        const ang = Math.atan2(near.x - P.x, -(near.z - P.z));
+        const dirs = ['North', 'Northeast', 'East', 'Southeast', 'South', 'Southwest', 'West', 'Northwest'];
+        const dir = dirs[Math.round(((ang + TAU) % TAU) / (TAU / 8)) % 8];
+        appRef.Quests?.pushToast?.('Sparkle Radar Chime!', `Hidden Sparkle Surprise ~${Math.round(nearD)}m ${dir}!`, '#ffd166', 2.8);
+      }
+    }
 
     // 2. Pop-Up Sparkle Surprises animation & auto-pop on dash/sing/touch!
     const singing = (P.singT || 0) > 0.05;
@@ -743,7 +853,7 @@ export function initWorldLife(scene, app) {
     }
   }
 
-  const api = { update, popSurprisesNear, surpriseSpots, ribbons };
+  const api = { update, popSurprisesNear, addAirCombo, onPlayerLand, addJoy, surpriseSpots, ribbons };
   app.WorldLife = api;
   return api;
 }

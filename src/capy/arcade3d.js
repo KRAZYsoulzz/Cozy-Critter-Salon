@@ -705,6 +705,7 @@ function buildChoirPuzzle(scene, app) {
     const mesh = new THREE.Mesh(cryGeo, mat);
     mesh.position.set(px, py, pz);
     mesh.castShadow = false;
+    attachGlbToHost(mesh, 'prop_choir_pillar', { scale: 1.0, castShadow: true, emissive: col, emissiveIntensity: 0.16 });
     group.add(mesh);
     return { idx, x: px, z: pz, y: py, col, mesh, mat, glow: 0 };
   });

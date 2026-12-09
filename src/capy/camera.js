@@ -329,11 +329,15 @@ function updatePlayCamera(dt, snap, appRef) {
     if (st.recenterT <= 0 && Math.abs(shortestAngleDiff(st.recenterTargetYaw, cam.yaw)) < 0.02) {
       cam.yaw = st.recenterTargetYaw;
     }
-  } else if (!fwdLock && !modalOpen && st.manualOrbitT <= 0 && spd > 4.5 && Math.abs(Input.mx) > 0.22 && Input.my <= 0.35) {
-    // Calm, steady auto-follow behind sustained steering (never whips on small corrections!)
-    const targetYaw = -(P.ang || 0) - Math.PI / 2;
-    const followRate = Input.touchMode ? 0.95 : 0.62;
-    cam.yaw += shortestAngleDiff(targetYaw, cam.yaw) * clamp(followRate * dt, 0, 1);
+  } else if (!fwdLock && !modalOpen && st.manualOrbitT <= 0 && spd > 4.2 && Input.my <= 0.35) {
+    // Helpful gentle 1-thumb camera auto-follow (stronger in Kid Cozy mode so kids always see straight ahead!)
+    const isKidCozy = appRef.G?.controlFeel !== 'explorer';
+    const steering = Math.abs(Input.mx) > 0.16;
+    if (steering || (isKidCozy && spd > 6.5)) {
+      const targetYaw = -(P.ang || 0) - Math.PI / 2;
+      const followRate = Input.touchMode ? (isKidCozy ? 1.20 : 0.88) : (isKidCozy ? 0.78 : 0.55);
+      cam.yaw += shortestAngleDiff(targetYaw, cam.yaw) * clamp(followRate * dt, 0, 1);
+    }
   }
 
   const aheadMag = spd > 0.35 ? clamp(spd / 16, 0, 1) * 1.25 : 0;

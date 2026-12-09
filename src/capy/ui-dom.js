@@ -30,22 +30,23 @@ const GLAM_TAB_META = {
   hat:     { label: 'Hats',    icon: 'hat' },
   trail:   { label: 'Trails',  icon: 'trail' }
 };
-const PAUSE_TABS = ['map', 'quests', 'collection', 'settings'];
+const PAUSE_TABS = ['map', 'passport', 'quests', 'collection', 'settings'];
 const PAUSE_TAB_META = {
-  map:        { label: 'World Map',          icon: 'map' },
-  quests:     { label: 'Quests & Stories',   icon: 'questBang' },
-  collection: { label: 'Collection',         icon: 'trophy' },
+  map:        { label: 'World Map',           icon: 'map' },
+  passport:   { label: 'Explorer Passport',   icon: 'star' },
+  quests:     { label: 'Quests & Stories',    icon: 'questBang' },
+  collection: { label: 'Collection',          icon: 'trophy' },
   settings:   { label: 'Settings & Controls', icon: 'settings' }
 };
 const CONTROLS_LIST = [
   { key: 'WASD / Arrows', action: 'Move' },
-  { key: 'Space',         action: 'Jump' },
+  { key: 'Space (Hold Air)', action: 'Jump & Yuzu Leaf Glider' },
   { key: 'F',             action: 'Talk / Interact' },
-  { key: 'Shift',         action: 'Hold Sprint / Tap Dash' },
-  { key: 'E',             action: 'Sparkle Sing' },
+  { key: 'Shift',         action: 'Sprint / Dash / Snow Sled' },
+  { key: 'E',             action: 'Sparkle Sing & Radar' },
   { key: 'Drag (L / R)',  action: 'Orbit Camera' },
   { key: 'R',             action: 'Center Camera' },
-  { key: 'M',             action: 'World Map' },
+  { key: 'M',             action: 'World Map & Passport' },
   { key: 'Q',             action: 'Makeover Closet' },
   { key: 'T',             action: 'Sky Time of Day' },
   { key: 'G',             action: 'Yuzu Swim Floatie' },
@@ -368,6 +369,7 @@ function createContainers(root) {
     '  <div class="hud-left-col"></div>',
     '  <div class="hud-center-col">',
     '    <div class="biome-banner" aria-hidden="true"></div>',
+    '    <div class="tutorial-coach glass-surface is-hidden" data-ui-interactive="1"></div>',
     '    <div class="hud-minigame glass-surface is-hidden"></div>',
     '    <div class="toast-stack"></div>',
     '  </div>',
@@ -383,6 +385,7 @@ function createContainers(root) {
   els.labelLayer = els.hud.querySelector('.world-labels-layer');
   els.hudLeft = els.hud.querySelector('.hud-left-col');
   els.biomeBanner = els.hud.querySelector('.biome-banner');
+  els.tutorialCoach = els.hud.querySelector('.tutorial-coach');
   els.toastStack = els.hud.querySelector('.toast-stack');
   els.quickBtns = els.hud.querySelector('.quick-btn-row');
   els.objectiveWhisper = els.hud.querySelector('.objective-whisper');
@@ -600,6 +603,7 @@ function startAdventure(ui, app) {
   P.lastSafePos = { x: P.x, y: P.y, z: P.z };
   SFX.fanfare();
   Input.rumble(0.3, 0.5, 220);
+  app.Tutorial?.start?.(app);
   app.saveGame();
   app.state = 'play';
   app.say(
@@ -607,7 +611,7 @@ function startAdventure(ui, app) {
     'Spa Guardian Axolotl',
     '#ffafcc',
     '#ff5d8f',
-    `Hi ${G.name}! Welcome to Sparkle Springs 3D! Follow the Golden Sky-Beam & Compass to explore 11 biomes, or visit Mimi's Pink Tent to the West for a Makeover!`,
+    `Hi ${G.name}! Welcome to Sparkle Springs 3D! Let's try a few quick moves right here in Spa Town — follow the golden guide at the top, or visit Mimi's Rose Pavilion to the West for a Makeover!`,
     540
   );
 }
@@ -1053,6 +1057,25 @@ function syncHudHeroAndMission(ui, dt, app) {
         '<div class="biome-banner-rule"></div>',
         `<div class="biome-banner-sub">${clean(bInfo.subtitle)}</div>`
       ].join('');
+    }
+  }
+
+  // Compact Interactive Tutorial Coach Pill (only visible while hands-on tutorial is active!)
+  const tut = app.state === 'play' && !app.Dialog ? app.Tutorial?.getCard?.(app) : null;
+  const tutKey = tut ? `${tut.idx}|${tut.title}|${tut.hint}|${tut.badge}` : 'off';
+  if (ui.keys.tutorial !== tutKey) {
+    ui.keys.tutorial = tutKey;
+    ui.els.tutorialCoach.classList.toggle('is-hidden', !tut);
+    if (tut) {
+      const dots = Array.from({ length: tut.total }, (_, i) =>
+        `<span class="tut-dot${i < tut.idx ? ' is-done' : (i === tut.idx ? ' is-now' : '')}"></span>`
+      ).join('');
+      ui.els.tutorialCoach.innerHTML = [
+        `<div class="tut-top"><span class="tut-title">${clean(tut.title)}</span><span class="tut-dots">${dots}</span><button type="button" tabindex="-1" class="tut-skip" data-ui-interactive="1" data-act="skipTutorial">Skip</button></div>`,
+        `<div class="tut-body"><span class="tut-hint">${clean(tut.hint)}</span><span class="tut-badge">${clean(tut.badge)}</span></div>`
+      ].join('');
+    } else {
+      ui.els.tutorialCoach.innerHTML = '';
     }
   }
 
@@ -1734,7 +1757,33 @@ function buildPauseBodyHtml(ui, app) {
       const isSel = i === selIdx;
       return btn('selectBiome', `${iconSvg(bmLit ? 'waystone' : 'lock', { size: 14 })}<span>${clean(bm.name)} · Lv.${bm.recLevel}</span>`, isSel ? 'primary sm' : (bmLit ? 'mint sm' : 'ghost sm'), `data-idx="${i}"`);
     }).join('');
-    return `<div class="map-layout"><div class="map-canvas-wrap">${buildWorldSvg(ui, app)}</div><div class="waystone-list">${inspector}<div class="section-heading">11-Biome Atlas (${(G.waystones || []).filter(Boolean).length}/11 Lit)</div>${wsButtons}</div></div>`;
+    return `<div class="map-layout"><div class="map-canvas-wrap">${buildWorldSvg(ui, app)}</div><div class="waystone-list">${btn('warpHome', `${iconSvg('waystone', { size: 14 })}<span>Warp Home · Spa Town</span>`, 'gold sm pill')}${inspector}<div class="section-heading">11-Biome Atlas (${(G.waystones || []).filter(Boolean).length}/11 Lit)</div>${wsButtons}</div></div>`;
+  }
+  if (tab === 'passport') {
+    const claimed = new Set(G.claimedStamps || []);
+    const stampCards = BIOME_LIST.map((bm, i) => {
+      const wsLit = Boolean(G.waystones?.[i]);
+      const nearSq = SQUISHIES.map((sq, idx) => ({ sq, idx })).filter(x => Math.hypot(x.sq.x - bm.center[0], x.sq.z - bm.center[1]) < 215);
+      const gotSq = nearSq.filter(x => G.squishies?.[x.idx]).length;
+      const gotDuck = Boolean(G.ducklingsFound?.[i]);
+      const gotLore = Boolean(G.loreFound?.[i]);
+      const totalPts = 1 + nearSq.length + 1 + 1;
+      const earnedPts = (wsLit ? 1 : 0) + gotSq + (gotDuck ? 1 : 0) + (gotLore ? 1 : 0);
+      const pct = Math.round((earnedPts / Math.max(1, totalPts)) * 100);
+      const canClaim = pct >= 50 && !claimed.has(bm.id);
+      const isClaimed = claimed.has(bm.id);
+      return `<div class="info-tile passport-card${isClaimed ? ' is-stamped' : ''}" style="border-top:3px solid ${esc(bm.accent)}">` +
+        `<div class="passport-head"><div><strong>${clean(bm.name)}</strong><div class="passport-sub">${clean(bm.subtitle)}</div></div>` +
+        `<img class="passport-seal${isClaimed || pct >= 50 ? ' is-lit' : ''}" src="./assets/capy/textures/passport_stamp.jpg" alt="Biome Stamp" /></div>` +
+        `<div class="passport-bar"><div class="passport-fill" style="width:${pct}%;background:${esc(bm.accent)}"></div></div>` +
+        `<div class="row-between"><span class="tnum" style="font-size:12px">Waystone ${wsLit ? '✓' : '·'} · Friends ${gotSq}/${nearSq.length} · Duck ${gotDuck ? '✓' : '·'} · Lore ${gotLore ? '✓' : '·'}</span>` +
+        `${canClaim ? btn('claimStamp', '+20 Pearls', 'gold sm pill', `data-bid="${esc(bm.id)}"`) : `<span class="ui-badge ${isClaimed ? 'mint' : ''}">${isClaimed ? 'Stamped ✓' : `${pct}%`}</span>`}</div>` +
+        `</div>`;
+    }).join('');
+    const joyPct = clamp(Math.round(Number(G.joyPoints) || 0), 0, 100);
+    return `<div class="info-tile"><div class="row-between"><strong>Explorer Passport · ${claimed.size}/${BIOME_LIST.length} Biome Stamps</strong><span class="ui-badge gold tnum">Cozy Joy ${joyPct}% · Next Rainbow Shower</span></div>` +
+      `<span>Explore all 11 biomes! Hit 50%+ in any biome to stamp your Passport for +20 Pearls &amp; +1 Arcade Token!</span></div>` +
+      `<div class="passport-grid">${stampCards}</div>`;
   }
   if (tab === 'quests') {
     const miss = app.getCurrentMission();
@@ -1782,10 +1831,10 @@ function buildPauseBodyHtml(ui, app) {
       { key: 'Left Thumb', action: 'Move (Push Far to Sprint)' },
       { key: 'Right Swipe', action: 'Orbit Camera' },
       { key: '2-Finger Pinch', action: 'Zoom Camera' },
-      { key: 'Jump / Catch', action: 'Hop & Harmony Catch' },
+      { key: 'Jump (Hold Air)', action: 'Hop & Yuzu Leaf Glider' },
       { key: 'Glowing Action', action: 'Talk / Fish / Photo / Sit' },
-      { key: 'Dash / Slam', action: 'Slide Dash & Air Slam' },
-      { key: 'Sing', action: 'Sparkle Sing' },
+      { key: 'Dash / Slam', action: 'Dash / Snow Sled / Slam' },
+      { key: 'Sing', action: 'Sparkle Sing & Radar' },
       { key: 'Float', action: 'Yuzu Swim Ring (Water)' },
       { key: 'Sun / Moon', action: 'Switch Sky Time' }
     ].map(c => `<div class="ctrl-guide-item"><span>${clean(c.action)}</span><span class="ctrl-guide-key">${clean(c.key)}</span></div>`).join('')
@@ -1804,6 +1853,8 @@ function buildPauseBodyHtml(ui, app) {
     `  <div class="info-tile"><strong>All Audio (SFX + Music)</strong>${btn('toggleSound', SFX.muted ? 'Sound: Muted' : 'Sound: On', SFX.muted ? 'ghost sm' : 'mint sm')}</div>`,
     `  <div class="info-tile"><strong>Background Music</strong>${btn('toggleMusic', SFX.musicMuted ? 'Music: Off' : 'Music: On', SFX.musicMuted ? 'ghost sm' : 'mint sm')}</div>`,
     `  <div class="info-tile"><strong>Guide Arrow &amp; Beam</strong>${btn('toggleGuide', G.guide ? 'Guide: On' : 'Guide: Off', G.guide ? 'mint sm' : 'ghost sm')}</div>`,
+    `  <div class="info-tile"><strong>Movement Feel</strong>${btn('toggleControlFeel', G.controlFeel === 'explorer' ? 'Feel: Brisk Explorer' : 'Feel: Kid Cozy', G.controlFeel === 'explorer' ? 'sky sm' : 'mint sm')}</div>`,
+    `  <div class="info-tile"><strong>First-Steps Tutorial</strong>${btn('replayTutorial', 'Replay Spa Town Tutorial', 'gold sm')}</div>`,
     `  <div class="info-tile"><strong>Adventure Feel</strong>${btn('toggleCozy', G.cozy ? 'Cozy Mode' : 'Adventure Mode', G.cozy ? 'mint sm' : 'primary sm')}</div>`,
     `  <div class="info-tile"><strong>Camera Stick Invert Y</strong>${btn('toggleInvertCamY', Input.invertCamY ? 'Invert Y: On' : 'Invert Y: Off', Input.invertCamY ? 'mint sm' : 'ghost sm')}</div>`,
     `  <div class="info-tile"><strong>Camera Stick Invert X</strong>${btn('toggleInvertCamX', Input.invertCamX ? 'Invert X: On' : 'Invert X: Off', Input.invertCamX ? 'mint sm' : 'ghost sm')}</div>`,
@@ -1821,7 +1872,7 @@ function syncPause(ui, app) {
   const { G, P } = app;
   const touch = isTouchHudActive(app);
   const pinKey = G.mapPin ? `${Math.round(G.mapPin.x)},${Math.round(G.mapPin.z)}` : '';
-  const key = `${touch}|${app.touchModePref || 'auto'}|${ui.pauseTab}|${ui.selectedBiome ?? 0}|${pinKey}|${Math.round(P.x)}|${Math.round(P.z)}|${Math.round((P.ang || 0) * 10)}|${G.waystones?.join('')}|${G.cavesCleared?.join('')}|${G.totemsCleared?.join('')}|${G.goldenChests?.join('')}|${G.squishies?.join('')}|${G.pinnedQuest}|${G.gachaOwned?.length}|${G.wishDust}|${G.loreFound?.filter(Boolean).length || 0}|${G.photosFound?.filter(Boolean).length || 0}|${G.fishCaught?.filter(Boolean).length || 0}|${G.ducklingsFound?.filter(Boolean).length || 0}|${app.timeOfDay || app.Atmosphere?.timeOfDay || ''}|${app.quality.mode}|${app.quality.tier}|${SFX.muted}|${SFX.musicMuted}|${Input.gpConnected}|${Input.invertCamY}|${Input.invertCamX}|${G.guide}|${G.cozy}|${Boolean(app.cam.forwardLock)}`;
+  const key = `${touch}|${app.touchModePref || 'auto'}|${ui.pauseTab}|${ui.selectedBiome ?? 0}|${pinKey}|${Math.round(P.x)}|${Math.round(P.z)}|${Math.round((P.ang || 0) * 10)}|${G.waystones?.join('')}|${G.cavesCleared?.join('')}|${G.totemsCleared?.join('')}|${G.goldenChests?.join('')}|${G.squishies?.join('')}|${G.pinnedQuest}|${G.gachaOwned?.length}|${G.wishDust}|${G.loreFound?.filter(Boolean).length || 0}|${G.photosFound?.filter(Boolean).length || 0}|${G.fishCaught?.filter(Boolean).length || 0}|${G.ducklingsFound?.filter(Boolean).length || 0}|${G.claimedStamps?.length || 0}|${Math.floor(G.joyPoints || 0)}|${G.controlFeel || 'cozy'}|${app.timeOfDay || app.Atmosphere?.timeOfDay || ''}|${app.quality.mode}|${app.quality.tier}|${SFX.muted}|${SFX.musicMuted}|${Input.gpConnected}|${Input.invertCamY}|${Input.invertCamX}|${G.guide}|${G.cozy}|${Boolean(app.cam.forwardLock)}`;
   if (ui.keys.pause !== key) {
     ui.keys.pause = key;
     const tabsHtml = PAUSE_TABS.map((tId, i) => btn('pauseTab', `${iconSvg(PAUSE_TAB_META[tId].icon, { size: 15 })}<span>${PAUSE_TAB_META[tId].label}</span>`, i === ui.pauseTab ? 'primary sm pill' : 'ghost sm pill', `data-tab="${i}"`)).join('');
@@ -2058,9 +2109,36 @@ function bindActions(ui, app) {
     diffStart: () => startAdventure(ui, app),
     openGlam: () => { ui.showControlsCard = false; SFX.glam(); app.state = 'glam'; },
     openMap: () => { ui.showControlsCard = false; ui.pauseTab = 0; SFX.ui(true); app.state = 'pause'; },
-    openQuests: () => { ui.showControlsCard = false; ui.pauseTab = 1; SFX.ui(true); app.state = 'pause'; },
-    openSettings: () => { ui.showControlsCard = false; ui.pauseTab = 3; SFX.ui(true); app.state = 'pause'; },
+    openPassport: () => { ui.showControlsCard = false; ui.pauseTab = 1; SFX.ui(true); app.state = 'pause'; },
+    openQuests: () => { ui.showControlsCard = false; ui.pauseTab = 2; SFX.ui(true); app.state = 'pause'; },
+    openSettings: () => { ui.showControlsCard = false; ui.pauseTab = 4; SFX.ui(true); app.state = 'pause'; },
     openPause: () => { ui.showControlsCard = false; SFX.ui(true); app.state = 'pause'; },
+    skipTutorial: () => { app.Tutorial?.skip?.(app); },
+    replayTutorial: () => {
+      app.Tutorial?.start?.(app);
+      triggerFastTravel(ui, app, 0);
+      SFX.glam();
+    },
+    warpHome: () => { triggerFastTravel(ui, app, 0); },
+    toggleControlFeel: () => {
+      app.G.controlFeel = app.G.controlFeel === 'explorer' ? 'cozy' : 'explorer';
+      SFX.ui(true);
+      app.saveGame();
+      pushToast(ui, { title: app.G.controlFeel === 'explorer' ? 'Brisk Explorer Feel' : 'Kid Cozy Feel Active', sub: app.G.controlFeel === 'explorer' ? 'Faster running & snappier turns' : 'Smooth gentle pace & 1-thumb camera assist', icon: 'star', tone: 'mint' });
+    },
+    claimStamp: (d) => {
+      const bid = d.bid;
+      if (!bid) return;
+      app.G.claimedStamps ??= [];
+      if (app.G.claimedStamps.includes(bid)) return;
+      app.G.claimedStamps.push(bid);
+      app.G.pearls = (app.G.pearls || 0) + 20;
+      app.G.tokens = (app.G.tokens || 0) + 1;
+      app.WorldLife?.addJoy?.(app, 35);
+      SFX.fanfare();
+      app.saveGame();
+      pushToast(ui, { title: 'Biome Passport Stamped!', sub: '+20 Pearls & +1 Arcade Token!', icon: 'star', tone: 'gold' });
+    },
     glamTab: (d) => setGlamTab(ui, app, Number(d.tab) || 0),
     glamPick: (d) => { ui.glamIdx = Number(d.idx) || 0; applyGlamItem(ui, app, ui.glamTab, ui.glamIdx); },
     glamZoom: () => { app.cam.faceZoom = !app.cam.faceZoom; SFX.ui(false); },

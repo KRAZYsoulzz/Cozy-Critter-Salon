@@ -3508,6 +3508,7 @@ export function initWorld() {
     m.position.set(x, py, z);
     m.castShadow = false;
     m.receiveShadow = true;
+    attachGlbToHost(m, 'prop_melody_pad', { scale: 1.0, castShadow: false, receiveShadow: true, emissive: col, emissiveIntensity: 0.12 });
     dynamicGroup.add(m);
     return { x, z, lit: G.squishies[1], col, i, mesh: m };
   });
@@ -3712,6 +3713,7 @@ export function initWorld() {
     budParts.forEach(p => p.geo.dispose());
     m.position.set(b.x, terrainY(b.x, b.z) + 1.05, b.z);
     m.visible = !G.squishies[11];
+    attachGlbToHost(m, 'prop_yuzu_bud', { scale: 1.0, castShadow: true });
     dynamicGroup.add(m);
     return { ...b, mesh: m };
   });
@@ -3766,6 +3768,7 @@ export function initWorld() {
     m.position.set(x, gy + 1.85, z);
     m.castShadow = false;
     m.visible = !G.yuzuStatues[i];
+    attachGlbToHost(m, 'prop_golden_yuzu', { scale: 1.0, castShadow: true });
     dynamicGroup.add(m);
     if (!initStaticCollidersDone) {
       _app.Collision?.registerStatic?.({

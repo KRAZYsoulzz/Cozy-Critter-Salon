@@ -13,7 +13,7 @@ import { Input } from './input.js';
 import { mergeVertexParts, makeStarShapeGeo } from './npcs3d.js';
 import { applyCelRimShader, makeAnimeEyeParts } from './capybara3d-v2.js';
 import { rescueSquishy } from './gameplay.js';
-import { loadWorldAsset } from './world-glb.js';
+import { loadWorldAsset, attachGlbToHost } from './world-glb.js';
 import {
   LORE_STONES, SPRITE_STORIES, CHRONICLER_FINALE,
   ensureLoreFound, getLoreCount, getStoryAct, getLoreProgressSummary, getNoticeBoardStoryHook
@@ -254,6 +254,7 @@ function createVisualRig(scene, app) {
     new THREE.MeshStandardMaterial({ vertexColors: true, emissive: '#ffd166', emissiveIntensity: 0.20, roughness: 0.42 })
   );
   keyAltar.castShadow = false;
+  attachGlbToHost(keyAltar, 'prop_key_altar', { scale: 1.0, castShadow: true });
   scene.add(keyAltar); questMeshes.push(keyAltar);
 
   const storyStarInst = makeInst(
