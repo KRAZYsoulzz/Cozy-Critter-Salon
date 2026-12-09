@@ -417,7 +417,7 @@ function bindTouchStick(ui) {
     const nx = clamp(kx / maxR, -1, 1);
     const ny = clamp(ky / maxR, -1, 1);
     knob.style.transform = `translate3d(${kx.toFixed(1)}px, ${ky.toFixed(1)}px, 0)`;
-    base.classList.toggle('is-sprinting', Math.hypot(nx, ny) >= 0.85);
+    base.classList.toggle('is-sprinting', Math.hypot(nx, ny) >= 0.90);
     Input.setVirtualMove(nx, ny);
   };
 

@@ -369,16 +369,7 @@ function createVisualRig(scene, app) {
   mountMultiGlb('critter_slime', MAX_CRITTERS, slimeInst, 'slimeGlb', true);
   mountMultiGlb('critter_puffer', MAX_CRITTERS, pufferInst, 'pufferGlb', true);
   mountMultiGlb('critter_crab', MAX_CRITTERS, crabInst, 'crabGlb', true);
-  loadWorldAsset('prop_treasure_chest').then(({ parts }) => {
-    const p = parts[0];
-    const mat = p.mat.clone();
-    mat.metalness = 0.22; mat.roughness = 0.56; mat.envMapIntensity = 0.72;
-    const inst = makeInst(scene, p.geo, mat, GOLDEN_CHEST_SPOTS.length + CAVE_DEFS.length, questMeshes);
-    inst.castShadow = true; inst.receiveShadow = true;
-    visObj.chestGlbInst = inst;
-    chestBaseInst.visible = false;
-    chestLidInst.visible = false;
-  }).catch(() => {});
+  mountMultiGlb('prop_treasure_chest', GOLDEN_CHEST_SPOTS.length + CAVE_DEFS.length, chestBaseInst, 'chestGlbInst', true);
   return visObj;
 }
 
@@ -521,10 +512,8 @@ function syncStaticVisuals(vis, appRef) {
     if (pCount > 0) vis.portalInst.instanceMatrix.needsUpdate = true;
   }
   if (vis.chestGlbInst) {
-    vis.chestGlbInst.count = cCount;
-    vis.chestGlbInst.visible = cCount > 0;
+    vis.chestGlbInst.sync(cCount);
     vis.chestBaseInst.visible = vis.chestLidInst.visible = false;
-    if (cCount > 0) vis.chestGlbInst.instanceMatrix.needsUpdate = true;
   } else {
     vis.chestBaseInst.count = vis.chestLidInst.count = cCount;
     vis.chestBaseInst.visible = vis.chestLidInst.visible = cCount > 0;

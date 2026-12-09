@@ -10,6 +10,7 @@ import { Input } from './input.js';
 import { burst3D } from './world.js';
 import { rescueSquishy } from './gameplay.js';
 import { initActivities } from './activities.js';
+import { attachGlbToHost } from './world-glb.js';
 
 export const TOTEM_DEFS = WORLD_LAYOUT.TOTEMS;
 export { PHOTO_SPOTS, FISHING_SPOTS, FISH_CATALOG, DUCKLING_SPOTS, SHRINE_BELL_PUZZLES } from './activities.js';
@@ -231,7 +232,9 @@ function createArenaVisuals(root) {
       puddlesHoopGeo,
       new THREE.MeshStandardMaterial({ color: '#72efdd', emissive: '#00b4d8', emissiveIntensity: 0.28, roughness: 0.38 })
     );
-    mesh.visible = false; root.add(mesh);
+    mesh.visible = false;
+    attachGlbToHost(mesh, 'prop_magic_ring', { scale: 0.96, castShadow: false });
+    root.add(mesh);
     return { ...def, lit: false, mesh };
   });
 
@@ -250,6 +253,9 @@ function createArenaVisuals(root) {
       const rim = new THREE.Mesh(new THREE.TorusGeometry(2.15, 0.12, 8, 24).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#ffe97f', emissive: '#ff9f1c', emissiveIntensity: 0.28, roughness: 0.36 }));
       rim.position.y = 0.88;
       capMesh.add(stem, cap, rim);
+      attachGlbToHost(capMesh, 'prop_bounce_mushroom', {
+        scale: 1.02, hideHostMaterial: false, fallbackMeshes: [stem, cap, rim]
+      });
       root.add(capMesh);
     }
     return { ...def, lit: false, ring, capMesh };
@@ -266,7 +272,9 @@ function createArenaVisuals(root) {
       gummyRingGeo,
       new THREE.MeshStandardMaterial({ color: '#c77dff', emissive: '#7b2cbf', emissiveIntensity: 0.28, roughness: 0.38 })
     );
-    mesh.visible = false; root.add(mesh);
+    mesh.visible = false;
+    attachGlbToHost(mesh, 'prop_magic_ring', { scale: 0.92, rot: [Math.PI / 2, 0, 0], castShadow: false });
+    root.add(mesh);
     return { ...def, lit: false, mesh };
   });
   const gummySpinners = [0, 1].map(() => {

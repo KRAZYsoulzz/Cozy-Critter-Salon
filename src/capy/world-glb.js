@@ -181,6 +181,44 @@ export function mountHeroLandmark(parent, id, pos = [0, 0, 0], opts = {}) {
   }).catch((err) => { console.warn('[WorldGLB] Failed to mount landmark:', id, err); return null; });
 }
 
+// Attaches a sculpted .glb directly inside an existing gameplay mesh/group (bounce flower, ring, clam, chime, mushroom)
+// and hides the host mesh's fallback geometry via material.visible = false so runtime .position/.rotation/.scale/.visible stay 100% intact!
+export function attachGlbToHost(host, id, opts = {}) {
+  if (!host) return Promise.resolve(null);
+  const {
+    scale = 1.0,
+    pos = [0, 0, 0],
+    rot = [0, 0, 0],
+    castShadow = true,
+    receiveShadow = true,
+    hideHostMaterial = true,
+    fallbackMeshes = []
+  } = opts;
+  return loadWorldAsset(id).then(({ parts }) => {
+    const group = new THREE.Group();
+    group.name = `host_glb_${id}`;
+    for (const part of parts) {
+      const m = new THREE.Mesh(part.geo, tuneWorldMaterial(part.mat, opts));
+      m.castShadow = castShadow;
+      m.receiveShadow = receiveShadow;
+      group.add(m);
+    }
+    group.position.set(pos[0], pos[1], pos[2]);
+    group.rotation.set(rot[0], rot[1], rot[2]);
+    if (Array.isArray(scale)) group.scale.set(scale[0], scale[1], scale[2]);
+    else group.scale.setScalar(scale);
+    host.add(group);
+    if (hideHostMaterial && host.material) {
+      if (Array.isArray(host.material)) host.material.forEach(mt => { if (mt) mt.visible = false; });
+      else host.material.visible = false;
+    }
+    for (const fb of fallbackMeshes) {
+      if (fb) fb.visible = false;
+    }
+    return group;
+  }).catch((err) => { console.warn('[WorldGLB] Failed to attach prop:', id, err); return null; });
+}
+
 function getHydrangeaBushAsset() {
   if (_hydrangeaBushAsset) return _hydrangeaBushAsset;
   const tex = _texLoader.load('./assets/capy/textures/hydrangea_cluster.png');

@@ -329,17 +329,17 @@ function updatePlayCamera(dt, snap, appRef) {
     if (st.recenterT <= 0 && Math.abs(shortestAngleDiff(st.recenterTargetYaw, cam.yaw)) < 0.02) {
       cam.yaw = st.recenterTargetYaw;
     }
-  } else if (!fwdLock && !modalOpen && st.manualOrbitT <= 0 && spd > 3.5 && Math.abs(Input.mx) > 0.15 && Input.my <= 0.4) {
-    // Gentle smart auto-follow behind sideways movement (more helpful for 1-thumb tablet play; pauses when walking toward camera)
+  } else if (!fwdLock && !modalOpen && st.manualOrbitT <= 0 && spd > 4.5 && Math.abs(Input.mx) > 0.22 && Input.my <= 0.35) {
+    // Calm, steady auto-follow behind sustained steering (never whips on small corrections!)
     const targetYaw = -(P.ang || 0) - Math.PI / 2;
-    const followRate = Input.touchMode ? 1.45 : 0.95;
+    const followRate = Input.touchMode ? 0.95 : 0.62;
     cam.yaw += shortestAngleDiff(targetYaw, cam.yaw) * clamp(followRate * dt, 0, 1);
   }
 
-  const aheadMag = spd > 0.25 ? clamp(spd / 18, 0, 1) * 1.8 : 0;
-  const targetAX = fwdLock ? -Math.sin(cam.yaw) * 2.6 : (spd > 0.25 ? (P.vx / spd) * aheadMag : 0);
-  const targetAZ = fwdLock ? -Math.cos(cam.yaw) * 2.6 : (spd > 0.25 ? (P.vz / spd) * aheadMag : 0);
-  const aheadAlpha = snap ? 1 : 1 - Math.exp(-dt * (fwdLock ? 11 : 6.5));
+  const aheadMag = spd > 0.35 ? clamp(spd / 16, 0, 1) * 1.25 : 0;
+  const targetAX = fwdLock ? -Math.sin(cam.yaw) * 2.2 : (spd > 0.35 ? (P.vx / spd) * aheadMag : 0);
+  const targetAZ = fwdLock ? -Math.cos(cam.yaw) * 2.2 : (spd > 0.35 ? (P.vz / spd) * aheadMag : 0);
+  const aheadAlpha = snap ? 1 : 1 - Math.exp(-dt * (fwdLock ? 9.5 : 4.2));
   st.lookAheadX = lerp(st.lookAheadX, targetAX, aheadAlpha);
   st.lookAheadZ = lerp(st.lookAheadZ, targetAZ, aheadAlpha);
 
@@ -347,7 +347,7 @@ function updatePlayCamera(dt, snap, appRef) {
   if (snap || !Number.isFinite(st.smoothLookY)) {
     st.smoothLookY = rawLookY;
   } else {
-    st.smoothLookY = lerp(st.smoothLookY, rawLookY, 1 - Math.exp(-dt * 12));
+    st.smoothLookY = lerp(st.smoothLookY, rawLookY, 1 - Math.exp(-dt * 8.5));
   }
 
   const tx = P.x + st.lookAheadX, ty = st.smoothLookY, tz = P.z + st.lookAheadZ;
@@ -370,7 +370,7 @@ function updatePlayCamera(dt, snap, appRef) {
   );
   applyPlayTerrainClearance(tx, ty, tz, st.tmpPos, appRef);
 
-  const alpha = snap ? 1 : 1 - Math.exp(-dt * (fwdLock ? 14 : 10));
+  const alpha = snap ? 1 : 1 - Math.exp(-dt * (fwdLock ? 11.5 : 7.5));
   st.curPos.lerp(st.tmpPos, alpha);
   st.curLook.lerp(st.tmpLook, alpha);
   st.curPos.y = Math.max(st.curPos.y, appRef.surfaceY(st.curPos.x, st.curPos.z) + 1.2);
@@ -378,8 +378,8 @@ function updatePlayCamera(dt, snap, appRef) {
   camera.lookAt(st.curLook);
   const yawDelta = snap ? 0 : shortestAngleDiff(effYaw, st.prevYaw) / Math.max(dt, 0.008);
   st.prevYaw = effYaw;
-  const targetRoll = clamp(-yawDelta * (spd / 18) * 0.022, -0.042, 0.042);
-  st.camRoll = snap ? 0 : lerp(st.camRoll, targetRoll, 1 - Math.exp(-dt * 8));
+  const targetRoll = clamp(-yawDelta * (spd / 16) * 0.011, -0.022, 0.022);
+  st.camRoll = snap ? 0 : lerp(st.camRoll, targetRoll, 1 - Math.exp(-dt * 6.5));
   if (Math.abs(st.camRoll) > 0.0005) camera.rotateZ(st.camRoll);
 }
 

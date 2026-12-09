@@ -1908,7 +1908,7 @@ export function initWorldZones(scene, app, _heightTex) {
       tmpDummy.rotation.set(0, yaw, 0);
       tmpDummy.scale.setScalar(1.0);
       tmpDummy.updateMatrix();
-      arcRingMats.push({ mat: tmpDummy.matrix.clone(), col: hp.col });
+      arcRingMats.push({ mat: tmpDummy.matrix.clone(), x: rx, y: ry, z: rz, yaw, col: hp.col });
     }
   }
 
@@ -1981,6 +1981,17 @@ export function initWorldZones(scene, app, _heightTex) {
   if (arcRingInst.instanceColor) arcRingInst.instanceColor.needsUpdate = true;
   scene.add(launchPadInst, arcRingInst);
   skipMeshes.push(launchPadInst, arcRingInst);
+  // Upgrade all 20 Launch Highway Pads & 70 Aerial Guide Rings to sculpted Nano Banana 3 Blender GLBs!
+  mountInstancedWorldProp(scene, 'prop_bounce_flower', launchNodes.map(ln => ({
+    x: ln.x, y: ln.y - 0.04, z: ln.z, s: 1.06, yaw: Math.atan2(ln.toX - ln.x, ln.toZ - ln.z)
+  })), {
+    fallbackMeshes: [launchPadInst], skipBucket: skipMeshes, skipReflection: true
+  });
+  mountInstancedWorldProp(scene, 'prop_magic_ring', arcRingMats.map(ar => ({
+    x: ar.x, y: ar.y, z: ar.z, s: 0.96, yaw: ar.yaw, tint: ar.col
+  })), {
+    castShadow: false, receiveShadow: false, fallbackMeshes: [arcRingInst], skipBucket: skipMeshes, skipReflection: true
+  });
 
   // ==========================================================================
   // STATE & PER-FRAME UPDATE

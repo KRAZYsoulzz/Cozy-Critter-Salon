@@ -31,6 +31,16 @@ function normVirtualBtn(btn) {
 
 const INITIAL_TOUCH_MODE = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
 
+// Kid-friendly analog stick shaping: kills micro-jitter deadzone & gives smooth fine control at low deflection
+function shapeAnalogStick(x, y, deadzone = 0.16, exp = 1.55) {
+  const mag = Math.hypot(x, y);
+  if (mag <= deadzone) return [0, 0];
+  const norm = clamp((mag - deadzone) / (1 - deadzone), 0, 1);
+  const curved = Math.pow(norm, exp);
+  const scale = curved / mag;
+  return [x * scale, y * scale];
+}
+
 export const Input = {
   keys: {}, pKeys: {}, _kEdge: {}, gp: {}, pGp: {},
   vBtns: {}, pVBtns: {}, _vEdge: {},
@@ -114,8 +124,8 @@ export const Input = {
         }
       }
       const ax0 = p.axes?.[0] || 0, ax1 = p.axes?.[1] || 0;
-      if (Math.hypot(ax0, ax1) > 0.16) {
-        gx = ax0; gy = ax1;
+      if (Math.hypot(ax0, ax1) > 0.18) {
+        [gx, gy] = shapeAnalogStick(ax0, ax1, 0.18, 1.55);
         this.usingGP = true;
         if (App.touchModePref !== 'on') this.touchMode = false;
         document.body.classList.add('hide-cursor');
@@ -123,9 +133,10 @@ export const Input = {
       const rx = p.axes?.[2] || 0;
       const ryStd = p.axes?.[3] || 0;
       const ryAlt = (p.mapping !== 'standard' && p.axes && p.axes.length > 5) ? (p.axes[5] || 0) : 0;
-      const ry = Math.abs(ryStd) > 0.16 ? ryStd : ryAlt;
-      if (Math.abs(rx) > 0.16) this.camX = this.invertCamX ? -rx : rx;
-      if (Math.abs(ry) > 0.16) this.camY = this.invertCamY ? -ry : ry;
+      const ry = Math.abs(ryStd) > 0.20 ? ryStd : ryAlt;
+      const [crx, cry] = shapeAnalogStick(rx, ry, 0.20, 1.65);
+      if (Math.abs(crx) > 0.001) this.camX = this.invertCamX ? -crx : crx;
+      if (Math.abs(cry) > 0.001) this.camY = this.invertCamY ? -cry : cry;
       if (this.gp[14]) gx = -1; if (this.gp[15]) gx = 1;
       if (this.gp[12]) gy = -1; if (this.gp[13]) gy = 1;
       if (!gx && !gy && p.mapping !== 'standard' && p.axes && p.axes.length > 9) {
@@ -147,8 +158,7 @@ export const Input = {
       const m = Math.hypot(kx, ky);
       kx /= m; ky /= m;
     }
-    const tx = clamp(this.touchMoveX || 0, -1, 1);
-    const ty = clamp(this.touchMoveY || 0, -1, 1);
+    const [tx, ty] = shapeAnalogStick(clamp(this.touchMoveX || 0, -1, 1), clamp(this.touchMoveY || 0, -1, 1), 0.14, 1.50);
     if (Math.hypot(gx, gy) > 0.01) {
       this.mx = gx;
       this.my = gy;

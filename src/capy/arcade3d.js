@@ -8,6 +8,7 @@ import {
   ARCADE_SPOTS, GACHA_ITEMS, SPA_TOY_DEFS, WORLD_LAYOUT
 } from './config.js';
 import { squircle, makeLoftedGeo, applyCelRimShader } from './capybara3d-v2.js';
+import { loadWorldAsset, attachGlbToHost } from './world-glb.js';
 
 function loftSquircleY(rings, radSegs = 22) {
   return makeLoftedGeo(rings, radSegs, (ring, t, a, u) => {
@@ -56,6 +57,7 @@ const _woodDiffTex = loadArcadeTex('wood_planks_diff.jpg', true, [2.2, 1.4]);
 const _woodNorTex = loadArcadeTex('wood_planks_nor.jpg', false, [2.2, 1.4]);
 const _tableWoodDiffTex = loadArcadeTex('wood_planks_diff.jpg', true, [2.4, 1.2]);
 const _tableWoodNorTex = loadArcadeTex('wood_planks_nor.jpg', false, [2.4, 1.2]);
+const _shellPearlTex = loadArcadeTex('mother_of_pearl_diff.jpg', true);
 
 function mergeParts(parts) {
   const prepared = [];
@@ -419,11 +421,13 @@ function buildClamshellStage(spot, app) {
   botGeo.rotateX(Math.PI);
 
   const shellMat = new THREE.MeshStandardMaterial({
+    map: _shellPearlTex,
     color: '#ffffff',
-    roughness: 0.35,
+    roughness: 0.36,
     metalness: 0.08,
     side: THREE.DoubleSide
   });
+  attachGlbToHost(group, 'prop_carnival_canopy', { scale: 1.0, hideHostMaterial: false, castShadow: true });
   const botInst = new THREE.InstancedMesh(botGeo, shellMat, 3);
   const topInst = new THREE.InstancedMesh(topGeo, shellMat, 3);
   botInst.castShadow = topInst.castShadow = false;
@@ -614,6 +618,21 @@ function buildMinigameBells(scene, app) {
   hoopInst.frustumCulled = false;
   scene.add(hoopInst);
 
+  // Sculpted Nano Banana 3 gilded Magic Ring instanced replacement for all Skill Course Race Hoops!
+  const hoopGlbHolder = { meshes: null };
+  loadWorldAsset('prop_magic_ring').then(({ parts }) => {
+    hoopGlbHolder.meshes = parts.map(p => {
+      const m = new THREE.InstancedMesh(p.geo, p.mat.clone(), 20);
+      m.castShadow = false;
+      m.receiveShadow = false;
+      m.count = 0;
+      m.visible = false;
+      m.frustumCulled = false;
+      scene.add(m);
+      return m;
+    });
+  }).catch(() => {});
+
   // Floating vertical guide pillar + bobbing star chevron over the ACTIVE next race gate!
   const courseBeacon = new THREE.Group();
   courseBeacon.visible = false;
@@ -643,7 +662,7 @@ function buildMinigameBells(scene, app) {
   disposeParts(finishParts);
   scene.add(finishArch);
 
-  return { bells, hoopInst, courseBeacon, beaconBeamMat, beaconStar, finishArch };
+  return { bells, hoopInst, hoopGlbHolder, courseBeacon, beaconBeamMat, beaconStar, finishArch };
 }
 
 function buildChoirPuzzle(scene, app) {
@@ -1159,13 +1178,21 @@ export function initArcade3D(scene, app) {
     setCourseHoops(checkpoints, activeIdx, targetPos, accentHex = '#ff70a6') {
       if (!checkpoints || !checkpoints.length) {
         minigameData.hoopInst.count = 0;
+        if (minigameData.hoopGlbHolder?.meshes) {
+          for (const hm of minigameData.hoopGlbHolder.meshes) { hm.count = 0; hm.visible = false; }
+        }
         minigameData.courseBeacon.visible = false;
         minigameData.finishArch.visible = false;
         return;
       }
       const ringPts = checkpoints.filter(cp => !cp.isFinish);
       const n = Math.min(20, ringPts.length);
-      minigameData.hoopInst.count = n;
+      const glbHoops = minigameData.hoopGlbHolder?.meshes;
+      minigameData.hoopInst.count = glbHoops ? 0 : n;
+      minigameData.hoopInst.visible = !glbHoops && n > 0;
+      if (glbHoops) {
+        for (const hm of glbHoops) { hm.count = n; hm.visible = n > 0; }
+      }
       for (let i = 0; i < n; i++) {
         const cp = ringPts[i];
         _dummy.position.set(cp.x, cp.y, cp.z);
@@ -1173,12 +1200,20 @@ export function initArcade3D(scene, app) {
         const sc = i === activeIdx ? 1.22 : (i < activeIdx ? 0.001 : (cp.aerial ? 1.02 : 0.88));
         _dummy.scale.setScalar(sc);
         _dummy.updateMatrix();
-        minigameData.hoopInst.setMatrixAt(i, _dummy.matrix);
-        const col = i === activeIdx ? accentHex : (cp.aerial ? '#9bf6ff' : '#ffd166');
-        minigameData.hoopInst.setColorAt(i, _tmpCol.set(col));
+        if (glbHoops) {
+          for (const hm of glbHoops) hm.setMatrixAt(i, _dummy.matrix);
+        } else {
+          minigameData.hoopInst.setMatrixAt(i, _dummy.matrix);
+          const col = i === activeIdx ? accentHex : (cp.aerial ? '#9bf6ff' : '#ffd166');
+          minigameData.hoopInst.setColorAt(i, _tmpCol.set(col));
+        }
       }
-      minigameData.hoopInst.instanceMatrix.needsUpdate = true;
-      if (minigameData.hoopInst.instanceColor) minigameData.hoopInst.instanceColor.needsUpdate = true;
+      if (glbHoops) {
+        for (const hm of glbHoops) hm.instanceMatrix.needsUpdate = true;
+      } else {
+        minigameData.hoopInst.instanceMatrix.needsUpdate = true;
+        if (minigameData.hoopInst.instanceColor) minigameData.hoopInst.instanceColor.needsUpdate = true;
+      }
 
       const cur = checkpoints[activeIdx];
       if (cur) {
@@ -1196,6 +1231,9 @@ export function initArcade3D(scene, app) {
     },
     clearCourseHoops() {
       minigameData.hoopInst.count = 0;
+      if (minigameData.hoopGlbHolder?.meshes) {
+        for (const hm of minigameData.hoopGlbHolder.meshes) { hm.count = 0; hm.visible = false; }
+      }
       minigameData.courseBeacon.visible = false;
       minigameData.finishArch.visible = false;
     },

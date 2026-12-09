@@ -19,6 +19,7 @@ import { initArcade } from './arcade.js';
 import { initChallenges } from './challenges.js';
 import { initCapture } from './capture.js';
 import { initCozyInteractions } from './cozy-interactions.js';
+import { initWorldLife } from './world-life.js';
 import { initUI } from './ui-dom.js';
 import {
   drawHUD,
@@ -54,6 +55,7 @@ initArcade(engine.scene, App);
 initChallenges(engine.scene, App);
 initCapture(engine.scene, App);
 initCozyInteractions(engine.scene, App);
+initWorldLife(engine.scene, App);
 initUI(App);
 App.engine.loadQualityPref();
 
@@ -86,6 +88,7 @@ function update3DScene(t, dt = frameDt) {
   updateCamera(dt, App);
   App.Capture?.update?.(dt, t, App);
   App.Cozy?.update?.(dt, t, App);
+  App.WorldLife?.update?.(dt, t, App);
   updateJuice(dt, t, App);
   engine.renderFrame();
 }

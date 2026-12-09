@@ -458,15 +458,16 @@ function updatePlayerVelocity(dt, appRef) {
   const moveInputMag = Math.hypot(Input.mx, Input.my);
   const touchStickMag = Math.hypot(Input.touchMoveX || 0, Input.touchMoveY || 0);
   const heldSprint = Boolean(Input.SprintHeld() && P.slideT <= 0 && moveInputMag > 0.12);
-  const touchAutoSprint = Boolean(!heldSprint && Input.touchMode && P.slideT <= 0 && touchStickMag > 0.85);
+  const touchAutoSprint = Boolean(!heldSprint && Input.touchMode && P.slideT <= 0 && touchStickMag > 0.90);
   const sprinting = heldSprint || touchAutoSprint;
   P.sprinting = sprinting;
-  const sprintMul = heldSprint ? 1.36 : (touchAutoSprint ? 1.32 : 1.0);
+  const sprintMul = heldSprint ? 1.38 : (touchAutoSprint ? 1.32 : 1.0);
   const floatieMul = (P.floatieOn && (P.inWater || P.inSpa)) ? 1.38 : 1.0;
   const waterMul = floatieMul > 1 ? floatieMul * (heldSprint ? 1.06 : 1.0) : sprintMul;
-  const slideSpd = (spec.slideSpd || 28) * 1.18 * boost;
-  const swimSpd = 19.5 * (spec.swimSpdMul || 1) * boost * spaMul * waterMul;
-  const walkSpd = 21.5 * (spec.speedMul || 1) * boost * spaMul * sprintMul;
+  const glideMul = P.gliding ? 1.15 : 1.0;
+  const slideSpd = (spec.slideSpd || 26) * 1.06 * boost;
+  const swimSpd = 15.2 * (spec.swimSpdMul || 1) * boost * spaMul * waterMul;
+  const walkSpd = 15.0 * (spec.speedMul || 1) * boost * spaMul * sprintMul * glideMul;
   const maxSpd = P.slideT > 0 ? slideSpd : (P.inWater ? swimSpd : walkSpd);
   let tx = moveX * maxSpd, tz = moveZ * maxSpd;
   if (P.slideT > 0 && moveInputMag < 0.2) {
@@ -476,30 +477,43 @@ function updatePlayerVelocity(dt, appRef) {
   const tMag = Math.hypot(tx, tz);
   if (P.grounded && !P.inWater && tMag > 0.5) {
     const dh = appRef.terrainY(P.x + (tx / tMag) * 1.2, P.z + (tz / tMag) * 1.2) - appRef.terrainY(P.x, P.z);
-    const slopeMul = clamp(1 - dh * 0.16, 0.82, P.slideT > 0 ? 1.22 : 1.15);
+    const slopeMul = clamp(1 - dh * 0.16, 0.82, P.slideT > 0 ? 1.24 : 1.14);
     tx *= slopeMul; tz *= slopeMul;
-  }
-  if (P.grounded && !P.inWater && P.slideT <= 0 && P.spd > 10.5 && tMag > 4.0 && (P.skidCd || 0) <= 0) {
-    if ((P.vx * tx + P.vz * tz) < -0.55 * P.spd * tMag) {
-      P.skidCd = 0.35; P.sx = 1.18; P.sy = 0.84;
-      appRef.Juice?.slidePuff?.(P.x, P.y, P.z); Input.rumble(0.08, 0.14, 45);
+    // Cozy automatic Alpine Snow-Sled extension when sliding downhill on Cloudberry Peaks!
+    const curBiome = appRef.biomeAt ? appRef.biomeAt(P.x, P.z) : '';
+    if (curBiome === 'peaks' && P.slideT > 0 && dh < -0.05) {
+      P.slideT = Math.max(P.slideT, 0.22);
+      if (Math.random() < dt * 16) spawnParticle3D(P.x, P.y + 0.15, P.z, -P.vx * 0.08, 1.3, -P.vz * 0.08, '#eaf6ff', 0.48);
     }
   }
-  const accel = P.grounded ? (tMag > 0.4 ? 17.5 : 20.0) : 9.5;
+  if (P.grounded && !P.inWater && P.slideT <= 0 && P.spd > 10.5 && tMag > 4.0 && (P.skidCd || 0) <= 0) {
+    if ((P.vx * tx + P.vz * tz) < -0.62 * P.spd * tMag) {
+      P.skidCd = 0.42; P.sx = 1.14; P.sy = 0.88;
+      appRef.Juice?.slidePuff?.(P.x, P.y, P.z); Input.rumble(0.06, 0.10, 40);
+    }
+  }
+  // Natural cozy inertia: smooth ramp-up & gentle coast-to-stop (zero twitchy snap!)
+  const accel = P.onWindRibbon ? 5.2 : (P.grounded ? (tMag > 0.4 ? 8.2 : 10.5) : (P.gliding ? 4.8 : 5.8));
   P.vx = lerp(P.vx, tx, clamp(dt * accel, 0, 1));
   P.vz = lerp(P.vz, tz, clamp(dt * accel, 0, 1));
   P.spd = Math.hypot(P.vx, P.vz);
   if (fwdLock) {
     P.ang = -cam.yaw - Math.PI / 2;
-    if (P.spd > 1.0) { P.wPh += dt * (P.spd * 0.9) * (Input.my > 0.2 ? -1 : 1); P.idleT = 0; }
+    P.turnRate = 0;
+    if (P.spd > 0.8) { P.wPh += dt * (P.spd * 0.92) * (Input.my > 0.2 ? -1 : 1); P.idleT = 0; }
     else P.idleT += dt;
-  } else if (P.spd > 1.2) {
+  } else if (P.spd > 0.85) {
     const targetAng = Math.atan2(P.vz, P.vx);
     const diff = Math.atan2(Math.sin(targetAng - P.ang), Math.cos(targetAng - P.ang));
-    P.ang += diff * clamp(dt * 15, 0, 1);
-    P.wPh += dt * (P.spd * 0.9);
+    const stepAng = diff * clamp(dt * (P.gliding ? 5.5 : 8.5), 0, 1);
+    P.ang += stepAng;
+    P.turnRate = stepAng / Math.max(dt, 0.008);
+    P.wPh += dt * (P.spd * 0.92);
     P.idleT = 0;
-  } else P.idleT += dt;
+  } else {
+    P.turnRate = lerp(P.turnRate || 0, 0, clamp(dt * 8, 0, 1));
+    P.idleT += dt;
+  }
   sprintVfxCd = Math.max(0, sprintVfxCd - dt);
   if (sprinting && P.spd > 10 && sprintVfxCd <= 0) {
     sprintVfxCd = 0.10;
@@ -576,6 +590,7 @@ function finishBellySlamImpact(appRef, landY) {
   else burst3D(P.x, landY + 0.3, P.z, '#ffd166', 14);
   appRef.engine?.pulseBloom?.(0.16, 0.30);
   appRef.Quests?.onPlayerSlam?.(P.x, landY, P.z, 5.2, appRef);
+  appRef.WorldLife?.popSurprisesNear?.(P.x, P.z, 5.5, appRef);
 }
 
 function updatePlayerPhysics(dt, appRef) {
@@ -613,6 +628,7 @@ function updatePlayerPhysics(dt, appRef) {
     P.vy *= 0.56; P._varJump = false;
   }
   if (P.slamming) {
+    P.gliding = false;
     P.slamSpin = Math.max(0, (P.slamSpin || 0) - dt * 28);
     if (P.slamHangT > 0) { P.slamHangT -= dt; P.vy = 1.6; }
     else {
@@ -620,19 +636,27 @@ function updatePlayerPhysics(dt, appRef) {
       if (Math.random() < dt * 28) spawnParticle3D(P.x, P.y + 0.5, P.z, 0, 2, 0, '#ffd166', 0.45);
     }
   } else {
-    const gliding = G.activeChar === 'sq_6' && !P.grounded && P.vy < 0 && jumpHeld;
-    P.vy -= (gliding ? 11 : 36) * dt;
-    if (gliding) { P.vy = Math.max(P.vy, -3.4); if (Math.random() < dt * 10) spawnParticle3D(P.x, P.y + 0.5, P.z, 0, 1.2, 0, '#e0aaff', 0.5); }
+    // Universal Cozy Yuzu Leaf Glider: hold Jump while descending above ground for gentle floating!
+    const airHeight = P.y - Math.max(floorY, supY);
+    const gliding = !P.grounded && P.vy < -0.5 && jumpHeld && airHeight > 0.95;
+    P.gliding = gliding;
+    const isPuff = G.activeChar === 'sq_6';
+    P.vy -= (gliding ? (isPuff ? 9.5 : 11.5) : 34) * dt;
+    if (gliding) {
+      P.vy = Math.max(P.vy, isPuff ? -3.1 : -3.85);
+      if (Math.random() < dt * 9) spawnParticle3D(P.x, P.y + 1.5, P.z, 0, 0.8, 0, isPuff ? '#e0aaff' : '#95f2d9', 0.46);
+    }
   }
   P.y += P.vy * dt;
   const landY = Math.max(floorY, supY);
   if (!bounced && P.y <= landY) {
+    P.gliding = false;
     if (wasGrounded && landY - prevY > 0.06 && landY - prevY <= 0.65 && P.vy <= 0.05) {
       P.stepSmoothY = clamp((P.stepSmoothY || 0) - (landY - prevY), -0.55, 0);
     }
     if (P.slamming) finishBellySlamImpact(appRef, landY);
     else if (P.vy < -8) { P.sx = 1.2; P.sy = 0.82; appRef.Juice?.landPuff?.(P.x, landY, P.z); Input.rumble(0.08, 0.14, 55); }
-    P.y = landY; P.vy = 0; P.grounded = true; P._airDashUsed = false; P._varJump = false; P.coyoteT = 0.16;
+    P.y = landY; P.vy = 0; P.grounded = true; P._airDashUsed = false; P._varJump = false; P.coyoteT = 0.22;
     if ((P.jumpBufT || 0) > 0) performJump(appRef);
   } else {
     P.grounded = false;
@@ -913,8 +937,10 @@ export function updatePlay(dt, appRef = App) {
 
   if (appRef.Quests?.boardModal || appRef.Arcade?.overlay) return;
   if (!appRef.Dialog) {
-    cam.yaw -= (Input.camX * 2.4 * dt) + (Input.pointer.dragX * 0.0065);
-    cam.pitch = clamp(cam.pitch + (Input.camY * 1.5 * dt) + (Input.pointer.dragY * 0.005), 0.14, 0.92);
+    const dxDrag = clamp(Input.pointer.dragX, -42, 42);
+    const dyDrag = clamp(Input.pointer.dragY, -36, 36);
+    cam.yaw -= (Input.camX * 1.75 * dt) + (dxDrag * 0.0044);
+    cam.pitch = clamp(cam.pitch + (Input.camY * 1.15 * dt) + (dyDrag * 0.0034), 0.14, 0.88);
   }
   updateNeeds(dt, appRef);
   if (appRef.Dialog) { advanceDialog(dt, appRef); return; }

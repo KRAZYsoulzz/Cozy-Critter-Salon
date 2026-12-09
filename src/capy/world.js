@@ -13,7 +13,7 @@ import { createNpcs3D } from './npcs3d.js';
 import { createSquishies3D } from './squishies3d.js';
 import { createBoss3D } from './boss3d.js';
 import { applyCelRimShader } from './capybara3d-v2.js';
-import { mountInstancedWorldProp, mountHeroLandmark, mountPaintedHydrangeaBushes, updateWorldGlbTime } from './world-glb.js';
+import { mountInstancedWorldProp, mountHeroLandmark, mountPaintedHydrangeaBushes, attachGlbToHost, updateWorldGlbTime } from './world-glb.js';
 
 const texLoader = new THREE.TextureLoader();
 
@@ -1539,17 +1539,17 @@ export function setupStaticWorld(scene, appRef, heightTex) {
       yaw: cv.yaw, scale: [cv.sx, cv.sy, cv.sz], castShadow: false, receiveShadow: true
     });
   }
-  // Framing Dark Cavern Wall Crags bordering the underground cavern edges so it never reads as a flat field!
+  // Framing Sculpted Crystal Cluster formations bordering the underground cavern edges (zero smooth dark rock balls!)
   const cavWallSpots = [];
   for (const [wx, wz, s] of [
-    [-22, -245, 5.2], [58, -248, 5.6], [-28, -285, 6.0], [52, -292, 5.8],
-    [-36, -330, 6.2], [44, -336, 6.0], [-48, -372, 6.5], [48, -376, 6.4],
-    [-112, -255, 5.8], [-108, -298, 6.2], [-34, -220, 4.8], [62, -215, 5.2]
+    [-22, -245, 2.5], [58, -248, 2.7], [-28, -285, 2.8], [52, -292, 2.8],
+    [-36, -330, 3.0], [44, -336, 2.9], [-48, -372, 3.1], [48, -376, 3.0],
+    [-112, -255, 2.8], [-108, -298, 2.9], [-34, -220, 2.4], [62, -215, 2.5]
   ]) {
     const wy = terrainY(wx, wz);
-    cavWallSpots.push({ x: wx, y: wy - 1.0, z: wz, yaw: (wx * 0.13 + wz * 0.07) % TAU, s, tint: '#4a3d66' });
+    cavWallSpots.push({ x: wx, y: wy - 0.55, z: wz, yaw: (wx * 0.13 + wz * 0.07) % TAU, s });
   }
-  mountInstancedWorldProp(scene, 'prop_mossy_boulder_b', cavWallSpots, { castShadow: false });
+  mountInstancedWorldProp(scene, 'prop_crystal_cluster', cavWallSpots, { castShadow: false });
 
   // Cozy Picnic Blanket Spots (Hub Park + Bubblegum Meadow Clearings + Sunset Lagoon Sand!)
   const picnicSpots = [
@@ -3408,6 +3408,11 @@ export function initWorld() {
     m.castShadow = true;
     m.receiveShadow = true;
     padGroup.add(m);
+    attachGlbToHost(padGroup, 'prop_bounce_flower', {
+      scale: s.r / 2.6,
+      hideHostMaterial: false,
+      fallbackMeshes: [m]
+    });
     dynamicGroup.add(padGroup);
     return { ...s, w: 0, mesh: padGroup };
   });
@@ -3597,6 +3602,12 @@ export function initWorld() {
     m.add(innerPearl);
     m.position.set(c.x, terrainY(c.x, c.z) + 0.55, c.z);
     m.castShadow = false;
+    attachGlbToHost(m, 'prop_giant_clam', {
+      pos: [0, -0.34, 0],
+      scale: 1.05,
+      castShadow: true,
+      fallbackMeshes: [innerPearl]
+    });
     dynamicGroup.add(m);
     if (!initStaticCollidersDone) {
       const cy = terrainY(c.x, c.z);
@@ -3624,6 +3635,7 @@ export function initWorld() {
     rParts.forEach(p => p.geo.dispose());
     m.position.set(r.x, WATER_Y + 1.4, r.z);
     m.rotation.y = 0.8;
+    attachGlbToHost(m, 'prop_magic_ring', { scale: 1.0, castShadow: false });
     dynamicGroup.add(m);
     return { ...r, mesh: m };
   });
@@ -3644,6 +3656,7 @@ export function initWorld() {
     hParts.forEach(p => p.geo.dispose());
     m.position.set(h.x, terrainY(h.x, h.z) + 1.6, h.z);
     m.visible = !G.squishies[9];
+    attachGlbToHost(m, 'prop_magic_ring', { scale: 1.06, castShadow: false });
     dynamicGroup.add(m);
     return { ...h, lit: false, mesh: m };
   });
@@ -3675,6 +3688,7 @@ export function initWorld() {
     cap.position.y = 1.65;
     m.add(cap);
     m.position.set(ch.x, terrainY(ch.x, ch.z) + 2.2, ch.z);
+    attachGlbToHost(m, 'prop_crystal_chime', { scale: 1.05, castShadow: false, fallbackMeshes: [cap] });
     dynamicGroup.add(m);
     return { ...ch, lit, baseY: terrainY(ch.x, ch.z) + 2.2, mesh: m };
   });
