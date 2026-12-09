@@ -201,13 +201,15 @@ function createArenaVisuals(root) {
     return { x, z, ring, col, phase: Math.random() * TAU };
   });
 
-  // Shared Trial Orbs / Boulders / Runaway Sprite
+  // Shared Trial Orbs / Boulders / Runaway Sprite (upgraded to sculpted faceted Sparkle Gems!)
   const orbs = Array.from({ length: 5 }, () => {
     const m = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.56, 0),
       new THREE.MeshBasicMaterial({ color: '#ffe66d' })
     );
-    m.visible = false; root.add(m);
+    m.visible = false;
+    attachGlbToHost(m, 'prop_sparkle_gem', { scale: 1.55, castShadow: false });
+    root.add(m);
     return { x: 0, z: 0, vx: 0, vz: 0, active: false, mesh: m };
   });
   const boulders = Array.from({ length: 4 }, () => {
@@ -223,7 +225,9 @@ function createArenaVisuals(root) {
     new THREE.OctahedronGeometry(0.72, 1),
     new THREE.MeshBasicMaterial({ color: '#ffd166' })
   );
-  wisp.visible = false; root.add(wisp);
+  wisp.visible = false;
+  attachGlbToHost(wisp, 'prop_sparkle_gem', { scale: 1.75, castShadow: false });
+  root.add(wisp);
 
   // Puddles (#2) Aerial Dew-Hoops + Jiggly (#5) Spore-Bounce Chain
   const puddlesHoopGeo = new THREE.TorusGeometry(2.15, 0.16, 10, 28);

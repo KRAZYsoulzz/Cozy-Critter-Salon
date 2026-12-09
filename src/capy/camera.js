@@ -203,10 +203,22 @@ function updateShowcaseCamera(dt, snap, appRef) {
     st.showcasePitch = 0.14;
     st.showcaseDist = zoomed ? 2.65 : 4.9;
     st.showcaseZoomOff = 0;
+    cam.glamSpinT = 0;
   }
   if (zoomed !== st.lastFaceZoom) {
     st.lastFaceZoom = zoomed;
     st.showcaseZoomOff = 0;
+  }
+
+  if (isGlam && cam.glamSpinT > 0) {
+    const dur = 0.85;
+    const prevT = cam.glamSpinT;
+    cam.glamSpinT = Math.max(0, prevT - dt);
+    const p0 = 1 - prevT / dur;
+    const p1 = 1 - cam.glamSpinT / dur;
+    const ease0 = 0.5 - 0.5 * Math.cos(Math.PI * p0);
+    const ease1 = 0.5 - 0.5 * Math.cos(Math.PI * p1);
+    st.showcaseYaw += (ease1 - ease0) * Math.PI * 2;
   }
 
   st.showcaseYaw -= (Input.camX * 2.2 * dt) + (Input.pointer.dragX * 0.007);

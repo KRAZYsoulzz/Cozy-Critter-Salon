@@ -8,6 +8,7 @@ import {
   ARCADE_SPOTS, GACHA_ITEMS, SPA_TOY_DEFS, QUEST_BOARDS
 } from './config.js';
 import { samplePathMask } from './continent.js';
+import { burst3D } from './world.js';
 import { App } from './state.js';
 import { SFX } from './audio.js';
 import { Input } from './input.js';
@@ -626,11 +627,72 @@ function applyPreviewCosmetics(app, eq) {
 function setGlamTab(ui, app, tabIdx) {
   ui.glamTab = ((Number(tabIdx) || 0) % GLAM_TABS.length + GLAM_TABS.length) % GLAM_TABS.length;
   ui.glamIdx = 0;
+  if (GLAM_TABS[ui.glamTab] === 'friends') ui.glamFilter = 'all';
   const curCat = GLAM_TABS[ui.glamTab];
   app.glamTab = curCat;
   if (app.UI) app.UI.glamTab = curCat;
   revertGlamPreview(ui, app);
   SFX.ui(false);
+}
+
+function setGlamFilter(ui, app, filter) {
+  const next = (filter === 'owned' || filter === 'shop') ? filter : 'all';
+  if (ui.glamFilter === next) return;
+  ui.glamFilter = next;
+  revertGlamPreview(ui, app);
+  SFX.ui(false);
+}
+
+function spawnGlamSparkles(col = '#ffd166', count = 16) {
+  try {
+    burst3D(0, 181.25, 0, col, count);
+    burst3D(0, 181.0, 0.35, '#ff9ebb', Math.max(6, Math.round(count * 0.55)));
+  } catch (_) {}
+}
+
+function randomizeGlamLook(ui, app) {
+  const { G, P } = app;
+  const pickOwned = (cat, allowNone = false) => {
+    const list = COSMETICS[cat] || [];
+    const owned = list.filter(it => it.id !== 'none' && (Boolean(G.owned[cat]?.includes(it.id)) || (Number(it.cost) || 0) <= 0));
+    if (!owned.length) return allowNone ? 'none' : (P.eq[cat] || list[0]?.id || 'classic');
+    if (allowNone && Math.random() < 0.16) return 'none';
+    const others = owned.filter(it => it.id !== P.eq[cat]);
+    const pool = others.length ? others : owned;
+    return pool[Math.floor(Math.random() * pool.length)].id;
+  };
+  P.eq.fur = pickOwned('fur', false);
+  P.eq.makeup = pickOwned('makeup', true);
+  P.eq.blush = pickOwned('blush', true);
+  P.eq.hat = pickOwned('hat', false);
+  P.eq.trail = pickOwned('trail', true);
+  revertGlamPreview(ui, app);
+  app.cam.glamSpinT = 0.85;
+  spawnGlamSparkles('#ffd166', 22);
+  SFX.fanfare();
+  app.saveGame();
+  pushToast(ui, { title: 'Surprise Look!', sub: 'Fresh boutique makeover styled just for you', icon: 'wand', tone: 'gold' });
+}
+
+function resetGlamLook(ui, app) {
+  const { P } = app;
+  P.eq.hat = 'none';
+  P.eq.makeup = 'none';
+  P.eq.blush = 'none';
+  P.eq.trail = 'none';
+  revertGlamPreview(ui, app);
+  spawnGlamSparkles('#9bf6ff', 12);
+  SFX.ui(false);
+  app.saveGame();
+}
+
+function unequipGlamSlot(ui, app, slot) {
+  if (!UNEQUIPPABLE_CATS.has(slot)) return;
+  app.P.eq[slot] = 'none';
+  revertGlamPreview(ui, app);
+  spawnGlamSparkles('#ffafcc', 10);
+  SFX.ui(false);
+  app.saveGame();
 }
 
 function revertGlamPreview(ui, app) {
@@ -673,6 +735,8 @@ function applyGlamItem(ui, app, tabIdx, itemIdx) {
     }
     G.activeChar = id;
     SFX.glam();
+    spawnGlamSparkles(spec.accent || '#ffafcc', 18);
+    app.cam.glamSpinT = 0.72;
     app.saveGame();
     return;
   }
@@ -694,6 +758,7 @@ function applyGlamItem(ui, app, tabIdx, itemIdx) {
     } else {
       P.eq[cat] = it.id;
       SFX.glam();
+      spawnGlamSparkles(it.color || it.main || it.accent || '#ffd166', 14);
     }
     app.saveGame();
   } else if (G.pearls >= it.cost) {
@@ -701,10 +766,13 @@ function applyGlamItem(ui, app, tabIdx, itemIdx) {
     G.owned[cat].push(it.id);
     P.eq[cat] = it.id;
     SFX.fanfare();
+    spawnGlamSparkles('#ffd166', 24);
+    app.cam.glamSpinT = 0.85;
     app.saveGame();
+    pushToast(ui, { title: 'New Look Unlocked!', sub: it.name, icon: 'sparkles', tone: 'gold' });
   } else {
     SFX.bump();
-    pushToast(ui, { title: 'Need More Pearls', sub: `${it.name} costs ${it.cost} Pearls`, icon: 'pearl', tone: 'berry' });
+    pushToast(ui, { title: 'Need More Sparkle Gems', sub: `${it.name} costs ${it.cost} Gems`, icon: 'pearl', tone: 'berry' });
   }
   revertGlamPreview(ui, app);
 }
@@ -1369,7 +1437,7 @@ function buildCosmeticSwatch(cat, it) {
     else if (it.pattern === 'swirl' || it.pattern === 'cotton') bg = `linear-gradient(135deg,${it.belly || '#FFB3D9'} 0%,${main} 50%,${it.accent || '#9BF6FF'} 100%)`;
     else if (it.pattern === 'starry' || it.pattern === 'midnight') bg = `radial-gradient(circle at 30% 30%,#FFE599 7%,transparent 9%),radial-gradient(circle at 70% 42%,#FFFDF8 6%,transparent 8%),linear-gradient(135deg,${main},${dark})`;
     else if (it.pattern === 'boba') bg = `radial-gradient(circle at 34% 72%,#3D261C 13%,transparent 15%),radial-gradient(circle at 64% 68%,#3D261C 13%,transparent 15%),linear-gradient(180deg,${belly},${main})`;
-    return `<div class="swatch-preview" style="background:${bg}"></div>`;
+    return `<div class="swatch-preview" style="background:${bg}"><span style="width:100%;height:100%;display:block;background:radial-gradient(circle at 28% 22%,rgba(255,255,255,0.45),transparent 55%)"></span></div>`;
   }
   if (cat === 'makeup') {
     const isRainbow = it.shadow === 'rainbow' || it.rainbow;
@@ -1411,18 +1479,55 @@ function buildStarPips(count) {
   return `<span class="swatch-stars">${out}</span>`;
 }
 
+function getGlamCategoryCounts(app, cat) {
+  const { G } = app;
+  if (cat === 'friends') {
+    return { owned: app.sqCount() + 1, total: CHAR_IDS.length };
+  }
+  const list = (COSMETICS[cat] || []).filter(it => it.id !== 'none');
+  let owned = 0;
+  for (let i = 0; i < list.length; i++) {
+    const it = list[i];
+    if (Boolean(G.owned[cat]?.includes(it.id)) || (Number(it.cost) || 0) <= 0) owned++;
+  }
+  return { owned, total: list.length };
+}
+
+function buildEquippedLookChips(app) {
+  const { P } = app;
+  const slots = [
+    { key: 'hat', label: 'Hat' },
+    { key: 'makeup', label: 'Makeup' },
+    { key: 'blush', label: 'Blush' },
+    { key: 'trail', label: 'Trail' }
+  ];
+  const chips = [];
+  for (let i = 0; i < slots.length; i++) {
+    const s = slots[i];
+    const eqId = P.eq?.[s.key];
+    if (!eqId || eqId === 'none') continue;
+    const item = COSMETICS[s.key]?.find(x => x.id === eqId);
+    if (!item) continue;
+    chips.push(
+      `<button type="button" tabindex="-1" data-ui-interactive="1" data-act="glamUnequipSlot" data-slot="${s.key}" class="glam-look-chip" title="Tap to remove ${clean(item.name)}">` +
+      `${iconSvg(GLAM_TAB_META[s.key].icon, { size: 12 })}<span>${clean(item.name)}</span><span class="glam-chip-x" aria-hidden="true">&times;</span></button>`
+    );
+  }
+  return chips.join('');
+}
+
 function buildGlamGridHtml(ui, app, curCat) {
   const { G, P } = app;
   if (curCat === 'friends') {
     const selSpec = CHAR_SPECS[CHAR_IDS[ui.glamIdx]] || CHAR_SPECS[G.activeChar] || CHAR_SPECS.capy;
-    const banner = `<div class="glam-perk-banner"><span><strong>${clean(selSpec.name)}</strong> · ${clean(selSpec.perkName)}: ${clean(selSpec.perkDesc)}</span><span class="ui-badge mint">${app.sqCount() + 1}/13</span></div>`;
+    const banner = `<div class="glam-perk-banner"><span><strong>${clean(selSpec.name)}</strong> &middot; ${clean(selSpec.perkName)}: ${clean(selSpec.perkDesc)}</span><span class="ui-badge mint">${app.sqCount() + 1}/13</span></div>`;
     const cards = CHAR_IDS.map((id, i) => {
       const sp = CHAR_SPECS[id];
       const unlocked = id === 'capy' || Boolean(G.squishies[sp.sqIndex]);
       const eq = G.activeChar === id;
-      const st = eq ? 'Playing' : (unlocked ? 'Select' : 'Locked');
+      const st = eq ? 'Playing' : (unlocked ? 'Select' : 'Rescue');
       return `<button type="button" tabindex="-1" data-ui-interactive="1" data-act="glamPick" data-idx="${i}" class="swatch-card ${eq ? 'is-equipped' : ''} ${unlocked ? '' : 'is-locked'} ${ui.glamIdx === i ? 'is-focused' : ''}">` +
-        `<div class="swatch-preview" style="background:${esc(sp.accent || '#FFAFCC')}28">${iconSvg(unlocked ? speciesIconName(sp.species) : 'lock', { size: 28 })}</div>` +
+        `<div class="swatch-preview" style="background:radial-gradient(circle at 35% 30%, #fffdf8, ${esc(sp.accent || '#FFAFCC')}44)">${iconSvg(unlocked ? speciesIconName(sp.species) : 'lock', { size: 30 })}</div>` +
         `<span class="swatch-name">${clean(sp.name)}</span>` +
         `<span class="swatch-status">${eq ? iconSvg('check', { size: 11 }) : ''}<span>${st}</span></span></button>`;
     }).join('');
@@ -1430,20 +1535,59 @@ function buildGlamGridHtml(ui, app, curCat) {
   }
   const list = COSMETICS[curCat] || [];
   const canUnequip = UNEQUIPPABLE_CATS.has(curCat);
-  const banner = `<div class="glam-perk-banner"><span>Hover to preview live in 3D${canUnequip ? ' · Click an equipped item again to unequip' : ''}</span><span class="ui-badge gold">${list.length} Styles</span></div>`;
-  const cards = list.map((it, i) => {
+  const filter = ui.glamFilter || 'all';
+  let ownedCount = 0;
+  let shopCount = 0;
+  for (let i = 0; i < list.length; i++) {
+    const it = list[i];
+    if (it.id === 'none') continue;
+    const isOwned = Boolean(G.owned[curCat]?.includes(it.id)) || (Number(it.cost) || 0) <= 0;
+    if (isOwned) ownedCount++; else shopCount++;
+  }
+  const hasAnyAccessory = ['hat', 'makeup', 'blush', 'trail'].some(k => P.eq?.[k] && P.eq[k] !== 'none');
+  const fBtn = (id, label) => `<button type="button" tabindex="-1" data-ui-interactive="1" data-act="glamFilter" data-filter="${id}" class="glam-filter-pill${filter === id ? ' is-active' : ''}">${label}</button>`;
+  const banner = [
+    '<div class="glam-toolbar">',
+    '  <div class="glam-filter-pills">',
+    `    ${fBtn('all', `All <span class="tnum">${ownedCount + shopCount}</span>`)}`,
+    `    ${fBtn('owned', `Wardrobe <span class="tnum">${ownedCount}</span>`)}`,
+    `    ${fBtn('shop', `Shop <span class="tnum">${shopCount}</span>`)}`,
+    '  </div>',
+    hasAnyAccessory
+      ? '<button type="button" tabindex="-1" data-ui-interactive="1" data-act="glamResetLook" class="glam-clear-btn">Clear Look</button>'
+      : `<span class="glam-hint-mini">${canUnequip ? 'Tap equipped to remove' : 'Hover to preview'}</span>`,
+    '</div>'
+  ].join('');
+
+  const cardsArr = [];
+  for (let i = 0; i < list.length; i++) {
+    const it = list[i];
     const isNone = it.id === 'none';
     const owned = isNone || Boolean(G.owned[curCat]?.includes(it.id)) || (Number(it.cost) || 0) <= 0;
+    if (filter === 'owned' && !owned) continue;
+    if (filter === 'shop' && (owned || isNone)) continue;
     const eq = isNone ? (!P.eq[curCat] || P.eq[curCat] === 'none') : (P.eq[curCat] === it.id);
     const stars = (G.itemStars && G.itemStars[`${curCat}:${it.id}`]) || 1;
+    const cost = Number(it.cost) || 0;
+    const canAfford = (G.pearls || 0) >= cost;
     const status = isNone
-      ? (eq ? `${iconSvg('check', { size: 11 })}<span>None</span>` : '<span>Clear</span>')
-      : (eq ? `${iconSvg('check', { size: 11 })}<span>Equipped</span>` : (owned ? '<span>Wear</span>' : `${iconSvg('pearl', { size: 12 })}<span>${it.cost}</span>`));
-    const tip = (eq && canUnequip && !isNone) ? ' title="Click again to unequip"' : '';
-    return `<button type="button" tabindex="-1" data-ui-interactive="1" data-act="glamPick" data-idx="${i}"${tip} class="swatch-card ${eq ? 'is-equipped' : ''} ${owned ? '' : 'is-locked'} ${ui.glamIdx === i ? 'is-focused' : ''}">` +
+      ? (eq ? `${iconSvg('check', { size: 11 })}<span>Bare</span>` : '<span>None</span>')
+      : (eq
+        ? `${iconSvg('check', { size: 11 })}<span>Wearing</span>`
+        : (owned
+          ? '<span>Wear</span>'
+          : `${iconSvg('pearl', { size: 13 })}<span>${cost}</span>`));
+    const tip = (eq && canUnequip && !isNone) ? ' title="Click again to remove"' : '';
+    const priceCls = (!owned && !isNone) ? (canAfford ? ' is-shop is-affordable' : ' is-shop is-pricier') : '';
+    cardsArr.push(
+      `<button type="button" tabindex="-1" data-ui-interactive="1" data-act="glamPick" data-idx="${i}"${tip} class="swatch-card ${eq ? 'is-equipped' : ''} ${owned ? '' : 'is-locked'}${priceCls} ${ui.glamIdx === i ? 'is-focused' : ''}">` +
       buildCosmeticSwatch(curCat, it) + `<span class="swatch-name">${clean(it.name)}</span>` + (isNone ? '' : buildStarPips(stars)) +
-      `<span class="swatch-status">${status}</span></button>`;
-  }).join('');
+      `<span class="swatch-status${priceCls}">${status}</span></button>`
+    );
+  }
+  const cards = cardsArr.length
+    ? cardsArr.join('')
+    : `<div class="glam-empty-card">${iconSvg('sparkles', { size: 24 })}<span>${filter === 'shop' ? `You own every ${GLAM_TAB_META[curCat].label.toLowerCase()} style!` : 'No styles match this filter yet.'}</span></div>`;
   return { banner, cards };
 }
 
@@ -1466,23 +1610,49 @@ function syncGlam(ui, app) {
   app.UI.glamTab = curCat;
   const sqMask = G.squishies.map(v => (v ? 1 : 0)).join('');
   const touch = isTouchHudActive(app);
-  const key = `${touch}|${ui.glamTab}|${ui.glamIdx}|${G.pearls}|${G.tokens}|${G.activeChar}|${JSON.stringify(P.eq)}|${JSON.stringify(G.owned)}|${JSON.stringify(G.itemStars)}|${sqMask}|${Boolean(app.cam.faceZoom)}`;
+  const key = `${touch}|${ui.glamTab}|${ui.glamIdx}|${ui.glamFilter}|${G.pearls}|${G.tokens}|${G.activeChar}|${G.name}|${JSON.stringify(P.eq)}|${JSON.stringify(G.owned)}|${JSON.stringify(G.itemStars)}|${sqMask}|${Boolean(app.cam.faceZoom)}`;
   if (ui.keys.glam === key) return;
   ui.keys.glam = key;
 
-  const tabsHtml = GLAM_TABS.map((tId, i) => btn('glamTab', `${iconSvg(GLAM_TAB_META[tId].icon, { size: 16 })}<span>${GLAM_TAB_META[tId].label}</span>`, i === ui.glamTab ? 'primary sm' : 'ghost sm', `data-tab="${i}"`)).join('');
+  const tabsHtml = GLAM_TABS.map((tId, i) => {
+    const cnt = getGlamCategoryCounts(app, tId);
+    const active = i === ui.glamTab;
+    return `<button type="button" tabindex="-1" data-ui-interactive="1" data-act="glamTab" data-tab="${i}" class="vanity-tab${active ? ' is-active' : ''}">` +
+      `${iconSvg(GLAM_TAB_META[tId].icon, { size: 17 })}` +
+      `<span class="vanity-tab-lbl">${GLAM_TAB_META[tId].label}</span>` +
+      `<span class="vanity-tab-cnt tnum">${cnt.owned}/${cnt.total}</span></button>`;
+  }).join('');
   const { banner, cards } = buildGlamGridHtml(ui, app, curCat);
+  const activeSpec = CHAR_SPECS[G.activeChar] || CHAR_SPECS.capy;
+  const heroName = G.activeChar === 'capy' ? (G.name || 'Mochi') : activeSpec.name;
+  const heroRole = G.activeChar === 'capy' ? 'Cozy Capybara' : (activeSpec.perkName || 'Squishy Friend');
+  const lookChips = buildEquippedLookChips(app);
 
   ui.els.glam.innerHTML = [
-    '<div class="glam-stage-bar" data-ui-interactive="1">',
-    `  <span class="glam-stage-pill glass-surface tnum">${iconSvg('pearl', { size: 15 })}<span>${G.pearls} Pearls</span></span>`,
-    `  <span class="glam-stage-pill glass-surface tnum">${iconSvg('token', { size: 15 })}<span>${G.tokens || 0} ${(G.tokens || 0) === 1 ? 'Token' : 'Tokens'}</span></span>`,
-    `  ${btn('glamZoom', `${iconSvg('zoom', { size: 15 })}<span>${app.cam.faceZoom ? (touch ? 'Full View' : 'Full View [R]') : (touch ? 'Face Zoom' : 'Face Zoom [R]')}</span>`, `glass pill sm${app.cam.faceZoom ? ' is-active' : ''}`)}`,
-    `  <span class="glam-stage-pill glass-surface">${iconSvg('rotate', { size: 13, color: '#FFF9F0' })}<span>Drag to Spin</span></span>`,
+    '<div class="glam-mirror-frame" aria-hidden="true"><span class="glam-corner tl"></span><span class="glam-corner tr"></span><span class="glam-corner bl"></span><span class="glam-corner br"></span></div>',
+    '<div class="glam-mirror-top">',
+    '  <div class="glam-hero-badge glass-surface">',
+    `    <span class="glam-hero-ico">${iconSvg(speciesIconName(activeSpec.species), { size: 20 })}</span>`,
+    `    <span class="glam-hero-meta"><strong>${clean(heroName)}</strong><em>${clean(heroRole)}</em></span>`,
+    '  </div>',
+    lookChips ? `  <div class="glam-look-chips">${lookChips}</div>` : '',
     '</div>',
-    '<div class="vellum-panel glam-drawer" data-ui-interactive="1">',
-    `  <div class="panel-header"><span class="panel-title">${iconSvg('closet', { size: 20 })}<span>Mimi's Makeover Closet</span></span>${btn('glamClose', `${iconSvg('close', { size: 13 })}<span>${touch ? 'Done' : 'Done [Esc]'}</span>`, 'ghost sm pill')}</div>`,
-    `  <div class="glam-tabs">${tabsHtml}</div>${banner}<div class="glam-grid">${cards}</div>`,
+    '<div class="glam-stage-bar" data-ui-interactive="1">',
+    `  <span class="glam-stage-pill glam-gem-purse tnum">${iconSvg('pearl', { size: 17 })}<span>${G.pearls}</span><small>Gems</small></span>`,
+    (G.tokens || 0) > 0 ? `  <span class="glam-stage-pill glass-surface tnum">${iconSvg('token', { size: 15 })}<span>${G.tokens}</span></span>` : '',
+    `  ${btn('glamZoom', `${iconSvg('zoom', { size: 15 })}<span>${app.cam.faceZoom ? 'Full View' : 'Face Zoom'}</span>`, `glass pill sm${app.cam.faceZoom ? ' is-active' : ''}`)}`,
+    `  ${btn('glamTwirl', `${iconSvg('twirl', { size: 15 })}<span>Twirl</span>`, 'glass pill sm')}`,
+    `  ${btn('glamRandom', `${iconSvg('wand', { size: 15 })}<span>Surprise Me!</span>`, 'primary pill sm glam-surprise-btn')}`,
+    '</div>',
+    '<div class="vellum-panel glam-drawer vanity-boutique" data-ui-interactive="1">',
+    '  <div class="vanity-crest-wrap" aria-hidden="true"><img class="vanity-crest-img" src="./assets/capy/textures/vanity_crest.png" alt="" draggable="false"></div>',
+    '  <div class="vanity-header">',
+    `    <div class="vanity-title-group"><span class="vanity-title">${iconSvg('closet', { size: 20 })}<span>Mimi's Pocket Mirror</span></span><span class="vanity-subtitle">Royal Rose Boutique &middot; Drag mirror to spin</span></div>`,
+    `    ${btn('glamClose', `${iconSvg('close', { size: 13 })}<span>${touch ? 'Done' : 'Done [Esc]'}</span>`, 'ghost sm pill vanity-done-btn')}`,
+    '  </div>',
+    `  <div class="glam-tabs">${tabsHtml}</div>`,
+    `  ${banner}`,
+    `  <div class="glam-grid">${cards}</div>`,
     '</div>'
   ].join('');
 }
@@ -2140,8 +2310,13 @@ function bindActions(ui, app) {
       pushToast(ui, { title: 'Biome Passport Stamped!', sub: '+20 Pearls & +1 Arcade Token!', icon: 'star', tone: 'gold' });
     },
     glamTab: (d) => setGlamTab(ui, app, Number(d.tab) || 0),
+    glamFilter: (d) => setGlamFilter(ui, app, d.filter),
     glamPick: (d) => { ui.glamIdx = Number(d.idx) || 0; applyGlamItem(ui, app, ui.glamTab, ui.glamIdx); },
     glamZoom: () => { app.cam.faceZoom = !app.cam.faceZoom; SFX.ui(false); },
+    glamTwirl: () => { app.cam.glamSpinT = 0.85; spawnGlamSparkles('#ffd166', 14); SFX.glam(); },
+    glamRandom: () => randomizeGlamLook(ui, app),
+    glamResetLook: () => resetGlamLook(ui, app),
+    glamUnequipSlot: (d) => unequipGlamSlot(ui, app, d.slot),
     glamClose: () => closeGlam(ui, app),
     pauseTab: (d) => { ui.pauseTab = Number(d.tab) || 0; SFX.ui(false); },
     resumePlay: () => { SFX.ui(true); app.state = 'play'; },
@@ -2294,6 +2469,7 @@ export function initUI(app = App) {
     diffIdx: 0,
     glamTab: 0,
     glamIdx: 0,
+    glamFilter: 'all',
     hoverIdx: -1,
     pauseTab: 0,
     lastBiome: '',

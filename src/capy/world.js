@@ -13,7 +13,7 @@ import { createNpcs3D } from './npcs3d.js';
 import { createSquishies3D } from './squishies3d.js';
 import { createBoss3D } from './boss3d.js';
 import { applyCelRimShader } from './capybara3d-v2.js';
-import { mountInstancedWorldProp, mountHeroLandmark, mountPaintedHydrangeaBushes, attachGlbToHost, updateWorldGlbTime } from './world-glb.js';
+import { mountInstancedWorldProp, mountHeroLandmark, mountPaintedHydrangeaBushes, attachGlbToHost, loadWorldAsset, updateWorldGlbTime } from './world-glb.js';
 
 const texLoader = new THREE.TextureLoader();
 
@@ -706,6 +706,8 @@ let pbrTex = null;
 let pearlGeoShared = null;
 let pearlMatShared = null;
 let pearlInstMesh = null;
+let pearlGlbGemInst = null;
+let pearlGlbCradleInst = null;
 let pearlHaloGeoShared = null;
 let pearlHaloMatShared = null;
 let pearlHaloInstMesh = null;
@@ -3302,6 +3304,8 @@ function rebuildReflectionSkips(appRef) {
   pushUniqueItems(skips, [Juice?.sparkleInst, Juice?.puffInst, Juice?.rippleInst]);
   if (World.npcSquishyShadowInst) skips.push(World.npcSquishyShadowInst);
   if (pearlInstMesh) skips.push(pearlInstMesh);
+  if (pearlGlbGemInst) skips.push(pearlGlbGemInst);
+  if (pearlGlbCradleInst) skips.push(pearlGlbCradleInst);
   pushUniqueItems(skips, Boss3D?.meshes);
   pushUniqueItems(skips, WorldZones?.reflectionSkipMeshes);
   pushUniqueItems(skips, Quests?.reflectionSkipMeshes);
@@ -3787,7 +3791,7 @@ export function initWorld() {
   const pearlData = [];
   const pushPearl = (x, z, i) => {
     if (dist2(x, z, 0, 0) < 16) return;
-    const col = ['#ff9ebb', '#56cfe1', '#d0a9f5', '#ffd166'][i % 4];
+    const col = ['#ff75a8', '#3fd4f5', '#c58cff', '#ffca4b'][i % 4];
     const y0 = Math.max(surfaceY(x, z), WATER_Y) + 0.85;
     const proxy = { visible: true, position: new THREE.Vector3(x, y0, z) };
     const bob = rng() * TAU;
@@ -3876,6 +3880,69 @@ export function initWorld() {
   if (pearlInstMesh.instanceColor) pearlInstMesh.instanceColor.needsUpdate = true;
   pearlHaloInstMesh.instanceMatrix.needsUpdate = true;
   dynamicGroup.add(pearlInstMesh, pearlHaloInstMesh);
+
+  // Upgrade all 240+ collectible Sparkle Pearls to sculpted faceted Blender Crystal-Opal Gems + Gold Filigree Cradles!
+  pearlGlbGemInst = null;
+  pearlGlbCradleInst = null;
+  const activeDynGroup = dynamicGroup;
+  const activeFallback = pearlInstMesh;
+  loadWorldAsset('prop_sparkle_gem').then(({ parts }) => {
+    if (dynamicGroup !== activeDynGroup || !parts?.length) return;
+    if (activeFallback && !activeDynGroup.children.includes(activeFallback)) return;
+    const gemPart = parts[0];
+    const gemMat = gemPart.mat.clone();
+    gemMat.color = new THREE.Color('#ffffff');
+    gemMat.roughness = 0.20;
+    gemMat.metalness = 0.08;
+    gemMat.emissive = new THREE.Color('#ffffff');
+    gemMat.emissiveIntensity = 0.36;
+    gemMat.envMapIntensity = 1.05;
+    gemMat.customProgramCacheKey = () => 'pearl_glb_gem_v2';
+    gemMat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+         #ifdef USE_INSTANCING_COLOR
+           totalEmissiveRadiance *= vColor.rgb;
+         #endif`
+      );
+    };
+    const gInst = new THREE.InstancedMesh(gemPart.geo, gemMat, pearlData.length);
+    gInst.frustumCulled = false;
+    gInst.castShadow = false;
+    let cInst = null;
+    if (parts[1]) {
+      const cMat = parts[1].mat.clone();
+      cMat.envMapIntensity = 1.12;
+      cInst = new THREE.InstancedMesh(parts[1].geo, cMat, pearlData.length);
+      cInst.frustumCulled = false;
+      cInst.castShadow = false;
+    }
+    const d0 = new THREE.Object3D();
+    pearlData.forEach((pd, i) => {
+      d0.position.copy(pd.proxy.position);
+      d0.rotation.set(0, pd.bob, 0);
+      d0.scale.setScalar(1.28);
+      d0.updateMatrix();
+      gInst.setMatrixAt(i, d0.matrix);
+      gInst.setColorAt(i, _tmpCol.set(pd.col));
+      if (cInst) cInst.setMatrixAt(i, d0.matrix);
+    });
+    gInst.instanceMatrix.needsUpdate = true;
+    if (gInst.instanceColor) gInst.instanceColor.needsUpdate = true;
+    activeDynGroup.add(gInst);
+    if (cInst) {
+      cInst.instanceMatrix.needsUpdate = true;
+      activeDynGroup.add(cInst);
+    }
+    pearlGlbGemInst = gInst;
+    pearlGlbCradleInst = cInst;
+    World.pearlGlbGemInst = gInst;
+    World.pearlGlbCradleInst = cInst;
+    if (activeFallback) activeFallback.visible = false;
+    rebuildReflectionSkips(_app);
+  }).catch(() => {});
+
   rebuildReflectionSkips(_app);
 }
 
@@ -3904,23 +3971,35 @@ export function updateWorld(t, appRef = _app) {
     windUniforms.uCamPos.value.set(P.x, P.y, P.z);
   }
 
-  // Sync Dewdrop Pearls + Celestial Gold Filigree Rings
-  if (pearlInstMesh && World.pearls.length) {
+  // Sync Faceted Crystal-Opal Sparkle Gems + Gold Filigree Cradles + Celestial Halos
+  if ((pearlGlbGemInst || pearlInstMesh) && World.pearls.length) {
     const pearls = World.pearls;
+    const useGlb = Boolean(pearlGlbGemInst);
     for (let i = 0; i < pearls.length; i++) {
       const pr = pearls[i];
       _uDummy.position.copy(pr.mesh.position);
-      _uDummy.rotation.set(0, (pr.magSpin ? t * 10.5 : t * 2.2) + pr.bob, 0);
-      _uDummy.scale.setScalar(pr.mesh.visible ? 1 : 0);
+      _uDummy.rotation.set(Math.sin(t * 1.9 + pr.bob) * 0.08, (pr.magSpin ? t * 11.0 : t * 2.2) + pr.bob, 0);
+      _uDummy.scale.setScalar(pr.mesh.visible ? (useGlb ? 1.22 : 1) : 0);
       _uDummy.updateMatrix();
-      pearlInstMesh.setMatrixAt(i, _uDummy.matrix);
+      if (useGlb) {
+        pearlGlbGemInst.setMatrixAt(i, _uDummy.matrix);
+        if (pearlGlbCradleInst) pearlGlbCradleInst.setMatrixAt(i, _uDummy.matrix);
+      } else {
+        pearlInstMesh.setMatrixAt(i, _uDummy.matrix);
+      }
       if (pearlHaloInstMesh) {
-        _uDummy.rotation.set(0.32 + Math.sin(t * 1.8 + pr.bob) * 0.14, -(t * 1.6 + pr.bob), -0.22);
+        _uDummy.scale.setScalar(pr.mesh.visible ? 1.15 : 0);
+        _uDummy.rotation.set(0.34 + Math.sin(t * 1.8 + pr.bob) * 0.16, -(t * 1.6 + pr.bob), -0.22);
         _uDummy.updateMatrix();
         pearlHaloInstMesh.setMatrixAt(i, _uDummy.matrix);
       }
     }
-    pearlInstMesh.instanceMatrix.needsUpdate = true;
+    if (useGlb) {
+      pearlGlbGemInst.instanceMatrix.needsUpdate = true;
+      if (pearlGlbCradleInst) pearlGlbCradleInst.instanceMatrix.needsUpdate = true;
+    } else {
+      pearlInstMesh.instanceMatrix.needsUpdate = true;
+    }
     if (pearlHaloInstMesh) pearlHaloInstMesh.instanceMatrix.needsUpdate = true;
   }
 

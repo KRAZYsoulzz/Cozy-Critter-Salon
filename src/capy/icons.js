@@ -34,10 +34,13 @@ const ICONS = {
     <path d="M12 20.4s-7.4-4.7-8.8-9.5C2 7.4 4.6 4.4 7.9 4.4c1.9 0 3.3 1 4.1 2.2.8-1.2 2.2-2.2 4.1-2.2 3.3 0 5.9 3 4.7 6.5-1.4 4.8-8.8 9.5-8.8 9.5z" fill="#F4E6DE" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round" stroke-dasharray="2.6 2"/>`,
 
   pearl: (c) => `
-    <circle cx="12" cy="12" r="7.6" fill="${c || '#E8F7FF'}" stroke="${INK}" stroke-width="1.8"/>
-    <path d="M7.5 15.8c2.2 2.2 6.8 2 9-1" fill="none" stroke="#B8E0F6" stroke-width="2.2" stroke-linecap="round"/>
-    <circle cx="9.2" cy="8.8" r="2.1" fill="#FFFFFF"/>
-    <circle cx="14.5" cy="14.5" r="0.9" fill="#FFFFFF"/>`,
+    <path d="M12 2.4L17.4 8.2L15.8 16.8L12 20.6L8.2 16.8L6.6 8.2L12 2.4Z" fill="${c || '#9BF6FF'}" stroke="${INK}" stroke-width="1.65" stroke-linejoin="round"/>
+    <path d="M12 2.4L14.8 8.6L12 15.6L9.2 8.6L12 2.4Z" fill="#FFF7FC" opacity="0.72"/>
+    <path d="M6.6 8.2L9.2 8.6L8.2 16.8Z" fill="#FFAFCC" opacity="0.78"/>
+    <path d="M17.4 8.2L14.8 8.6L15.8 16.8Z" fill="#CDB4DB" opacity="0.75"/>
+    <path d="M7.6 15.2C9.2 18.6 14.8 18.6 16.4 15.2" fill="none" stroke="#E8B949" stroke-width="2.1" stroke-linecap="round"/>
+    <circle cx="12" cy="19.8" r="1.4" fill="#FFD166" stroke="${INK}" stroke-width="1.1"/>
+    <circle cx="10.4" cy="7.2" r="1.15" fill="#FFFFFF"/>`,
 
   token: (c) => `
     <circle cx="12" cy="12" r="8.2" fill="${c || '#FFD166'}" stroke="${INK}" stroke-width="1.8"/>
@@ -136,9 +139,24 @@ const ICONS = {
     <circle cx="12" cy="11.5" r="2.1" fill="#FF5D8F" stroke="${INK}" stroke-width="1.4"/>`,
 
   closet: (c) => `
-    <rect x="4.8" y="4.2" width="14.4" height="15.6" rx="3" fill="${c || '#FFAFCC'}" stroke="${INK}" stroke-width="1.8"/>
-    <path d="M12 4.2v15.6M9.5 11.2v1.6M14.5 11.2v1.6" stroke="${INK}" stroke-width="1.7" stroke-linecap="round"/>
-    <path d="M7.5 7.2h2M14.5 7.2h2" stroke="#FFFDF8" stroke-width="1.5" stroke-linecap="round"/>`,
+    <ellipse cx="12" cy="9.2" rx="6.2" ry="6.8" fill="${c || '#FFD166'}" stroke="${INK}" stroke-width="1.7"/>
+    <ellipse cx="12" cy="9.2" rx="4.3" ry="4.9" fill="#E8F9FF" stroke="${INK}" stroke-width="1.2"/>
+    <path d="M9.6 7.4L12.4 5.8M9.8 10.6L14 7.8" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="M10.4 15.6H13.6L13 20.6C12.8 21.4 11.2 21.4 11 20.6L10.4 15.6Z" fill="#FF9EBB" stroke="${INK}" stroke-width="1.5" stroke-linejoin="round"/>
+    <circle cx="12" cy="2.6" r="1.3" fill="#FF8FAB" stroke="${INK}" stroke-width="1.1"/>`,
+
+  wand: (c) => `
+    <path d="M4.2 19.8L13.6 10.4" stroke="${INK}" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M4.2 19.8L13.6 10.4" stroke="${c || '#FF9EBB'}" stroke-width="1.4" stroke-linecap="round"/>
+    <path d="M15.4 3.4l1.2 2.7 2.9.4-2.1 2 .5 2.9-2.5-1.4-2.5 1.4.5-2.9-2.1-2 2.9-.4 1.2-2.7z" fill="#FFD166" stroke="${INK}" stroke-width="1.4" stroke-linejoin="round"/>
+    <circle cx="19.5" cy="12.6" r="1.2" fill="#9BF6FF" stroke="${INK}" stroke-width="1"/>
+    <circle cx="9.6" cy="5.2" r="1.1" fill="#FFAFCC" stroke="${INK}" stroke-width="1"/>`,
+
+  twirl: (c) => `
+    <path d="M5.2 11.6A6.8 6.8 0 0 1 17.5 7.4" fill="none" stroke="${c || '#FFD166'}" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M15.2 4.6L18.2 7.5L14.5 8.8" fill="none" stroke="${c || '#FFD166'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M18.8 12.4A6.8 6.8 0 0 1 6.5 16.6" fill="none" stroke="${c || '#FFAFCC'}" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M8.8 19.4L5.8 16.5L9.5 15.2" fill="none" stroke="${c || '#FFAFCC'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
 
   sparkles: (c) => `
     <path d="M12 3.2l1.6 4.4 4.4 1.6-4.4 1.6L12 15.2l-1.6-4.4L6 9.2l4.4-1.6L12 3.2z" fill="${c || '#FFD166'}" stroke="${INK}" stroke-width="1.6" stroke-linejoin="round"/>
