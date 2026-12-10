@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Lilah's Magic Sand &amp; Air Studio</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23ff85c0'/%3E%3Ccircle cx='32' cy='32' r='20' fill='%23ffd166'/%3E%3Ccircle cx='32' cy='32' r='10' fill='%234cc9f0'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles/main.css" />
+  <link rel="stylesheet" href="./styles/modes.css" />
+</head>
+<body>
+  <div id="stage-stack" class="stage-stack">
+    <video id="webcam-video" autoplay playsinline muted></video>
+    <canvas id="bottle-back-canvas"></canvas>
+    <canvas id="sand-canvas"></canvas>
+    <canvas id="bottle-front-canvas"></canvas>
+    <canvas id="air-canvas"></canvas>
+    <canvas id="hud-canvas"></canvas>
+  </div>
+
+  <!-- Persistent Top HUD -->
+  <header id="top-hud" class="top-hud ui-hidden">
+    <div class="hud-group">
+      <button type="button" id="btn-home" class="pill-btn" title="Mode Hub">🏠</button>
+      <button type="button" id="btn-bullseye" class="bullseye-btn" title="Color Palette (C)">
+        <canvas id="bullseye-canvas" width="40" height="40"></canvas>
+      </button>
+      <button type="button" class="pill-btn mode-pill active" data-mode="sandbox">🎨 Sand</button>
+      <button type="button" class="pill-btn mode-pill" data-mode="bottles">🍾 Bottles</button>
+      <button type="button" class="pill-btn mode-pill" data-mode="body">🕺 Body</button>
+      <button type="button" class="pill-btn mode-pill" data-mode="pictionary">🎯 Pictionary</button>
+      <span id="hud-stars" class="star-badge">⭐ 0</span>
+    </div>
+
+    <div class="hud-group">
+      <button type="button" id="btn-camera-toggle" class="pill-btn" title="Toggle Hand & Body Camera">📷 Camera</button>
+      <span id="camera-status-pill" class="cam-status-pill hidden">👀 Show Hand</span>
+      <button type="button" id="btn-undo" class="pill-btn" title="Undo (Z)">↩️</button>
+      <button type="button" id="btn-redo" class="pill-btn" title="Redo (Y)">↪️</button>
+      <button type="button" id="btn-clear" class="pill-btn" title="Clear Canvas">🧹</button>
+      <button type="button" id="btn-save" class="pill-btn primary" title="Save to Gallery">💾 Save</button>
+      <button type="button" id="btn-gallery" class="pill-btn" title="Art Museum &amp; Trophy Shelf">🖼️</button>
+      <button type="button" id="btn-mute" class="pill-btn" title="Mute / Unmute ASMR Audio">🔊</button>
+    </div>
+  </header>
+
+  <!-- Sleek Contextual Mode Ribbon (top center below Top HUD) -->
+  <section id="mode-ribbon" class="mode-ribbon ui-hidden">
+    <div id="bottle-bar" class="ribbon-row hidden">
+      <div id="bottle-shape-list" class="bottle-shape-list"></div>
+      <div id="bottle-order-card" class="order-card">
+        <span id="bottle-order-label">Order:</span>
+        <div id="bottle-order-bands" class="order-bands"></div>
+        <strong id="bottle-fill-pct">0%</strong>
+      </div>
+      <button type="button" id="btn-bottle-order-toggle" class="pill-btn small">📝 New Order</button>
+      <button type="button" id="btn-cork-bottle" class="pill-btn primary small">🍾 Cork Bottle!</button>
+    </div>
+
+    <div id="body-bar" class="ribbon-row hidden">
+      <button type="button" id="btn-body-waterfall" class="pill-btn small">🌧️ Rainbow Waterfall</button>
+      <button type="button" id="btn-body-demo" class="pill-btn small">🤖 Demo Body &amp; Hands</button>
+      <span class="hint-note">Point ONE index finger clearly to pour • Open hand to pause!</span>
+    </div>
+
+    <div id="pictionary-bar" class="ribbon-row hidden">
+      <span id="pic-team-pill" class="pic-hud-pill">👨‍👧 Family: 0</span>
+      <span id="pic-timer-pill" class="pic-hud-pill">⏱️ 60s</span>
+      <span id="pic-wild-badge" class="wild-badge hidden">🔥 WILD STREAK 2x!</span>
+      <button type="button" class="pill-btn small pic-brush-btn active" data-brush="neon">⚡ Neon</button>
+      <button type="button" class="pill-btn small pic-brush-btn" data-brush="ribbon">🌈 Ribbon</button>
+      <button type="button" class="pill-btn small pic-brush-btn" data-brush="sand">⏳ Sand Pen</button>
+      <button type="button" id="btn-pic-pin" class="pill-btn small">📌 Pin to Head</button>
+      <button type="button" id="btn-pic-blind" class="pill-btn small">🙈 Blind</button>
+      <button type="button" id="btn-pic-peek" class="pill-btn small">👁️ Peek</button>
+      <button type="button" id="btn-pic-undo" class="pill-btn small" title="Undo Last Air Stroke">↩️</button>
+      <button type="button" id="btn-pic-hint" class="pill-btn small" title="Press & Hold to Peek Clue">🔑 Hold Hint</button>
+      <button type="button" id="btn-pic-gotit" class="pill-btn primary small">✅ GOT IT!</button>
+      <button type="button" id="btn-pic-pass" class="pill-btn small">⏭️ Pass</button>
+      <button type="button" id="btn-pic-sandify" class="pill-btn small">💥 Sand-ify!</button>
+      <button type="button" id="btn-pic-setup" class="pill-btn small">⚙️</button>
+    </div>
+  </section>
+
+  <!-- Hold-to-Peek Pictionary Clue Pill -->
+  <div id="pic-hint-pill" class="pic-hint-pill hidden"></div>
+
+  <!-- Left Vertical Material Rail -->
+  <aside id="material-bar" class="material-rail ui-hidden"></aside>
+
+  <!-- Palette & Toolkit Drawer -->
+  <aside id="palette-drawer" class="palette-drawer">
+    <div class="drawer-header">
+      <div class="palette-tabs">
+        <button type="button" class="palette-tab active" data-tab="palette">🎨 Palette</button>
+        <button type="button" class="palette-tab" data-tab="shifter">🌈 Shifter</button>
+        <button type="button" class="palette-tab" data-tab="photo">📸 Photo Sand</button>
+      </div>
+      <button type="button" id="btn-close-palette" class="pill-btn small">✕</button>
+    </div>
+
+    <section class="palette-panel active" data-panel="palette">
+      <div class="palette-toolbar">
+        <button type="button" id="btn-randomize-color" class="pill-btn small" title="Randomize Palette (R)">🎲 Randomize</button>
+        <button type="button" id="btn-stack-toggle" class="pill-btn small">🎯 Stack Colors</button>
+        <button type="button" id="btn-clear-stack" class="pill-btn small">1️⃣ Single</button>
+        <input type="color" id="input-custom-color" value="#ff7a59" title="Custom Color" />
+      </div>
+      <div id="spectrum-grid" class="spectrum-grid" title="Click or drag across colors to build a Bullseye stack!"></div>
+      <div class="palette-toolbar">
+        <label class="slider-chip">Cycle Speed <input type="range" id="input-cycle-rate" min="0.05" max="1" step="0.05" value="0.35" /></label>
+        <button type="button" id="btn-smooth-blend" class="pill-btn small">🌊 Smooth Gradient</button>
+      </div>
+      <div id="preset-chips" class="preset-chips"></div>
+    </section>
+
+    <section class="palette-panel" data-panel="shifter">
+      <p style="font-size:13px;opacity:0.9;">Color Shifter smoothly drifts your sand through rainbow hues while you pour!</p>
+      <div class="palette-toolbar">
+        <label class="slider-chip">Start Hue <input type="color" id="input-shifter-base" value="#ff6b9d" /></label>
+        <label class="slider-chip">Shift Speed <input type="range" id="input-shifter-speed" min="0.05" max="1" step="0.05" value="0.45" /></label>
+      </div>
+    </section>
+
+    <section class="palette-panel" data-panel="photo">
+      <div class="photo-preview-row">
+        <img id="photo-preview-img" alt="Photo Sand Source" />
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          <label class="pill-btn small" style="cursor:pointer;">📁 Upload Photo <input type="file" id="input-photo-upload" accept="image/*" hidden /></label>
+          <button type="button" id="btn-snap-selfie" class="pill-btn small">📸 Snap Selfie!</button>
+        </div>
+      </div>
+      <div class="palette-toolbar">
+        <button type="button" class="pill-btn small photo-sample-btn active" data-sample-mode="reveal">✨ Magic Picture Reveal</button>
+        <button type="button" class="pill-btn small photo-sample-btn" data-sample-mode="cursor">🖌️ Cursor Picker</button>
+      </div>
+      <div id="photo-presets" class="photo-presets-grid"></div>
+    </section>
+  </aside>
+
+  <!-- Dedicated 52px Studio Countertop Floor Bar -->
+  <footer id="studio-footer" class="studio-footer ui-hidden">
+    <div class="footer-inner">
+      <label class="slider-chip">Stream <input type="range" id="input-stream-size" min="2" max="12" step="1" value="5" /></label>
+      <button type="button" id="btn-autoflow" class="pill-btn small" title="Double-tap canvas or Space">🔒 Auto-Flow</button>
+      <button type="button" id="btn-wind-cycle" class="pill-btn small">💨 Still</button>
+      <button type="button" id="btn-tilt-cycle" class="pill-btn small">⚖️ Level</button>
+      <button type="button" id="btn-bg-cycle" class="pill-btn small">🎨 Warm Cream</button>
+      <button type="button" id="btn-res-cycle" class="pill-btn small">🔬 Fine</button>
+    </div>
+  </footer>
+
+  <!-- Toast & Debug HUD -->
+  <div id="toast-banner" class="toast-banner hidden">
+    <span id="toast-text"></span>
+    <button type="button" id="toast-action" class="pill-btn primary small hidden"></button>
+  </div>
+  <pre id="debug-hud" class="debug-hud hidden"></pre>
+
+  <!-- Title Screen Overlay -->
+  <section id="title-screen" class="title-overlay">
+    <div class="title-header">
+      <h1>Lilah's Magic Sand &amp; Air Studio</h1>
+      <p class="title-sub">Pour Rainbow Sand • Craft Magic Bottles • Play With Your Body • Pictionary Air Party!</p>
+    </div>
+    <div class="title-cards">
+      <button type="button" class="title-mode-card" data-mode="sandbox">
+        <span class="card-ico">🎨</span>
+        <h2>Magic Sand Studio</h2>
+        <p>Full This is Sand palette, Bullseye gradients, Color Shifter, Photo Sand, Glitter, Water, Flowers &amp; Fizz!</p>
+      </button>
+      <button type="button" class="title-mode-card" data-mode="bottles">
+        <span class="card-ico">🍾</span>
+        <h2>Sand Bottle Shop</h2>
+        <p>Layer 10 crystal glass bottles, fulfill critter orders, earn Sparkle Stars &amp; cork your creations!</p>
+      </button>
+      <button type="button" class="title-mode-card" data-mode="body">
+        <span class="card-ico">🕺</span>
+        <h2>Body Sand Wall</h2>
+        <p>Point one index finger to pour &amp; catch rainbow sand on your head, shoulders &amp; arms!</p>
+      </button>
+      <button type="button" class="title-mode-card" data-mode="pictionary">
+        <span class="card-ico">🎯</span>
+        <h2>Pictionary Air Party!</h2>
+        <p>Draw glowing neon clues or head-pinned props with your fingertip, then burst them into sand!</p>
+      </button>
+    </div>
+    <div class="title-footer">
+      <span id="title-stars" class="star-badge">⭐ 0 Stars</span>
+      <button type="button" id="btn-title-gallery" class="pill-btn">🖼️ Art Museum &amp; Trophy Shelf</button>
+    </div>
+  </section>
+
+  <!-- Bottle Celebration Modal -->
+  <div id="modal-bottle-win" class="modal-backdrop hidden">
+    <div class="modal-card" style="text-align:center;">
+      <h2 id="bottle-win-stars" style="font-size:44px;">⭐⭐⭐</h2>
+      <p id="bottle-win-msg" style="font-size:18px;font-weight:700;"></p>
+      <p id="bottle-win-stats" style="opacity:0.85;"></p>
+      <div style="display:flex;justify-content:center;gap:10px;">
+        <button type="button" id="btn-close-bottle-win" class="pill-btn primary">🍾 Next Bottle Order!</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pictionary Setup Modal -->
+  <div id="modal-pic-setup" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head"><h2>🎯 Pictionary Air Setup</h2><button type="button" class="pill-btn small modal-close-btn">✕</button></div>
+      <div class="setup-row">
+        <label><input type="radio" name="pic-format" value="coop" checked /> 🤝 Co-op Family Streak</label>
+        <label><input type="radio" name="pic-format" value="teams" /> 🏆 Teams</label>
+        <select id="select-team-count"><option value="2">2 Teams</option><option value="3">3 Teams</option><option value="4">4 Teams</option></select>
+        <select id="select-round-sec"><option value="45">45s</option><option value="60" selected>60s</option><option value="90">90s</option></select>
+        <label><input type="checkbox" id="check-kids-boost" checked /> 🌟 Kids +20s Boost</label>
+      </div>
+      <div id="pic-cat-grid" class="cat-grid"></div>
+      <div class="setup-row">
+        <label style="flex:1;">Custom Family Clues (comma separated):
+          <input type="text" id="input-custom-clues" placeholder="Lilah, Capybara, Unicorn Cake..." style="width:100%;margin-top:4px;" />
+        </label>
+      </div>
+      <button type="button" id="btn-pic-start-match" class="pill-btn primary" style="justify-content:center;font-size:16px;">🎉 Start Pictionary Air!</button>
+    </div>
+  </div>
+
+  <!-- Pictionary Ready & Secret Clue Modal -->
+  <div id="modal-pic-ready" class="modal-backdrop hidden">
+    <div class="modal-card" style="text-align:center;">
+      <h2 id="pic-ready-team">👨‍👧 Family Team's Turn!</h2>
+      <p style="opacity:0.9;">Guessers cover your eyes! 👀 Only the artist should look now.</p>
+      <div id="pic-clue-box" class="big-clue-box hidden">
+        <div id="pic-clue-emoji" class="big-clue-emoji">👑</div>
+        <div id="pic-clue-word" class="big-clue-word">Crown on Head</div>
+        <div id="pic-clue-cat" style="font-size:13px;opacity:0.85;">Act &amp; Wear It!</div>
+        <div style="display:flex;justify-content:center;gap:8px;margin-top:10px;">
+          <button type="button" id="btn-pic-speak-clue" class="pill-btn small">🔊 Read Aloud</button>
+          <button type="button" id="btn-pic-swap-clue" class="pill-btn small">🔄 Swap Clue</button>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">
+        <button type="button" id="btn-pic-reveal-clue" class="pill-btn" style="background:var(--gold);color:#24193d;">🤫 Reveal Secret Clue</button>
+        <button type="button" id="btn-pic-begin-draw" class="pill-btn primary hidden">▶️ Start Drawing!</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pictionary Match Summary Polaroid Modal -->
+  <div id="modal-pic-summary" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-head"><h2>📸 Pictionary Air Highlights!</h2><button type="button" class="pill-btn small modal-close-btn">✕</button></div>
+      <div id="pic-summary-scores" class="score-row"></div>
+      <div id="pic-polaroid-grid" class="polaroid-grid"></div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;">
+        <button type="button" id="btn-pic-download-strip" class="pill-btn">⬇️ Save Photo Strip PNG</button>
+        <button type="button" id="btn-pic-play-again" class="pill-btn primary">🎉 Play Again!</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gallery & Trophy Shelf Modal -->
+  <div id="modal-gallery" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-head">
+        <div style="display:flex;gap:8px;align-items:center;">
+          <h2>🖼️ Lilah's Studio Museum</h2>
+          <button type="button" class="pill-btn small gallery-tab active" data-gtab="artworks">🎨 Sand Art</button>
+          <button type="button" class="pill-btn small gallery-tab" data-gtab="bottles">🍾 Corked Bottles</button>
+        </div>
+        <button type="button" id="btn-close-gallery" class="pill-btn small">✕</button>
+      </div>
+      <div id="gallery-grid" class="gallery-grid"></div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

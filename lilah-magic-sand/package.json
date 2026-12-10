@@ -1,0 +1,12 @@
+{
+  "name": "lilah-magic-sand",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Lilah's Magic Sand & Air Studio — falling sand art, shaped sand bottles, full-body AR sand playground, and Pictionary Air party game.",
+  "scripts": {
+    "vendor": "node tools/setup-vendor.mjs",
+    "start": "node serve.mjs",
+    "qa": "node tools/qa.mjs"
+  }
+}
