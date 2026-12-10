@@ -1,0 +1,1897 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Capybara & The Sparkle Springs 3D</title>
+<style>
+  @font-face { font-family: 'Fredoka'; src: url('./vendor/fonts/Fredoka.ttf') format('truetype'); font-weight: 400 700; font-display: swap; }
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #1e1336; font-family: 'Fredoka', 'Segoe UI Rounded', 'Arial Rounded MT Bold', sans-serif; }
+  canvas { display: block; position: fixed; inset: 0; width: 100vw; height: 100vh; }
+  #gl { z-index: 1; }
+  #hud { z-index: 2; pointer-events: none; }
+  body.hide-cursor { cursor: none; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.js",
+    "three/addons/": "./vendor/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="hud"></canvas>
+<script type="module">
+import * as THREE from 'three';
+
+// ============================================================================
+// 1. CANVAS & MATH HELPERS
+// ============================================================================
+const glCanvas = document.getElementById('gl');
+const hudCanvas = document.getElementById('hud');
+const ctx = hudCanvas.getContext('2d');
+let W = innerWidth, H = innerHeight, DPR = 1;
+
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const dist2 = (x1, z1, x2, z2) => Math.hypot(x2 - x1, z2 - z1);
+const rand = (a, b) => a + Math.random() * (b - a);
+function seeded(s) { return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646; }
+function lerpColor(h1, h2, t) {
+  const p = h => [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)];
+  const a = p(h1), b = p(h2);
+  return `rgb(${Math.round(lerp(a[0],b[0],t))},${Math.round(lerp(a[1],b[1],t))},${Math.round(lerp(a[2],b[2],t))})`;
+}
+function rrect(c, x, y, w, h, r) {
+  const rr = Math.min(r, w/2, h/2);
+  c.beginPath();
+  c.moveTo(x+rr, y); c.arcTo(x+w, y, x+w, y+h, rr); c.arcTo(x+w, y+h, x, y+h, rr);
+  c.arcTo(x, y+h, x, y, rr); c.arcTo(x, y, x+w, y, rr); c.closePath();
+}
+function elli(c, x, y, rx, ry, rot=0) { c.beginPath(); c.ellipse(x, y, rx, ry, rot, 0, TAU); }
+function circ(c, x, y, r) { c.beginPath(); c.arc(x, y, r, 0, TAU); }
+function drawHeart(c, x, y, s, col) {
+  c.fillStyle = col; c.beginPath();
+  c.moveTo(x, y + s*0.6);
+  c.bezierCurveTo(x - s*1.2, y - s*0.2, x - s*0.6, y - s*1.1, x, y - s*0.4);
+  c.bezierCurveTo(x + s*0.6, y - s*1.1, x + s*1.2, y - s*0.2, x, y + s*0.6);
+  c.fill();
+}
+function drawStar(c, x, y, r, col) {
+  c.fillStyle = col; c.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = (i * Math.PI) / 5 - Math.PI / 2, rad = i % 2 === 0 ? r : r * 0.45;
+    i === 0 ? c.moveTo(x + Math.cos(a)*rad, y + Math.sin(a)*rad) : c.lineTo(x + Math.cos(a)*rad, y + Math.sin(a)*rad);
+  }
+  c.closePath(); c.fill();
+}
+
+// ============================================================================
+// 2. MULTI-LAYERED PROCEDURAL MUSIC & SFX ENGINE
+// ============================================================================
+const SFX = {
+  ctx: null, muted: false, ready: false, timer: 0, step: 0, bar: 0, noiseBuf: null,
+  init() {
+    if (this.ready) { if (this.ctx?.state === 'suspended') this.ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    this.ctx = new AC();
+    this.master = this.ctx.createGain(); this.master.gain.value = 0.65;
+    this.master.connect(this.ctx.destination);
+    this.delay = this.ctx.createDelay(1.0); this.delay.delayTime.value = 0.28;
+    const fb = this.ctx.createGain(); fb.gain.value = 0.32;
+    const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1900;
+    this.delay.connect(lp); lp.connect(fb); fb.connect(this.delay); lp.connect(this.master);
+    this.mGain = this.ctx.createGain(); this.mGain.gain.value = 0.24;
+    this.mGain.connect(this.master); this.mGain.connect(this.delay);
+    this.sGain = this.ctx.createGain(); this.sGain.gain.value = 0.55;
+    this.sGain.connect(this.master);
+    const n = Math.floor(this.ctx.sampleRate * 0.15);
+    this.noiseBuf = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
+    const d = this.noiseBuf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (n * 0.3));
+    this.ready = true;
+  },
+  toggle() {
+    this.init(); this.muted = !this.muted;
+    if (this.master) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.65, this.ctx.currentTime, 0.04);
+  },
+  tone(f, d, type='sine', vol=0.25, slide=0, echo=false, wait=0) {
+    if (!this.ready || this.muted) return;
+    const t = this.ctx.currentTime + wait;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, slide), t + d);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(vol, t + Math.min(0.02, d * 0.25));
+    g.gain.exponentialRampToValueAtTime(0.0008, t + d);
+    o.connect(g); g.connect(this.sGain);
+    if (echo) g.connect(this.delay);
+    o.start(t); o.stop(t + d + 0.02);
+  },
+  shaker(vol = 0.035) {
+    if (!this.ready || this.muted || !this.noiseBuf) return;
+    const t = this.ctx.currentTime;
+    const s = this.ctx.createBufferSource(); s.buffer = this.noiseBuf;
+    const f = this.ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 5200;
+    const g = this.ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.05);
+    s.connect(f); f.connect(g); g.connect(this.mGain); s.start(t); s.stop(t + 0.06);
+  },
+  note(freq, dur, type, vol, toDelay = true) {
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(vol, t + 0.018);
+    g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    o.connect(g); g.connect(toDelay ? this.mGain : this.master);
+    o.start(t); o.stop(t + dur + 0.02);
+  },
+  jump()   { this.tone(270, 0.15, 'sine', 0.26, 510); },
+  boing(p=1){ this.tone(185*p, 0.34, 'sine', 0.4, 580*p, true); this.tone(280*p, 0.24, 'triangle', 0.2, 720*p, true, 0.04); },
+  slide()  { this.tone(380, 0.22, 'sine', 0.22, 680, true); },
+  splash() {
+    if (!this.ready || this.muted || !this.noiseBuf) return;
+    const s = this.ctx.createBufferSource(); s.buffer = this.noiseBuf;
+    const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 950;
+    const g = this.ctx.createGain(); g.gain.value = 0.24;
+    s.connect(f); f.connect(g); g.connect(this.sGain); s.start();
+    this.tone(440, 0.12, 'sine', 0.14, 720, false, 0.03);
+  },
+  pearl(c=0) { const s=[523,587,659,784,880,1046]; const f=s[c%6]; this.tone(f,0.22,'sine',0.22,0,true); this.tone(f*2,0.24,'triangle',0.1,0,true,0.04); },
+  sing()     { [523,659,784,988,1175].forEach((n,i) => { this.tone(n,0.52,'sine',0.19,n*1.01,true,i*0.055); this.tone(n/2,0.4,'triangle',0.09,0,true,i*0.055); }); },
+  fanfare()  { [523,659,784,1046,988,1046,1318].forEach((f,i) => this.tone(f, i===6?0.75:0.22, 'triangle', 0.26, 0, true, [0,.1,.2,.32,.48,.58,.72][i])); },
+  glam()     { [659,880,1109,1318,1760].forEach((f,i) => this.tone(f,0.22,'sine',0.16,0,true,i*0.045)); },
+  ui(ok)     { ok ? (this.tone(523,0.1,'sine',0.2), this.tone(784,0.18,'triangle',0.2,0,true,0.06)) : this.tone(440,0.07,'sine',0.13,490); },
+  blip(p=520){ const f=p*rand(0.92,1.1); this.tone(f,0.06,'sine',0.12,f*1.16); },
+  bump()     { this.tone(240,0.22,'sine',0.28,125); },
+  update(dt, biome) {
+    if (!this.ready || this.muted) return;
+    this.timer -= dt;
+    if (this.timer > 0) return;
+    const tempos = { hub: 0.24, meadow: 0.22, lagoon: 0.20, marsh: 0.25, cavern: 0.27, boss: 0.17, party: 0.18 };
+    this.timer = tempos[biome] || 0.23;
+    const scales = {
+      hub:    [261.6, 293.7, 329.6, 392.0, 440.0, 523.3, 587.3, 659.3],
+      meadow: [293.7, 329.6, 370.0, 440.0, 493.9, 587.3, 659.3, 740.0],
+      marsh:  [311.1, 349.2, 392.0, 466.2, 523.3, 622.3, 698.5, 784.0],
+      lagoon: [349.2, 392.0, 440.0, 523.3, 587.3, 698.5, 784.0, 880.0],
+      cavern: [261.6, 311.1, 392.0, 466.2, 523.3, 622.3, 784.0, 932.3],
+      boss:   [293.7, 370.0, 440.0, 523.3, 587.3, 740.0, 880.0, 1046.5],
+      party:  [329.6, 392.0, 440.0, 523.3, 659.3, 784.0, 880.0, 1046.5]
+    };
+    const sc = scales[biome] || scales.hub;
+    const phrases = [
+      [0, -1, 2, 4, 5, -1, 4, 2, 3, -1, 5, 6, 4, -1, 2, 1],
+      [4, 5, 6, -1, 7, 5, 4, -1, 2, 4, 5, 3, 2, -1, 0, -1],
+      [0, 2, 4, 7, 6, -1, 5, 4, 3, 5, 6, -1, 4, 2, 1, 0],
+      [7, -1, 5, 6, 4, 2, 3, -1, 5, 4, 2, 1, 0, -1, 4, -1]
+    ];
+    const chords = [0, 4, 5, 3];
+    const s = this.step % 16;
+    if (s === 0) this.bar = (this.bar + 1) % 8;
+    const phrase = phrases[(this.bar >> 1) % phrases.length];
+    const chordRoot = chords[this.bar % 4];
+    if (s === 0 || s === 6 || s === 8 || s === 12) {
+      const bFreq = sc[chordRoot % sc.length] * 0.25;
+      this.note(s === 6 ? bFreq * 1.5 : bFreq, 0.35, 'triangle', 0.14, false);
+    }
+    if (s === 0) [0, 2, 4].forEach((off, i) => this.note(sc[(chordRoot + off) % sc.length] * 0.5, 1.9, 'sine', 0.065 - i*0.01, true));
+    const deg = phrase[s];
+    if (deg >= 0) {
+      this.note(sc[deg % sc.length], 0.48, biome==='lagoon'?'triangle':'sine', 0.16, true);
+      if (this.bar >= 4 && s % 4 === 0) this.note(sc[(deg + 2) % sc.length], 0.42, 'sine', 0.08, true);
+    } else if (Math.random() < 0.25) {
+      this.note(sc[(chordRoot + (s % 5)) % sc.length] * 2, 0.25, 'sine', 0.05, true);
+    }
+    if (s % 2 === 0 || biome === 'party' || biome === 'boss') this.shaker(s % 4 === 2 ? 0.05 : 0.025);
+    this.step++;
+  }
+};
+
+// ============================================================================
+// 3. XBOX CONTROLLER + HAPTIC RUMBLE + KEYBOARD/MOUSE INPUT
+// ============================================================================
+const Input = {
+  keys: {}, pKeys: {}, gp: {}, pGp: {},
+  usingGP: false, gpConnected: false,
+  mx: 0, my: 0, camX: 0, camY: 0, mdx: 0, mdy: 0, rx: 0, ry: 0,
+  pointer: { x: 0, y: 0, clicked: false, down: false, dragX: 0, dragY: 0 }, typed: [],
+  pad() {
+    if (!navigator.getGamepads) return null;
+    for (const p of navigator.getGamepads()) if (p && p.connected) return p;
+    return null;
+  },
+  rumble(w=0.2, s=0.35, ms=130) {
+    const p = this.pad();
+    if (p?.vibrationActuator?.playEffect) {
+      p.vibrationActuator.playEffect('dual-rumble', { startDelay:0, duration:ms, weakMagnitude:clamp(w,0,1), strongMagnitude:clamp(s,0,1) }).catch(()=>{});
+    }
+  },
+  update(dt) {
+    this.pGp = { ...this.gp };
+    const p = this.pad();
+    let gx = 0, gy = 0; this.camX = 0; this.camY = 0;
+    if (p) {
+      if (!this.gpConnected) { this.gpConnected = true; this.usingGP = true; }
+      for (let i = 0; i < p.buttons.length; i++) {
+        const pr = p.buttons[i].pressed || p.buttons[i].value > 0.5;
+        this.gp[i] = pr;
+        if (pr && !this.pGp[i]) { this.usingGP = true; document.body.classList.add('hide-cursor'); SFX.init(); }
+      }
+      if (Math.hypot(p.axes[0]||0, p.axes[1]||0) > 0.18) { gx = p.axes[0]; gy = p.axes[1]; this.usingGP = true; document.body.classList.add('hide-cursor'); }
+      if (Math.abs(p.axes[2]||0) > 0.2) this.camX = p.axes[2];
+      if (Math.abs(p.axes[3]||0) > 0.2) this.camY = p.axes[3];
+      if (this.gp[14]) gx = -1; if (this.gp[15]) gx = 1;
+      if (this.gp[12]) gy = -1; if (this.gp[13]) gy = 1;
+    }
+    let kx = (this.keys.ArrowRight||this.keys.KeyD?1:0) - (this.keys.ArrowLeft||this.keys.KeyA?1:0);
+    let ky = (this.keys.ArrowDown||this.keys.KeyS?1:0) - (this.keys.ArrowUp||this.keys.KeyW?1:0);
+    if (kx || ky) { this.usingGP = false; const m = Math.hypot(kx, ky); kx/=m; ky/=m; }
+    this.mx = (Math.abs(gx)>0.01||Math.abs(gy)>0.01) ? gx : kx;
+    this.my = (Math.abs(gx)>0.01||Math.abs(gy)>0.01) ? gy : ky;
+    const m = Math.hypot(this.mx, this.my); if (m > 1) { this.mx/=m; this.my/=m; }
+    this.mdx = 0; this.mdy = 0;
+    const sx = this.mx > 0.55 ? 1 : (this.mx < -0.55 ? -1 : 0);
+    const sy = this.my > 0.55 ? 1 : (this.my < -0.55 ? -1 : 0);
+    if (sx) { this.rx -= dt; if (this.rx <= 0) { this.mdx = sx; this.rx = this.rx === -dt ? 0.28 : 0.15; } } else this.rx = 0;
+    if (sy) { this.ry -= dt; if (this.ry <= 0) { this.mdy = sy; this.ry = this.ry === -dt ? 0.28 : 0.15; } } else this.ry = 0;
+  },
+  end() { this.pKeys = { ...this.keys }; this.pointer.clicked = false; this.pointer.dragX = 0; this.pointer.dragY = 0; this.typed.length = 0; },
+  kj(c) { return !!this.keys[c] && !this.pKeys[c]; },
+  gj(b) { return !!this.gp[b] && !this.pGp[b]; },
+  A()     { return this.gj(0) || this.kj('Space') || this.kj('Enter'); },
+  B()     { return this.gj(1) || this.kj('ShiftLeft') || this.kj('ShiftRight') || this.kj('KeyZ'); },
+  X()     { return this.gj(2) || this.kj('KeyE') || this.kj('KeyX'); },
+  Y()     { return this.gj(3) || this.kj('KeyQ') || this.kj('KeyC'); },
+  LB()    { return this.gj(4) || this.kj('BracketLeft'); },
+  RB()    { return this.gj(5) || this.kj('BracketRight'); },
+  Start() { return this.gj(9) || this.kj('Escape') || this.kj('KeyM'); }
+};
+addEventListener('keydown', e => {
+  SFX.init();
+  if (!Input.keys[e.code]) {
+    if (e.key.length === 1 && /^[a-zA-Z0-9 !♥★-]$/.test(e.key)) Input.typed.push(e.key);
+    else if (e.key === 'Backspace') Input.typed.push('DEL');
+    else if (e.key === 'Enter') Input.typed.push('OK');
+  }
+  Input.keys[e.code] = true;
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault();
+});
+addEventListener('keyup', e => Input.keys[e.code] = false);
+addEventListener('mousemove', e => {
+  if (Input.pointer.down) { Input.pointer.dragX += e.clientX - Input.pointer.x; Input.pointer.dragY += e.clientY - Input.pointer.y; }
+  Input.pointer.x = e.clientX; Input.pointer.y = e.clientY; document.body.classList.remove('hide-cursor');
+});
+addEventListener('mousedown', e => { SFX.init(); Input.pointer.x = e.clientX; Input.pointer.y = e.clientY; Input.pointer.clicked = true; Input.pointer.down = true; });
+addEventListener('mouseup', () => { Input.pointer.down = false; });
+addEventListener('gamepadconnected', () => { Input.gpConnected = true; Input.usingGP = true; SFX.init(); SFX.glam(); Input.rumble(0.25,0.4,180); });
+
+// ============================================================================
+// 4. COSMETICS (30 GLAM ITEMS) & 12 SQUISHY SPRITES
+// ============================================================================
+const COSMETICS = {
+  fur: [
+    { id:'cocoa',    name:'Classic Cocoa',    cost:0,  main:'#b57c52', dark:'#875433', belly:'#e3b891', nose:'#4a2c1d' },
+    { id:'pink',     name:'Strawberry Milk',  cost:0,  main:'#f9a8c9', dark:'#d6739d', belly:'#ffe0ee', nose:'#87365a' },
+    { id:'lavender', name:'Lavender Dream',   cost:12, main:'#c8a8f9', dark:'#9872d4', belly:'#efe3ff', nose:'#5b398f' },
+    { id:'mint',     name:'Mint Choco-Chip',  cost:12, main:'#95ebd5', dark:'#5bbd9f', belly:'#dcfff5', nose:'#316b5b' },
+    { id:'honey',    name:'Golden Peach',     cost:18, main:'#ffc285', dark:'#d98e4e', belly:'#fff0db', nose:'#7a4419' },
+    { id:'galaxy',   name:'Rainbow Shimmer',  cost:25, main:'#ff9ebb', dark:'#9b87f5', belly:'#fff5fa', nose:'#5c2d91', rainbow:true }
+  ],
+  makeup: [
+    { id:'natural',  name:'Sweet & Natural',  cost:0,  shadow:null,      lashes:1 },
+    { id:'pinkglam', name:'Pink Doll Lashes', cost:0,  shadow:'#ff7eb9', lashes:3 },
+    { id:'lilac',    name:'Fairy Wing Liner', cost:10, shadow:'#b388ff', lashes:3, wing:true },
+    { id:'mermaid',  name:'Aqua Shimmer',     cost:14, shadow:'#48bfe3', lashes:3 },
+    { id:'goldstar', name:'Starlight Eyes',   cost:18, shadow:'#ffd166', lashes:3, starEye:true },
+    { id:'rainbow',  name:'Prism Heart Glam', cost:22, shadow:'rainbow', lashes:4, wing:true, heartEye:true }
+  ],
+  blush: [
+    { id:'rosy',     name:'Rosy Peaches',     cost:0,  color:'#ff7aa2', sticker:null },
+    { id:'hearts',   name:'Pink Love Hearts', cost:0,  color:'#ff8fab', sticker:'heart' },
+    { id:'stars',    name:'Starlight Specks', cost:10, color:'#ffa6c1', sticker:'stars' },
+    { id:'pearl',    name:'Pearl Dewdrops',   cost:14, color:'#f4a4ff', sticker:'pearls' },
+    { id:'berry',    name:'Strawberry Cheek', cost:16, color:'#ff6b8b', sticker:'berry' },
+    { id:'glitter',  name:'Holo Sparkles',    cost:20, color:'#ff85d0', sticker:'sparkle' }
+  ],
+  hat: [
+    { id:'yuzu',     name:'Spa Yuzu Orange',  cost:0 },
+    { id:'bow',      name:'Satin Pink Bow',   cost:0 },
+    { id:'cupcake',  name:'Sprinkle Cupcake', cost:12 },
+    { id:'axolotl',  name:'Baby Axolotl Pal', cost:18 },
+    { id:'tiara',    name:'Princess Tiara',   cost:20 },
+    { id:'unicorn',  name:'Unicorn Crown',    cost:25 }
+  ],
+  trail: [
+    { id:'bubbles',  name:'Soap Bubbles',     cost:0 },
+    { id:'petals',   name:'Sakura Petals',    cost:0 },
+    { id:'hearts',   name:'Floating Hearts',  cost:12 },
+    { id:'stars',    name:'Rainbow Stars',    cost:15 },
+    { id:'slime',    name:'Neon Slime Drops', cost:18 },
+    { id:'galaxy',   name:'Fairy Pixie Dust', cost:22 }
+  ]
+};
+
+const SQUISHIES = [
+  { id:0,  name:'Mochi',         title:'Strawberry Cat Squishy',    sp:'cat',     col:'#ff9ebb', acc:'#ff4d88', x:-24,  z:15,   q:'Purr-boing! My strawberry ears are extra squishy today!' },
+  { id:1,  name:'Peaches',       title:'Blossom Bunny Squishy',     sp:'bunny',   col:'#ffc2d1', acc:'#ff8fab', x:-72,  z:-12,  q:'Yay! You lit up every petal in the Fairy Flower Ring!' },
+  { id:2,  name:'Puddles',       title:'Minty Frog Squishy',        sp:'frog',    col:'#95f2d9', acc:'#38b000', x:-112, z:16,   q:'Ribbit-squish! You bounced up the Meadow Cliff like a pro!' },
+  { id:3,  name:'Gummy',         title:'Grape Bear Squishy',        sp:'bear',    col:'#d0a9f5', acc:'#9d4edd', x:-92,  z:-42,  q:'Swimming out to Heart Island was so refreshing!' },
+  { id:4,  name:'Boba',          title:'Taro Panda Squishy',        sp:'panda',   col:'#e5d4ff', acc:'#5a189a', x:-16,  z:66,   q:'Thank you for bringing the 3 little Glow-Tadpoles home!' },
+  { id:5,  name:'Jiggly',        title:'Lemon Duckie Squishy',      sp:'duck',    col:'#ffe97f', acc:'#ff9f1c', x:34,   z:88,   q:'Quack-boing! Giant slime pads are the bounciest beds ever!' },
+  { id:6,  name:'Fizz',          title:'Cotton-Candy Octo Squishy', sp:'octo',    col:'#9bf6ff', acc:'#ff70a6', x:-46,  z:94,   q:'Pop!! Your Sparkle Song melted that giant bubble right open!' },
+  { id:7,  name:'Sunny-Bun',     title:'Pineapple Seal Squishy',    sp:'seal',    col:'#ffd6a5', acc:'#ff9770', x:82,   z:-24,  q:'Arf-arf! Waking up the 3 Pearl Clamshells was magical!' },
+  { id:8,  name:'Starla',        title:'Mermaid Narwhal Squishy',   sp:'narwhal', col:'#a0c4ff', acc:'#ff85d0', x:126,  z:18,   q:'Whoooosh! Riding those Ocean Speed Rings was awesome!' },
+  { id:9,  name:'Twinkle',       title:'Pastel Unicorn Squishy',    sp:'unicorn', col:'#ffccf9', acc:'#ffd166', x:110,  z:50,   q:'Zoom-sparkle! You dashed through every Beach Hoop!' },
+  { id:10, name:'Glimmer',       title:'Amethyst Fox Squishy',      sp:'fox',     col:'#c77dff', acc:'#72efdd', x:-40,  z:-72,  q:'Your singing made the Crystal Lotuses bloom like stars!' },
+  { id:11, name:'Princess Lumi', title:'Royal Axolotl Squishy',     sp:'axolotl', col:'#ffafcc', acc:'#ffd166', x:0,    z:-106, q:'Hooray!! King Wobble’s hiccups are cured—SPA PARTY TIME!!' }
+];
+
+// ============================================================================
+// 5. CRISP PROCEDURAL VECTOR CHARACTER SPRITES (FEET GROUNDED AT Y = 0!)
+// ============================================================================
+function drawHat(c, id, t, dir) {
+  if (id === 'yuzu') {
+    c.fillStyle = '#ff9f1c'; elli(c, 0, -3, 7.5, 6.2); c.fill();
+    c.fillStyle = '#ffd166'; circ(c, -2.5, -5, 2); c.fill();
+    c.fillStyle = '#38b000'; elli(c, 3, -9.5, 4.2, 2.1, 0.4); c.fill();
+  } else if (id === 'bow') {
+    c.fillStyle = '#ff4d88'; elli(c, -6.5, -3, 6.5, 4.5, -0.3); c.fill(); elli(c, 6.5, -3, 6.5, 4.5, 0.3); c.fill();
+    c.fillStyle = '#ff9ebb'; circ(c, 0, -3, 3.5); c.fill();
+  } else if (id === 'cupcake') {
+    c.fillStyle = '#f4a261'; c.beginPath(); c.moveTo(-6,1); c.lineTo(-8,-5); c.lineTo(8,-5); c.lineTo(6,1); c.fill();
+    c.fillStyle = '#ff9ebb'; circ(c, 0, -6.5, 7.8); c.fill();
+    c.fillStyle = '#ff2a5f'; circ(c, 0, -14.5, 2.8); c.fill();
+    ['#72efdd','#ffd166','#fff'].forEach((col,i)=>{ c.fillStyle=col; c.fillRect(-4+i*3.5,-9-(i%2)*2,2.2,1.4); });
+  } else if (id === 'axolotl') {
+    const gw = Math.sin(t*7)*2.5;
+    c.strokeStyle = '#ff4d88'; c.lineWidth = 2.2; c.lineCap = 'round';
+    [-1,1].forEach(s => [-1,0,1].forEach(g => { c.beginPath(); c.moveTo(s*6,-4+g*2.2); c.lineTo(s*11,-5+g*3+gw*s*0.4); c.stroke(); }));
+    c.fillStyle = '#ffc2d1'; elli(c, 0, -4, 8, 6.2); c.fill();
+    c.fillStyle = '#24142c'; circ(c, -3,-4.5,1.3); c.fill(); circ(c, 3,-4.5,1.3); c.fill();
+  } else if (id === 'tiara') {
+    c.fillStyle = '#ffd166'; c.beginPath();
+    c.moveTo(-8.5,0); c.lineTo(-7,-8); c.lineTo(-3,-4); c.lineTo(0,-13); c.lineTo(3,-4); c.lineTo(7,-8); c.lineTo(8.5,0); c.fill();
+    c.fillStyle = '#ff4d88'; circ(c, 0,-5,2.4); c.fill();
+    c.fillStyle = '#72efdd'; circ(c, -5,-3,1.5); c.fill(); circ(c, 5,-3,1.5); c.fill();
+  } else if (id === 'unicorn') {
+    c.fillStyle = '#ffd166'; c.beginPath(); c.moveTo(-3.2,-2); c.lineTo(dir,-17); c.lineTo(3.2,-2); c.fill();
+    ['#ff70a6','#9bf6ff','#c8b6ff'].forEach((col,i)=>{ c.fillStyle=col; circ(c, -5.5+i*5.5,-1.5,3.4); c.fill(); });
+  }
+}
+
+function drawCapySprite(c, eq, t, opts = {}) {
+  const { dir = 1, wPh = 0, spd = 0, slide = false, sing = false, zen = false, inWater = false, sx = 1, sy = 1, hatBob = 0, hatTilt = 0 } = opts;
+  const fur = COSMETICS.fur.find(f => f.id === eq.fur) || COSMETICS.fur[0];
+  const mk  = COSMETICS.makeup.find(m => m.id === eq.makeup) || COSMETICS.makeup[0];
+  const bl  = COSMETICS.blush.find(b => b.id === eq.blush) || COSMETICS.blush[0];
+  let main = fur.main, dark = fur.dark;
+  if (fur.rainbow) { const k = (Math.sin(t*2.4)+1)*0.5; main = lerpColor('#ff9ebb','#9bf6ff',k); dark = lerpColor('#d66ba0','#7b68ee',k); }
+
+  c.save();
+  c.scale(sx, sy);
+  const wAmp = slide ? 0 : clamp(spd / 12, 0, 1);
+  const bob = Math.abs(Math.sin(wPh)) * 3.0 * wAmp;
+  if (inWater) { c.beginPath(); c.rect(-90, -130, 180, 138); c.clip(); }
+  if (!inWater) {
+    [[-13*dir,12,0,dark],[10*dir,12,Math.PI,dark],[-9*dir,14,1.57,main],[14*dir,14,4.71,main]].forEach(([lx,ly,ph,col]) => {
+      const sw = slide ? -6*dir : Math.sin(wPh + ph) * 6 * wAmp;
+      const lf = slide ? -3 : Math.max(0, -Math.cos(wPh + ph)) * 4.5 * wAmp;
+      c.fillStyle = col; elli(c, lx + sw, ly - lf, 6, 7.5, sw*0.04); c.fill();
+    });
+  }
+  c.translate(0, -bob + (inWater ? 7 : 0));
+  if (slide) c.rotate(dir * 0.12);
+
+  const bg = c.createRadialGradient(-4*dir, -6, 5, 0, 0, 32);
+  bg.addColorStop(0, fur.belly); bg.addColorStop(0.48, main); bg.addColorStop(1, dark);
+  c.fillStyle = bg; elli(c, -3*dir, 1, 25, 18.5, -0.06*dir); c.fill();
+  c.fillStyle = 'rgba(255,255,255,0.18)'; elli(c, -13*dir, -6, 8, 4.8, 0.3*dir); c.fill();
+
+  c.save(); c.translate(14*dir, -12 + Math.sin(t*3.2)*0.8);
+  const ew = Math.sin(t*5 + wPh) * 0.12;
+  c.save(); c.translate(-3*dir, -14); c.rotate(-0.25*dir + ew);
+  c.fillStyle = dark; elli(c, 0, 0, 5, 6.8); c.fill(); c.restore();
+
+  c.fillStyle = main; c.beginPath();
+  c.moveTo(-13*dir,-4); c.bezierCurveTo(-14*dir,-17,4*dir,-18,13*dir,-12); c.bezierCurveTo(22*dir,-8,23*dir,7,13*dir,11); c.bezierCurveTo(3*dir,14,-13*dir,11,-13*dir,-4); c.fill();
+  c.fillStyle = dark; c.globalAlpha = 0.4; elli(c, 15.5*dir, -0.5, 6.2, 8.2); c.fill(); c.globalAlpha = 1;
+  c.fillStyle = fur.nose; elli(c, 16.5*dir, -4, 1.8, 1.3, 0.3*dir); c.fill();
+  if (sing) { c.fillStyle = '#ff6b8b'; elli(c, 15.5*dir, 4.5, 3.2, 3.8); c.fill(); }
+  else { c.strokeStyle = fur.nose; c.lineWidth = 1.8; c.lineCap = 'round'; c.beginPath(); c.arc(14*dir, 3.8, 2.6, 0.15*Math.PI, 0.9*Math.PI); c.stroke(); }
+
+  c.save(); c.translate(-8*dir, -13.5); c.rotate(-0.4*dir - ew);
+  c.fillStyle = dark; elli(c, 0, 0, 5.5, 7.2); c.fill();
+  c.fillStyle = '#ffafcc'; elli(c, 0.5*dir, 0.5, 2.8, 4.2); c.fill(); c.restore();
+
+  const bx = 3.5*dir, by = 3.5;
+  const blg = c.createRadialGradient(bx, by, 0.5, bx, by, 6.8);
+  blg.addColorStop(0, bl.color); blg.addColorStop(1, 'rgba(255,130,170,0)');
+  c.fillStyle = blg; circ(c, bx, by, 6.8); c.fill();
+  if (bl.sticker === 'heart') drawHeart(c, bx - dir, by + 0.8, 3.4, '#ff2a6d');
+  else if (bl.sticker === 'stars') { drawStar(c, bx-2, by, 2.6, '#ffd166'); drawStar(c, bx+2.4, by+1.8, 2, '#fff'); }
+  else if (bl.sticker === 'pearls') { c.fillStyle='#fff'; [[-2.5,1],[0,2.5],[2.5,1]].forEach(([ox,oy])=>{circ(c, bx+ox,by+oy,1.3);c.fill();}); }
+  else if (bl.sticker === 'berry') { c.fillStyle='#ff2a5f'; circ(c, bx,by+1,2.6); c.fill(); c.fillStyle='#38b000'; c.fillRect(bx-1.2,by-2.4,2.4,1.5); }
+  else if (bl.sticker === 'sparkle') drawStar(c, bx, by, 3.4, Math.sin(t*8)>0?'#fff':'#72efdd');
+
+  const ex = 4.5*dir, ey = -4.5;
+  if (mk.shadow) {
+    c.fillStyle = mk.shadow === 'rainbow' ? lerpColor('#ff70a6','#70d6ff',(Math.sin(t*4)+1)*0.5) : mk.shadow;
+    c.globalAlpha = 0.65; c.beginPath(); c.ellipse(ex - 0.5*dir, ey - 2, 5.5, 3.8, -0.15*dir, Math.PI, TAU); c.fill(); c.globalAlpha = 1;
+  }
+  if (Math.sin(t * 1.7) > 0.985 || zen) {
+    c.strokeStyle = '#24142c'; c.lineWidth = 2.1; c.beginPath(); c.arc(ex, ey+1, 3.8, Math.PI*1.1, Math.PI*1.9); c.stroke();
+  } else {
+    c.fillStyle = '#24142c'; elli(c, ex, ey, 3.7, 4.1); c.fill();
+    c.strokeStyle = '#24142c'; c.lineWidth = 1.6;
+    for (let l = 0; l < mk.lashes; l++) {
+      const la = -2.4 - l * 0.35;
+      c.beginPath(); c.moveTo(ex + Math.cos(la)*3*dir, ey + Math.sin(la)*3.2);
+      c.lineTo(ex + Math.cos(la)*6.2*dir, ey + Math.sin(la)*5.6 - 1); c.stroke();
+    }
+    if (mk.wing) { c.beginPath(); c.moveTo(ex-3.2*dir, ey-1); c.lineTo(ex-7.2*dir, ey-3.5); c.stroke(); }
+    if (mk.heartEye) drawHeart(c, ex + 0.8*dir, ey - 0.6, 2.3, '#ff9ebb');
+    else if (mk.starEye) drawStar(c, ex + 0.8*dir, ey - 1, 2.3, '#ffe66d');
+    else { c.fillStyle = '#fff'; circ(c, ex+1.1*dir, ey-1.3, 1.45); c.fill(); circ(c, ex-dir, ey+1.2, 0.75); c.fill(); }
+  }
+  c.save(); c.translate(0, -15.5 - hatBob); c.rotate(hatTilt * dir);
+  drawHat(c, eq.hat, t, dir);
+  c.restore(); c.restore(); c.restore();
+}
+
+function drawAxolotlSprite(c, n, t) {
+  c.save(); c.translate(0, Math.sin(t*3 + n.x)*2.0);
+  const sw = Math.sin(t*4.5 + n.z)*8;
+  c.fillStyle = n.gill; c.globalAlpha = 0.45;
+  c.beginPath(); c.moveTo(0,8); c.quadraticCurveTo(22,16+sw*0.5,33,4+sw); c.quadraticCurveTo(20,24+sw*0.4,0,18); c.fill();
+  c.globalAlpha = 1;
+  c.fillStyle = n.col; elli(c, 0, 8, 15, 16); c.fill();
+  c.fillStyle = 'rgba(255,255,255,0.55)'; elli(c, 0, 10, 9.5, 10.5); c.fill();
+  const wv = Math.sin(t*5.5)*3;
+  c.fillStyle = n.col; elli(c, -15, 5+wv, 5, 3.2, -0.4); c.fill(); elli(c, 15, 5-wv, 5, 3.2, 0.4); c.fill();
+  [-1,1].forEach(s => [-0.42,0,0.42].forEach((ao,i) => {
+    c.save(); c.translate(s*15, -10+i*4.5); c.rotate(s*(ao + Math.sin(t*6+i+s)*0.14));
+    c.strokeStyle = n.gill; c.lineWidth = 3.5; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(0,0); c.lineTo(s*11,-2); c.stroke();
+    c.fillStyle = n.gill; circ(c, s*11.5,-2,2.4); c.fill(); c.restore();
+  }));
+  c.fillStyle = n.col; elli(c, 0, -9, 18.5, 14.5); c.fill();
+  c.fillStyle = 'rgba(255,90,140,0.45)'; circ(c, -10,-6,4); c.fill(); circ(c, 10,-6,4); c.fill();
+  if (n.shades) { drawStar(c, -6.5,-10,6.2,'#ff4d88'); drawStar(c, 6.5,-10,6.2,'#ff4d88'); }
+  else { [-6.8,6.8].forEach(ex => { c.fillStyle='#24142c'; circ(c, ex,-10,3.2); c.fill(); c.fillStyle='#fff'; circ(c, ex+1,-11.2,1.2); c.fill(); }); }
+  c.strokeStyle = '#6d2e46'; c.lineWidth = 1.8; c.beginPath(); c.arc(0,-6.5,3.8,0.15*Math.PI,0.85*Math.PI); c.stroke();
+  if (n.wand) { c.strokeStyle='#ffd166'; c.lineWidth=2.5; c.beginPath(); c.moveTo(16,8); c.lineTo(24,-12); c.stroke(); drawStar(c, 24,-14,6.5,'#fff3b0'); }
+  if (n.bow) { c.save(); c.translate(0,-23); drawHat(c, 'bow',t,1); c.restore(); }
+  c.restore();
+}
+
+function drawSquishySprite(c, sq, t, sc = 1) {
+  c.save(); c.scale(sc, sc);
+  const b = Math.abs(Math.sin(t*3.8 + sq.id)) * 4.5, w = Math.sin(t*6 + sq.id) * 0.07;
+  c.translate(0, -b); c.scale(1 + w, 1 - w*0.85);
+  c.fillStyle = sq.acc;
+  if (sq.sp === 'cat' || sq.sp === 'fox') [-1,1].forEach(s => { c.beginPath(); c.moveTo(s*5,-10); c.lineTo(s*12,-22); c.lineTo(s*15,-8); c.fill(); });
+  else if (sq.sp === 'bunny') [-7,7].forEach(ex => { c.fillStyle=sq.col; elli(c, ex,-19,4.5,10); c.fill(); c.fillStyle=sq.acc; elli(c, ex,-19,2.3,6.5); c.fill(); });
+  else if (sq.sp === 'bear' || sq.sp === 'panda') { c.fillStyle = sq.sp==='panda'?sq.acc:sq.col; circ(c, -11,-12,5.5); c.fill(); circ(c, 11,-12,5.5); c.fill(); }
+  else if (sq.sp === 'axolotl') { c.strokeStyle=sq.acc; c.lineWidth=3; c.lineCap='round'; [-1,1].forEach(s=>[-3,2].forEach(gy=>{ c.beginPath(); c.moveTo(s*14,gy); c.lineTo(s*21,gy-3); c.stroke(); })); }
+  else if (sq.sp === 'octo') for (let i=-2;i<=2;i++) { c.fillStyle=sq.acc; circ(c, i*5.5, 12+Math.sin(t*6+i)*2, 4); c.fill(); }
+  const g = c.createRadialGradient(-4, -6, 2, 0, 0, 20);
+  g.addColorStop(0, '#fff'); g.addColorStop(0.38, sq.col); g.addColorStop(1, sq.col);
+  c.fillStyle = g; elli(c, 0, 0, 17, 15); c.fill();
+  if (sq.sp === 'unicorn' || sq.sp === 'narwhal') { c.fillStyle='#ffd166'; c.beginPath(); c.moveTo(-3,-13); c.lineTo(0,-25); c.lineTo(3,-13); c.fill(); }
+  else if (sq.id === 11) { c.save(); c.translate(0,-14); c.scale(0.75,0.75); drawHat(c, 'tiara',t,1); c.restore(); }
+  if (sq.sp === 'panda') { c.fillStyle=sq.acc; elli(c, -6,-2,4.2,5,-0.2); c.fill(); elli(c, 6,-2,4.2,5,0.2); c.fill(); }
+  [-6,6].forEach(ex => { c.fillStyle='#24142c'; circ(c, ex,-2,2.8); c.fill(); c.fillStyle='#fff'; circ(c, ex+0.9,-3,1.1); c.fill(); });
+  c.fillStyle = 'rgba(255,80,130,0.5)'; circ(c, -10,2,3.2); c.fill(); circ(c, 10,2,3.2); c.fill();
+  if (sq.sp === 'duck') { c.fillStyle='#ff9f1c'; elli(c, 0,1.5,4.2,2.5); c.fill(); }
+  else { c.strokeStyle='#5c2c45'; c.lineWidth=1.6; c.beginPath(); c.arc(0,0.5,2.8,0.15*Math.PI,0.85*Math.PI); c.stroke(); }
+  c.restore();
+}
+
+function drawBossSprite(c, b, t) {
+  c.save();
+  const sc = b.cured ? 0.62 : 1 - b.hits * 0.1; c.scale(sc, sc);
+  const wx = Math.sin(t*4)*0.07, wy = Math.cos(t*4)*0.07; c.scale(1 + wx, 1 + wy);
+  const jg = c.createRadialGradient(-18, -22, 10, 0, 0, 82);
+  jg.addColorStop(0, 'rgba(255,230,245,0.95)'); jg.addColorStop(0.5, 'rgba(255,130,190,0.88)'); jg.addColorStop(1, 'rgba(155,115,255,0.85)');
+  c.fillStyle = jg; elli(c, 0, 0, 74, 60); c.fill();
+  drawStar(c, -28, -14 + Math.sin(t*3)*4, 7, 'rgba(255,255,255,0.75)');
+  drawHeart(c, 26, 8 + Math.cos(t*3)*4, 7, 'rgba(180,255,245,0.75)');
+  c.save(); c.translate(0, -56); c.scale(2.6, 2.6); drawHat(c, 'tiara', t, 1); c.restore();
+  [-22, 22].forEach(ex => { c.fillStyle='#24142c'; circ(c, ex,-8,7.5); c.fill(); c.fillStyle='#fff'; circ(c, ex+2.5,-10.5,3); c.fill(); });
+  c.fillStyle = 'rgba(255,70,130,0.5)'; circ(c, -38,6,9); c.fill(); circ(c, 38,6,9); c.fill();
+  if (!b.cured && Math.sin(t*2.2) > 0.2) { c.fillStyle='#7a1c4b'; elli(c, 0,16,18,20); c.fill(); c.fillStyle='#ff8fab'; elli(c, 0,24,11,8); c.fill(); }
+  else { c.strokeStyle='#59183a'; c.lineWidth=4; c.lineCap='round'; c.beginPath(); c.arc(0,8,14,0.15*Math.PI,0.85*Math.PI); c.stroke(); }
+  c.restore();
+}
+
+// Grounded Sprite Texture: feet are placed right near the bottom of the texture (y = h * 0.85)
+function makeGroundedSprite(w, h, drawFn, scaleY = 0.84) {
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const cx = cv.getContext('2d');
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return {
+    tex,
+    redraw(t) {
+      cx.clearRect(0, 0, w, h); cx.save();
+      cx.translate(w / 2, h * scaleY);
+      drawFn(cx, t);
+      cx.restore(); tex.needsUpdate = true;
+    }
+  };
+}
+
+// ============================================================================
+// 6. GAME STATE, MISSIONS & 3D TERRAIN + BRIDGE COLLISION
+// ============================================================================
+const SAVE_KEY = 'capy_sparkle_springs_3d_v3';
+let state = 'title', gTime = 0, pearlCombo = 0, pearlComboT = 0;
+
+const G = {
+  name: 'Mochi', cozy: true, guide: true, pearls: 20,
+  squishies: Array(12).fill(false),
+  yuzuStatues: Array(5).fill(false),
+  owned: { fur:['cocoa','pink'], makeup:['natural','pinkglam'], blush:['rosy','hearts'], hat:['yuzu','bow'], trail:['bubbles','petals'] },
+  barriers: { north:false, marsh:false }, lotus: false, party: false, talkedLottie: false
+};
+
+const P = {
+  x: 0, y: 0, z: 5, vx: 0, vy: 0, vz: 0, spd: 0, ang: 0, wPh: 0,
+  sx: 1, sy: 1, hatBob: 0, hatV: 0, hatTilt: 0,
+  slideT: 0, singT: 0, idleT: 0,
+  inWater: false, inSpa: false, zen: false, grounded: true,
+  eq: { fur:'pink', makeup:'pinkglam', blush:'hearts', hat:'yuzu', trail:'bubbles' }
+};
+
+function hasSwim() { return G.squishies.filter(Boolean).length >= 2; }
+function hasSing() { return G.squishies.filter(Boolean).length >= 5; }
+function sqCount() { return G.squishies.filter(Boolean).length; }
+function yzCount() { return G.yuzuStatues.filter(Boolean).length; }
+
+function biomeAt(x, z) {
+  if (z < -38) return 'cavern';
+  if (z > 38)  return 'marsh';
+  if (x > 42)  return 'lagoon';
+  if (x < -40) return 'meadow';
+  return 'hub';
+}
+
+const WATER_Y = -0.35;
+const WATERS = [
+  { x:-92, z:-42, r:17 }, { x:-98, z:-46, r:11 }, { x:-86, z:-46, r:11 },
+  { x:46,  z:0,   r:13 }, { x:46,  z:-14, r:13 }, { x:46,  z:14,  r:13 },
+  { x:112, z:8,   r:25 }, { x:126, z:18,  r:16 },
+  { x:-32, z:-68, r:18 }
+];
+const BRIDGES = [{ x:-92, z:-42, r:6.5 }, { x:126, z:18, r:7.5 }, { x:-40, z:-72, r:7.5 }];
+
+function terrainY(x, z) {
+  let h = Math.sin(x * 0.045) * Math.cos(z * 0.045) * 1.15 + Math.sin(x * 0.11 + z * 0.08) * 0.35;
+  const dHub = dist2(x, z, 0, 0);
+  h = lerp(h, 0.4, clamp(1 - (dHub - 24) / 14, 0, 1));
+  if (dHub < 11.5) h -= (1 - dHub / 11.5) * 1.15;
+  if (Math.abs(z - 3) < 6 && x > -80 && x < 70) h = lerp(h, 0.35, 0.85);
+  if (Math.abs(x) < 6 && z > -98 && z < 75) h = lerp(h, 0.35, 0.85);
+  const dBoss = dist2(x, z, 0, -102);
+  if (dBoss < 28) h = lerp(h, 2.2, clamp(1 - (dBoss - 18) / 10, 0, 1));
+  for (const l of [{ x:-24, z:15, r:5.2, h:3.2 }, { x:-98, z:10, r:4.8, h:3.2 }, { x:-112, z:16, r:5.6, h:3.4 }]) {
+    const dl = dist2(x, z, l.x, l.z);
+    if (dl < l.r + 2.5) h = Math.max(h, lerp(l.h, h, clamp((dl - l.r) / 2.5, 0, 1)));
+  }
+  for (const w of WATERS) {
+    const dw = dist2(x, z, w.x, w.z);
+    if (dw < w.r + 2) { const t = clamp(1 - dw / (w.r + 2), 0, 1); h = lerp(h, -2.1, t * t); }
+  }
+  for (const b of BRIDGES) {
+    const db = dist2(x, z, b.x, b.z);
+    if (db < b.r + 1.5) h = Math.max(h, lerp(0.55, -2.0, clamp((db - b.r) / 1.5, 0, 1)));
+  }
+  return h;
+}
+
+// Solid walkable surface height (includes the Wooden Bridge deck over East River!)
+function surfaceY(x, z) {
+  let y = terrainY(x, z);
+  if (x >= 32.5 && x <= 59.5 && z >= 0.4 && z <= 5.6) y = Math.max(y, 0.62);
+  return y;
+}
+
+function getCurrentMission() {
+  if (!G.talkedLottie && sqCount() === 0) return { title: 'Chapter 1: Welcome to Sparkle Springs', desc: 'Talk to Lottie (A / Space) by the Central Hot Spring.', x: 0, z: 10, prog: '0 / 1' };
+  if (!G.squishies[0]) return { title: 'Chapter 1: First Squishy Rescue!', desc: 'Bounce on the Pink Slime Pad West of the Spa to reach Mochi!', x: -24, z: 15, prog: '0 / 1' };
+  if (!hasSwim()) {
+    const lit = World.ring.filter(p => p.lit).length;
+    if (!G.squishies[1]) return { title: 'Chapter 2: Bubblegum Meadow', desc: `Light all 5 Fairy Flower Pads in the West Meadow (${lit}/5) to rescue Peaches!`, x: -72, z: -12, prog: `${lit} / 5` };
+    return { title: 'Chapter 2: Meadow Cliff Jumper', desc: 'Bounce up the Meadow Slime Pads to rescue Puddles & unlock Aqua-Swim!', x: -112, z: 16, prog: `${sqCount()} / 2` };
+  }
+  if (!hasSing()) {
+    if (!G.squishies[8]) return { title: 'Chapter 3: Sunset Sparkle Lagoon', desc: 'Cross the Wooden Bridge East & ride the Speed Rings to Starla!', x: 126, z: 18, prog: `${sqCount()} / 5` };
+    if (!G.squishies[9]) {
+      const hp = World.hoops.filter(h => h.lit).length;
+      return { title: 'Chapter 3: Beach Hoop Dash', desc: `Dash through all 5 Beach Sparkle Hoops in SE Lagoon (${hp}/5)!`, x: 110, z: 50, prog: `${hp} / 5` };
+    }
+    if (!G.squishies[3]) return { title: 'Chapter 3: Heart Island Swim', desc: 'Swim to Heart Island in NW Bubblegum Meadow to rescue Gummy!', x: -92, z: -42, prog: `${sqCount()} / 5` };
+    const tads = World.tads.filter(t => t.home).length;
+    return { title: 'Chapter 4: Lost Glow-Tadpoles', desc: `Find 3 Glow-Tadpoles in South Slime Marsh & lead them to Pip (${tads}/3)!`, x: -12, z: 60, prog: `${tads} / 3` };
+  }
+  if (!G.barriers.north) return { title: 'Chapter 5: The Crystal Gate', desc: 'Head North & use Sparkle Sing (X / E) to bloom the Crystal Gate!', x: 0, z: -34, prog: 'Sing (X)' };
+  if (!G.squishies[10]) {
+    const ch = World.chimes.filter(c => c.lit).length;
+    return { title: 'Chapter 5: Crystal Glow Cavern', desc: `Sing (X) to light all 3 Musical Crystal Chimes (${ch}/3)!`, x: -40, z: -72, prog: `${ch} / 3` };
+  }
+  if (!Boss.cured) return { title: 'Finale: Cure King Wobble!', desc: `Sing (X) at Yuzu Buds & bump 3 Oranges into King Wobble (${Boss.hits}/3)!`, x: 0, z: -102, prog: `${Boss.hits} / 3` };
+  if (sqCount() < 12) {
+    const next = SQUISHIES.find((s, i) => !G.squishies[i]);
+    return { title: 'Post-Game: Find Every Squishy!', desc: `Rescue ${next.name} (${next.title})!`, x: next.x, z: next.z, prog: `${sqCount()} / 12` };
+  }
+  return { title: 'Grand Spa Rainbow Party!', desc: 'All 12 Squishies rescued! Celebrate & collect Pearls!', x: 0, z: 0, prog: '12 / 12 ★' };
+}
+
+// ============================================================================
+// 7. FAST 60-FPS THREE.JS ENGINE, LEAF-CARD TREES & WRAPPING GRASS CARPET
+// ============================================================================
+const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
+renderer.setSize(W, H);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#9be7ff');
+scene.fog = new THREE.FogExp2('#d8f3ff', 0.0048);
+const camera = new THREE.PerspectiveCamera(52, W / H, 0.3, 420);
+
+function resize() {
+  W = innerWidth; H = innerHeight;
+  DPR = Math.min(devicePixelRatio || 1, 2);
+  hudCanvas.width = W * DPR; hudCanvas.height = H * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  camera.aspect = W / H; camera.updateProjectionMatrix();
+  renderer.setSize(W, H);
+}
+addEventListener('resize', resize); resize();
+
+const sunDirVec = new THREE.Vector3(55, 85, 45).normalize();
+const hemiLight = new THREE.HemisphereLight('#fff8eb', '#6c5ce7', 0.92);
+scene.add(hemiLight);
+const sunLight = new THREE.DirectionalLight('#fff2d6', 1.7);
+sunLight.position.set(55, 85, 45);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(1024, 1024);
+sunLight.shadow.camera.near = 10; sunLight.shadow.camera.far = 190;
+sunLight.shadow.camera.left = -52; sunLight.shadow.camera.right = 52;
+sunLight.shadow.camera.top = 52; sunLight.shadow.camera.bottom = -52;
+sunLight.shadow.bias = -0.0006;
+scene.add(sunLight, sunLight.target);
+
+// Physical Sky Dome with Sun Disc & Halo
+const skyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false,
+  uniforms: { uTop: { value: new THREE.Color('#3b8eea') }, uBot: { value: new THREE.Color('#ffe8f3') }, uSunDir: { value: sunDirVec } },
+  vertexShader: `varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+  fragmentShader: `uniform vec3 uTop; uniform vec3 uBot; uniform vec3 uSunDir; varying vec3 vPos;
+    void main(){
+      vec3 dir = normalize(vPos);
+      float h = clamp(dir.y * 1.35 + 0.12, 0.0, 1.0);
+      vec3 col = mix(uBot, uTop, pow(h, 0.65));
+      float sunAmt = max(dot(dir, uSunDir), 0.0);
+      col += vec3(1.0, 0.9, 0.72) * pow(sunAmt, 12.0) * 0.42;
+      col += vec3(1.0, 0.97, 0.9) * smoothstep(0.996, 0.9992, sunAmt) * 1.3;
+      gl_FragColor = vec4(col, 1.0);
+    }`
+});
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(280, 24, 16), skyMat));
+
+const clouds = [];
+const cloudMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95 });
+for (let i = 0; i < 14; i++) {
+  const cg = new THREE.Group();
+  for (let b = 0; b < 3; b++) {
+    const puff = new THREE.Mesh(new THREE.SphereGeometry(rand(3.5, 6.2), 8, 8), cloudMat);
+    puff.position.set(b * 4 - 4, rand(-0.6, 1.0), rand(-1.5, 1.5)); puff.scale.set(1.3, 0.72, 1.0);
+    cg.add(puff);
+  }
+  cg.position.set(rand(-150, 150), rand(36, 52), rand(-130, 130));
+  scene.add(cg); clouds.push({ g: cg, spd: rand(1.0, 2.4) });
+}
+
+function makeNoiseTex() {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256;
+  const cx = cv.getContext('2d'); cx.fillStyle = '#ffffff'; cx.fillRect(0,0,256,256);
+  for (let i = 0; i < 2000; i++) {
+    cx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
+    cx.beginPath(); cx.arc(rand(0,256), rand(0,256), rand(1,4), 0, TAU); cx.fill();
+  }
+  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(36, 36);
+  return t;
+}
+
+// Procedural Alpha-Cutout Leaf Cluster Texture for Real Non-Blob Trees!
+function makeLeafClusterTex() {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256;
+  const cx = cv.getContext('2d');
+  const r = seeded(7711);
+  for (let i = 0; i < 65; i++) {
+    const a = r() * TAU, d = r() * 88;
+    const lx = 128 + Math.cos(a) * d, ly = 128 + Math.sin(a) * d;
+    cx.save(); cx.translate(lx, ly); cx.rotate(r() * TAU);
+    cx.fillStyle = r() > 0.35 ? '#ffffff' : '#e0d6e8';
+    cx.beginPath(); cx.ellipse(0, 0, 18 + r()*14, 10 + r()*8, 0, 0, TAU); cx.fill();
+    cx.restore();
+  }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// Heightmap DataTexture (128x128) for GPU Grass Grounding
+function makeHeightmapTex() {
+  const sz = 128, data = new Float32Array(sz * sz * 4);
+  for (let iz = 0; iz < sz; iz++) {
+    for (let ix = 0; ix < sz; ix++) {
+      const wx = (ix / (sz - 1) - 0.5) * 300;
+      const wz = (iz / (sz - 1) - 0.5) * 260;
+      const idx = (iz * sz + ix) * 4;
+      data[idx] = terrainY(wx, wz);
+      data[idx + 1] = biomeAt(wx, wz) === 'marsh' ? 1 : 0;
+      data[idx + 2] = 0; data[idx + 3] = 1;
+    }
+  }
+  const tex = new THREE.DataTexture(data, sz, sz, THREE.RGBAFormat, THREE.FloatType);
+  tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
+  return tex;
+}
+const heightTex = makeHeightmapTex();
+
+// Terrain Mesh
+const terrainGeo = new THREE.PlaneGeometry(300, 260, 160, 140);
+terrainGeo.rotateX(-Math.PI / 2);
+const posAttr = terrainGeo.attributes.position;
+const colArr = new Float32Array(posAttr.count * 3);
+const cTmp = new THREE.Color();
+for (let i = 0; i < posAttr.count; i++) {
+  const x = posAttr.getX(i), z = posAttr.getZ(i), y = terrainY(x, z);
+  posAttr.setY(i, y);
+  const b = biomeAt(x, z);
+  const onPath = (Math.abs(z - 3) < 4.5 && x > -78 && x < 68) || (Math.abs(x) < 4.5 && z > -96 && z < 72);
+  if (y < WATER_Y + 0.3) cTmp.set('#ffe2a8');
+  else if (dist2(x, z, 0, 0) < 22 || onPath) cTmp.set('#fff1d6');
+  else if (b === 'meadow') cTmp.set('#8ce99a');
+  else if (b === 'marsh') cTmp.set('#c4a1ff');
+  else if (b === 'lagoon') cTmp.set('#ffd991');
+  else if (b === 'cavern') cTmp.set('#463278');
+  else cTmp.set('#96f2d7');
+  cTmp.offsetHSL(0, 0, clamp((y - 0.5) * 0.025, -0.06, 0.08));
+  colArr[i*3] = cTmp.r; colArr[i*3+1] = cTmp.g; colArr[i*3+2] = cTmp.b;
+}
+terrainGeo.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+terrainGeo.computeVertexNormals();
+const terrainMesh = new THREE.Mesh(terrainGeo, new THREE.MeshStandardMaterial({
+  vertexColors: true, map: makeNoiseTex(), roughness: 0.88, metalness: 0.02
+}));
+terrainMesh.receiveShadow = true;
+scene.add(terrainMesh);
+
+// Fast Water Shader (No square depthWrite cutout!)
+const waterUniforms = {
+  uTime: { value: 0 }, uSunDir: { value: sunDirVec },
+  uDeep: { value: new THREE.Color('#0077b6') }, uShallow: { value: new THREE.Color('#72efdd') }
+};
+const waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(300, 260, 96, 84).rotateX(-Math.PI/2), new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, uniforms: waterUniforms,
+  vertexShader: `uniform float uTime; varying vec3 vWorldPos; varying float vWave;
+    void main(){ vec3 p=position; float w=sin(p.x*0.5+uTime*2.2)*0.08+cos(p.z*0.58-uTime*1.9)*0.08;
+      p.y+=w; vWave=w; vec4 wp=modelMatrix*vec4(p,1.0); vWorldPos=wp.xyz; gl_Position=projectionMatrix*viewMatrix*wp; }`,
+  fragmentShader: `uniform float uTime; uniform vec3 uSunDir; uniform vec3 uDeep; uniform vec3 uShallow; varying vec3 vWorldPos; varying float vWave;
+    void main(){ vec3 V=normalize(cameraPosition-vWorldPos);
+      vec3 N=normalize(vec3(sin(vWorldPos.x*1.3+uTime*2.6)*0.15,1.0,cos(vWorldPos.z*1.4-uTime*2.1)*0.15));
+      float fresnel=pow(1.0-max(dot(N,V),0.0),3.0); vec3 H=normalize(uSunDir+V);
+      float spec=pow(max(dot(N,H),0.0),96.0);
+      float caustic=sin(vWorldPos.x*1.8+uTime*2.0)*sin(vWorldPos.z*1.8-uTime*1.7);
+      vec3 col=mix(uDeep,uShallow,0.58+vWave*3.0+fresnel*0.42+caustic*0.08);
+      col+=vec3(1.0,0.98,0.9)*(spec*1.35+smoothstep(0.93,0.99,caustic)*0.45);
+      gl_FragColor=vec4(col,0.82); }`
+}));
+waterMesh.position.y = WATER_Y; waterMesh.renderOrder = 2; scene.add(waterMesh);
+
+// Central Rainbow Hot Spring
+const spaUniforms = { uTime: { value: 0 } };
+const spaMesh = new THREE.Mesh(new THREE.CircleGeometry(11.2, 48).rotateX(-Math.PI/2), new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, uniforms: spaUniforms,
+  vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader: `uniform float uTime; varying vec2 vUv;
+    void main(){ vec2 p=vUv-0.5; float r=length(p)*2.0; float ring=sin(r*16.0-uTime*3.5)*0.5+0.5;
+      gl_FragColor=vec4(mix(vec3(1.0,0.72,0.92),vec3(0.45,0.94,0.87),clamp(r+ring*0.15,0.0,1.0)),0.86); }`
+}));
+spaMesh.position.set(0, 0.08, 0); spaMesh.renderOrder = 2; scene.add(spaMesh);
+const rimMesh = new THREE.Mesh(new THREE.TorusGeometry(11.4, 0.65, 12, 48), new THREE.MeshStandardMaterial({ color: '#e6ccb2', roughness: 0.7 }));
+rimMesh.rotation.x = Math.PI/2; rimMesh.position.y = 0.25; rimMesh.receiveShadow = true; scene.add(rimMesh);
+
+// Solid Wooden Bridge over East River (x: 33..59, z: 0.5..5.5, deck at y = 0.62)
+const dockGroup = new THREE.Group();
+const plankMat = new THREE.MeshStandardMaterial({ color: '#c68b59', roughness: 0.85 });
+for (let i = -10; i <= 10; i++) {
+  const pl = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.28, 4.8), plankMat);
+  pl.position.set(i * 1.25, 0.48, 3); pl.castShadow = true; pl.receiveShadow = true;
+  dockGroup.add(pl);
+}
+dockGroup.position.x = 46; scene.add(dockGroup);
+
+// Mimi's Glam Pavilion (-18, -8)
+const tentGroup = new THREE.Group();
+const tentBase = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.6, 3.2, 16), new THREE.MeshStandardMaterial({ color: '#fff0f6', roughness: 0.7 }));
+tentBase.position.y = 1.6; tentBase.castShadow = true; tentBase.receiveShadow = true;
+const tentRoof = new THREE.Mesh(new THREE.ConeGeometry(5.2, 3.4, 16), new THREE.MeshStandardMaterial({ color: '#ff85a1', roughness: 0.5 }));
+tentRoof.position.y = 4.8; tentRoof.castShadow = true;
+const tentGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.95), new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: '#ff4d88', emissiveIntensity: 0.6 }));
+tentGem.position.y = 7.1; tentGroup.add(tentBase, tentRoof, tentGem);
+tentGroup.position.set(-18, terrainY(-18, -8), -8); scene.add(tentGroup);
+
+// ============================================================================
+// 8. LEAF-CARD TREES + WRAPPING 10,500-BLADE LUSH GRASS CARPET + WILDLIFE
+// ============================================================================
+const windUniforms = { uTime: { value: 0 }, uPlayerPos: { value: new THREE.Vector3() } };
+const butterflies = [];
+
+function buildLivingWorld() {
+  const rng = seeded(202611);
+  const sakuraPos = [], palmPos = [], shroomPos = [], crystalPos = [];
+  const dummy = new THREE.Object3D();
+
+  for (let i = 0; i < 200; i++) {
+    const x = rng() * 260 - 130, z = rng() * 220 - 110;
+    if (dist2(x, z, 0, 0) < 22 || dist2(x, z, -18, -8) < 10 || dist2(x, z, 0, -102) < 24) continue;
+    if (Math.abs(z - 3) < 7 && x > -85 && x < 75) continue;
+    if (Math.abs(x) < 7 && z > -100 && z < 75) continue;
+    if (terrainY(x, z) < WATER_Y + 0.35) continue;
+    if (SQUISHIES.some(s => dist2(x, z, s.x, s.z) < 8)) continue;
+    const b = biomeAt(x, z), s = 0.85 + rng() * 0.6;
+    if (b === 'cavern') crystalPos.push({ x, z, s });
+    else if (b === 'lagoon') palmPos.push({ x, z, s });
+    else if (b === 'marsh') shroomPos.push({ x, z, s });
+    else sakuraPos.push({ x, z, s });
+  }
+
+  // Real Alpha-Cutout Leaf-Card Sakura Trees (No Blobs!)
+  if (sakuraPos.length) {
+    const barkTex = makeNoiseTex();
+    const trk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.54, 4.0, 8), new THREE.MeshStandardMaterial({ color: '#8d5b3e', bumpMap: barkTex, bumpScale: 0.16, roughness: 0.92 }), sakuraPos.length);
+    const leafTex = makeLeafClusterTex();
+    const leafMat = new THREE.MeshStandardMaterial({ map: leafTex, color: '#ffb3c6', alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.65 });
+    leafMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = windUniforms.uTime;
+      shader.vertexShader = `uniform float uTime;\n` + shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+         vec4 wp = instanceMatrix * vec4(transformed, 1.0);
+         transformed.x += sin(uTime * 1.8 + wp.x * 0.35 + wp.z * 0.25) * 0.15;
+         transformed.z += cos(uTime * 1.5 + wp.z * 0.35) * 0.11;`
+      );
+    };
+    const cardsPerTree = 12;
+    const leafCards = new THREE.InstancedMesh(new THREE.PlaneGeometry(3.4, 3.4), leafMat, sakuraPos.length * cardsPerTree);
+    trk.castShadow = true; trk.receiveShadow = true; leafCards.castShadow = true;
+    sakuraPos.forEach((p, i) => {
+      const y = terrainY(p.x, p.z);
+      dummy.position.set(p.x, y + 1.9*p.s, p.z); dummy.scale.setScalar(p.s); dummy.rotation.set(0, rng()*TAU, 0); dummy.updateMatrix(); trk.setMatrixAt(i, dummy.matrix);
+      for (let c = 0; c < cardsPerTree; c++) {
+        const a = (c / cardsPerTree) * TAU + rng() * 0.4;
+        const r = (c % 3 === 0 ? 0.4 : 1.35) * p.s;
+        dummy.position.set(p.x + Math.cos(a)*r, y + (3.6 + (c%4)*0.45)*p.s, p.z + Math.sin(a)*r);
+        dummy.rotation.set(rand(-0.5,0.5), a + rng()*0.8, rand(-0.3,0.3));
+        dummy.scale.setScalar(p.s * (0.85 + rng()*0.4));
+        dummy.updateMatrix();
+        leafCards.setMatrixAt(i*cardsPerTree + c, dummy.matrix);
+        leafCards.setColorAt(i*cardsPerTree + c, new THREE.Color('#ffb3c6').offsetHSL(rand(-0.02,0.02), 0, rand(-0.06,0.06)));
+      }
+    });
+    if (leafCards.instanceColor) leafCards.instanceColor.needsUpdate = true;
+    scene.add(trk, leafCards);
+  }
+
+  if (palmPos.length) {
+    const trk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.24, 0.44, 4.8, 7), new THREE.MeshStandardMaterial({ color: '#b07d4f' }), palmPos.length);
+    const frondMat = new THREE.MeshStandardMaterial({ color: '#52b788', side: THREE.DoubleSide, roughness: 0.7 });
+    const fronds = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.1, 3.2), frondMat, palmPos.length * 6);
+    trk.castShadow = true; fronds.castShadow = true;
+    palmPos.forEach((p, i) => {
+      const y = terrainY(p.x, p.z);
+      dummy.position.set(p.x, y + 2.3*p.s, p.z); dummy.scale.setScalar(p.s); dummy.rotation.set(0.12, rng()*TAU, 0); dummy.updateMatrix(); trk.setMatrixAt(i, dummy.matrix);
+      for (let f = 0; f < 6; f++) {
+        const a = (f / 6) * TAU;
+        dummy.position.set(p.x + Math.cos(a)*1.2*p.s, y + 4.7*p.s, p.z + Math.sin(a)*1.2*p.s);
+        dummy.rotation.set(1.1, a, 0); dummy.scale.setScalar(p.s); dummy.updateMatrix();
+        fronds.setMatrixAt(i*6 + f, dummy.matrix);
+      }
+    });
+    scene.add(trk, fronds);
+  }
+
+  if (shroomPos.length) {
+    const stm = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.35, 0.55, 2.8, 8), new THREE.MeshStandardMaterial({ color: '#f3e8ff' }), shroomPos.length);
+    const cap = new THREE.InstancedMesh(new THREE.SphereGeometry(2.1, 12, 8, 0, TAU, 0, Math.PI*0.55), new THREE.MeshStandardMaterial({ color: '#c77dff', emissive: '#7b2cbf', emissiveIntensity: 0.4 }), shroomPos.length);
+    stm.castShadow = true; cap.castShadow = true;
+    shroomPos.forEach((p, i) => {
+      const y = terrainY(p.x, p.z);
+      dummy.position.set(p.x, y + 1.3*p.s, p.z); dummy.scale.setScalar(p.s); dummy.rotation.set(0,0,0); dummy.updateMatrix(); stm.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(p.x, y + 2.5*p.s, p.z); dummy.updateMatrix(); cap.setMatrixAt(i, dummy.matrix);
+    });
+    scene.add(stm, cap);
+  }
+
+  if (crystalPos.length) {
+    const cry = new THREE.InstancedMesh(new THREE.ConeGeometry(1.1, 4.6, 5), new THREE.MeshStandardMaterial({ color: '#72efdd', emissive: '#48bfe3', emissiveIntensity: 0.5, roughness: 0.2 }), crystalPos.length);
+    cry.castShadow = true;
+    crystalPos.forEach((p, i) => {
+      const y = terrainY(p.x, p.z);
+      dummy.position.set(p.x, y + 2.0*p.s, p.z); dummy.scale.setScalar(p.s); dummy.rotation.set(rand(-0.2,0.2), rng()*TAU, rand(-0.2,0.2)); dummy.updateMatrix(); cry.setMatrixAt(i, dummy.matrix);
+    });
+    scene.add(cry);
+  }
+
+  // Player-Wrapping Lush Grass Carpet (3,500 3-Blade Tufts = 10,500 Blades in a dense 46m x 46m field!)
+  const tuftCount = 3500;
+  const blades = [];
+  for (let b = 0; b < 3; b++) {
+    const bg = new THREE.PlaneGeometry(0.16, 1.05, 1, 3);
+    bg.translate(0, 0.525, 0);
+    const bp = bg.attributes.position;
+    for (let k = 0; k < bp.count; k++) {
+      const h = bp.getY(k) / 1.05;
+      bp.setX(k, bp.getX(k) * (1.0 - h * 0.9));
+      bp.setZ(k, h * h * 0.22);
+    }
+    bg.rotateY((b / 3) * Math.PI);
+    bg.translate((b - 1) * 0.08, 0, 0);
+    blades.push(bg);
+  }
+  // Merge 3 crossed blades into 1 tuft geometry manually
+  const mergedGeo = new THREE.BufferGeometry();
+  const vPer = blades[0].attributes.position.count;
+  const posAll = new Float32Array(vPer * 3 * 3);
+  const normAll = new Float32Array(vPer * 3 * 3);
+  const idxAll = [];
+  blades.forEach((bg, bi) => {
+    bg.computeVertexNormals();
+    posAll.set(bg.attributes.position.array, bi * vPer * 3);
+    normAll.set(bg.attributes.normal.array, bi * vPer * 3);
+    const idx = bg.index.array;
+    for (let k = 0; k < idx.length; k++) idxAll.push(idx[k] + bi * vPer);
+  });
+  mergedGeo.setAttribute('position', new THREE.BufferAttribute(posAll, 3));
+  mergedGeo.setAttribute('normal', new THREE.BufferAttribute(normAll, 3));
+  mergedGeo.setIndex(idxAll);
+
+  const gMat = new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide });
+  gMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = windUniforms.uTime;
+    shader.uniforms.uPlayerPos = windUniforms.uPlayerPos;
+    shader.uniforms.uHeightMap = { value: heightTex };
+    shader.vertexShader = `uniform float uTime;\nuniform vec3 uPlayerPos;\nuniform sampler2D uHeightMap;\nvarying float vBladeH;\nvarying float vIsMarsh;\n` + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+       vec2 baseXZ = instanceMatrix[3].xz;
+       float tile = 46.0;
+       vec2 worldXZ = mod(baseXZ - uPlayerPos.xz + tile * 0.5, tile) - tile * 0.5 + uPlayerPos.xz;
+       vec2 hUv = clamp(vec2(worldXZ.x / 300.0 + 0.5, worldXZ.y / 260.0 + 0.5), 0.0, 1.0);
+       vec4 hSample = texture2D(uHeightMap, hUv);
+       float groundY = hSample.r;
+       vIsMarsh = hSample.g;
+       float hide = (groundY < ${WATER_Y.toFixed(2)} + 0.35 || length(worldXZ) < 12.2 || (abs(worldXZ.y - 3.0) < 3.6 && worldXZ.x > -76.0 && worldXZ.x < 66.0) || (abs(worldXZ.x) < 3.6 && worldXZ.y > -94.0 && worldXZ.y < 70.0) || worldXZ.y < -38.0 || worldXZ.x > 42.0) ? 0.0 : 1.0;
+       float h = clamp(position.y / 1.05, 0.0, 1.0);
+       vBladeH = h;
+       float wave = sin(uTime * 2.4 + worldXZ.x * 0.2 + worldXZ.y * 0.16) * 0.28 + cos(uTime * 3.9 + worldXZ.x * 0.45) * 0.1;
+       vec2 toG = worldXZ - uPlayerPos.xz;
+       float pDist = length(toG);
+       float trample = smoothstep(2.6, 0.45, pDist) * h;
+       vec2 pushDir = pDist > 0.01 ? normalize(toG) : vec2(1.0, 0.0);
+       transformed.x += wave * h * h + pushDir.x * trample * 0.9;
+       transformed.z += wave * 0.5 * h * h + pushDir.y * trample * 0.9;
+       transformed.y = transformed.y * hide - trample * 0.28 + (groundY - instanceMatrix[3].y);
+       transformed.x += (worldXZ.x - baseXZ.x);
+       transformed.z += (worldXZ.y - baseXZ.y);`
+    );
+    shader.fragmentShader = `varying float vBladeH;\nvarying float vIsMarsh;\n` + shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+       vec3 rootCol = vIsMarsh > 0.5 ? vec3(0.42, 0.22, 0.65) : vec3(0.18, 0.52, 0.26);
+       vec3 tipCol  = vIsMarsh > 0.5 ? vec3(0.78, 0.55, 1.0)  : vec3(0.55, 0.92, 0.45);
+       diffuseColor.rgb *= mix(rootCol, tipCol, pow(vBladeH, 0.7));`
+    );
+  };
+  const grass = new THREE.InstancedMesh(mergedGeo, gMat, tuftCount);
+  grass.frustumCulled = false;
+  for (let i = 0; i < tuftCount; i++) {
+    dummy.position.set(rng() * 46 - 23, 0, rng() * 46 - 23);
+    dummy.rotation.set(0, rng() * TAU, 0);
+    dummy.scale.setScalar(0.8 + rng() * 0.6);
+    dummy.updateMatrix();
+    grass.setMatrixAt(i, dummy.matrix);
+  }
+  grass.instanceMatrix.needsUpdate = true;
+  scene.add(grass);
+
+  // 450 Wildflowers + 50 Mossy Boulders + Sunbeams + Butterflies
+  const flowers = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.28), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 }), 450);
+  let flPlaced = 0;
+  for (let i = 0; i < 3000 && flPlaced < 450; i++) {
+    const x = rng()*240 - 120, z = rng()*200 - 100, y = terrainY(x, z);
+    if (y < WATER_Y + 0.35 || dist2(x, z, 0, 0) < 13 || biomeAt(x, z) === 'cavern' || biomeAt(x, z) === 'lagoon') continue;
+    dummy.position.set(x, y + 0.45, z); dummy.scale.setScalar(0.8 + rng()*0.6); dummy.updateMatrix();
+    flowers.setMatrixAt(flPlaced, dummy.matrix);
+    flowers.setColorAt(flPlaced, new THREE.Color(['#ff70a6','#ffd166','#ffffff','#c77dff'][flPlaced%4]));
+    flPlaced++;
+  }
+  flowers.count = flPlaced; flowers.instanceMatrix.needsUpdate = true; if (flowers.instanceColor) flowers.instanceColor.needsUpdate = true;
+  scene.add(flowers);
+
+  const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.1, 1), new THREE.MeshStandardMaterial({ color: '#9c95a6', roughness: 0.88 }), 50);
+  rocks.castShadow = true; rocks.receiveShadow = true;
+  for (let i = 0; i < 50; i++) {
+    const rx = rng()*240 - 120, rz = rng()*200 - 100;
+    dummy.position.set(rx, terrainY(rx, rz) + 0.25, rz); dummy.rotation.set(rng()*TAU, rng()*TAU, rng()*TAU);
+    dummy.scale.set(0.8+rng()*1.2, 0.5+rng()*0.6, 0.8+rng()*1.1); dummy.updateMatrix(); rocks.setMatrixAt(i, dummy.matrix);
+  }
+  scene.add(rocks);
+
+  const rayMat = new THREE.MeshBasicMaterial({ color: '#fff4cc', transparent: true, opacity: 0.065, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  const rayGeo = new THREE.CylinderGeometry(1.2, 4.2, 34, 12, 1, true);
+  [[-65, -20], [-25, 18], [22, -16], [-50, 50], [72, 22]].forEach(([rx, rz]) => {
+    const ray = new THREE.Mesh(rayGeo, rayMat);
+    ray.position.set(rx, terrainY(rx, rz) + 14, rz); ray.rotation.set(0.28, 0, -0.32); scene.add(ray);
+  });
+
+  const bfGeo = new THREE.PlaneGeometry(0.45, 0.45);
+  for (let i = 0; i < 24; i++) {
+    const bg = new THREE.Group();
+    const bMat = new THREE.MeshBasicMaterial({ color: ['#ff85a1','#ffd166','#72efdd','#c77dff'][i%4], side: THREE.DoubleSide });
+    const w1 = new THREE.Mesh(bfGeo, bMat); w1.position.x = -0.22;
+    const w2 = new THREE.Mesh(bfGeo, bMat); w2.position.x = 0.22;
+    bg.add(w1, w2);
+    const bx = rand(-110, 110), bz = rand(-90, 90);
+    bg.position.set(bx, Math.max(terrainY(bx, bz), WATER_Y) + rand(1.5, 3.5), bz);
+    scene.add(bg); butterflies.push({ g: bg, w1, w2, bx, bz, ph: rand(0, TAU), r: rand(2, 6) });
+  }
+}
+
+// ============================================================================
+// 9. GROUNDED BILLBOARD SPRITES + SOFT CONTACT SHADOWS + BEACON
+// ============================================================================
+const World = { slimes:[], barriers:[], npcs:[], ring:[], tads:[], clams:[], rings:[], hoops:[], chimes:[], buds:[], yuzus:[], pearls:[], statues:[], squishes3D:[], particles:[] };
+const Boss = { x: 0, z: -106, hits: 0, cured: false, sprite: null, texObj: null };
+let Dialog = null, RescueSq = null, hoopTimer = 0, camYaw = 0, camPitch = 0.42, camDist = 20;
+
+const beaconGroup = new THREE.Group();
+const beaconBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.9, 34, 16, 1, true), new THREE.MeshBasicMaterial({ color: '#ffd166', transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false }));
+beaconBeam.position.y = 17;
+const beaconRing = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.14, 10, 32), new THREE.MeshBasicMaterial({ color: '#fff3b0' }));
+beaconRing.rotation.x = Math.PI/2; beaconRing.position.y = 0.6;
+beaconGroup.add(beaconBeam, beaconRing); scene.add(beaconGroup);
+
+const singRingMesh = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.0, 48), new THREE.MeshBasicMaterial({ color: '#ff85d0', transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
+singRingMesh.rotation.x = -Math.PI/2; scene.add(singRingMesh);
+
+// Grounded Capybara Sprite (feet right at bottom of sprite, alphaTest: 0.1, depthWrite: false -> zero water square!)
+const playerTexObj = makeGroundedSprite(160, 160, (c, t) => {
+  drawCapySprite(c, P.eq, t, {
+    dir: Math.cos(P.ang - camYaw) >= -0.05 ? 1 : -1,
+    wPh: P.wPh, spd: P.spd, slide: P.slideT > 0, sing: P.singT > 0,
+    zen: P.zen, inWater: P.inWater || P.inSpa, sx: P.sx, sy: P.sy,
+    hatBob: P.hatBob, hatTilt: P.hatTilt
+  });
+}, 0.85);
+const playerSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: playerTexObj.tex, transparent: true, alphaTest: 0.08, depthWrite: false }));
+playerSprite.scale.set(3.4, 3.4, 1);
+playerSprite.renderOrder = 3;
+scene.add(playerSprite);
+
+// Soft radial shadow texture (no harsh plain circle!)
+const shCv = document.createElement('canvas'); shCv.width = 64; shCv.height = 64;
+const shCx = shCv.getContext('2d');
+const shG = shCx.createRadialGradient(32, 32, 4, 32, 32, 30);
+shG.addColorStop(0, 'rgba(20,10,36,0.45)'); shG.addColorStop(1, 'rgba(20,10,36,0)');
+shCx.fillStyle = shG; shCx.fillRect(0, 0, 64, 64);
+const playerShadow = new THREE.Mesh(
+  new THREE.PlaneGeometry(2.6, 2.6).rotateX(-Math.PI/2),
+  new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shCv), transparent: true, depthWrite: false })
+);
+playerShadow.renderOrder = 1;
+scene.add(playerShadow);
+
+let worldBuilt = false;
+const dynamicGroup = new THREE.Group();
+scene.add(dynamicGroup);
+
+function initWorld() {
+  if (!worldBuilt) { buildLivingWorld(); worldBuilt = true; }
+  while (dynamicGroup.children.length) dynamicGroup.remove(dynamicGroup.children[0]);
+
+  World.slimes = [
+    { x:-16, z:15, r:2.8, col:'#ff70a6' }, { x:16, z:14, r:2.6, col:'#70d6ff' },
+    { x:-89, z:8,  r:2.8, col:'#ffd166' }, { x:-104,z:16, r:2.8, col:'#ff70a6' },
+    { x:8,   z:64, r:3.0, col:'#80ffdb' }, { x:20,  z:76, r:3.0, col:'#c77dff' },
+    { x:29,  z:82, r:3.0, col:'#ff70a6' }, { x:-18, z:-94,r:2.8, col:'#ff9ebb' },
+    { x:18,  z:-94,r:2.8, col:'#72efdd' }
+  ].map(s => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(s.r, 18, 10, 0, TAU, 0, Math.PI*0.55),
+      new THREE.MeshStandardMaterial({ color: s.col, emissive: s.col, emissiveIntensity: 0.25, roughness: 0.2, transparent: true, opacity: 0.88 }));
+    m.position.set(s.x, terrainY(s.x, s.z) - 0.3, s.z); m.castShadow = true;
+    dynamicGroup.add(m); return { ...s, w: 0, mesh: m };
+  });
+
+  World.barriers = [
+    { id:'north', x:0, z:-34, r:6.5, open:G.barriers.north, col:'#72efdd' },
+    { id:'marsh', x:-38, z:88, r:5.5, open:G.barriers.marsh, col:'#ff70a6' }
+  ].map(b => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(b.r, b.r, 5, 16),
+      new THREE.MeshStandardMaterial({ color: b.col, transparent: true, opacity: 0.62, emissive: b.col, emissiveIntensity: 0.3, depthWrite: false }));
+    m.position.set(b.x, terrainY(b.x, b.z) + 2.2, b.z); m.visible = !b.open;
+    dynamicGroup.add(m); return { ...b, mesh: m };
+  });
+
+  World.npcs = [
+    { id:'lottie', name:'Lottie', role:'Spa Guardian Axolotl', x:0, z:10, col:'#ffafcc', gill:'#ff5d8f', wand:true, pitch:540 },
+    { id:'mimi',   name:'Mimi',   role:'Glam Makeover Stylist', x:-18, z:-4, col:'#e0aaff', gill:'#9d4edd', bow:true, pitch:610 },
+    { id:'pip',    name:'Pip',    role:'Slime Marsh Axolotl', x:-12, z:60, col:'#95f2d9', gill:'#2ec4b6', pitch:580 },
+    { id:'sunny',  name:'Sunny',  role:'Lagoon Lifeguard', x:62, z:-4, col:'#ffc8dd', gill:'#ff9f1c', shades:true, pitch:510 }
+  ].map(n => {
+    const texObj = makeGroundedSprite(140, 140, (c, t) => drawAxolotlSprite(c, n, t), 0.82);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: texObj.tex, transparent: true, alphaTest: 0.08, depthWrite: false }));
+    sp.scale.set(3.0, 3.0, 1); sp.renderOrder = 3;
+    sp.position.set(n.x, surfaceY(n.x, n.z) + 1.15, n.z);
+    dynamicGroup.add(sp); return { ...n, texObj, sp };
+  });
+
+  World.ring = Array.from({length:5}, (_,i) => {
+    const a = (i/5)*TAU - Math.PI/2;
+    const x = -72 + Math.cos(a)*8.5, z = -12 + Math.sin(a)*7.5;
+    const col = ['#ff85a1','#fbb1bd','#ffd166','#95f2d9','#c8b6ff'][i];
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.3, 0.4, 16),
+      new THREE.MeshStandardMaterial({ color: G.squishies[1]?col:'#ffffff', emissive: col, emissiveIntensity: G.squishies[1]?0.6:0.1 }));
+    m.position.set(x, terrainY(x, z) + 0.15, z); dynamicGroup.add(m);
+    return { x, z, lit: G.squishies[1], col, i, mesh: m };
+  });
+
+  World.tads = [
+    { x:-30, z:64, follow:false, home:G.squishies[4], col:'#80ffdb' },
+    { x:-25, z:82, follow:false, home:G.squishies[4], col:'#ff9ebb' },
+    { x:4,   z:76, follow:false, home:G.squishies[4], col:'#ffd166' }
+  ].map(td => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.75, 12, 12), new THREE.MeshStandardMaterial({ color: td.col, emissive: td.col, emissiveIntensity: 0.65 }));
+    m.position.set(td.x, terrainY(td.x, td.z) + 0.7, td.z); dynamicGroup.add(m);
+    return { ...td, mesh: m };
+  });
+
+  World.clams = [{ x:74, z:-20 }, { x:90, z:-17 }, { x:82, z:-32 }].map(c => {
+    const open = G.squishies[7];
+    const m = new THREE.Mesh(new THREE.SphereGeometry(2.0, 12, 10), new THREE.MeshStandardMaterial({ color: '#ffafcc', emissive: open?'#fff3b0':'#000', emissiveIntensity: 0.5 }));
+    m.scale.set(1.2, 0.6, 1); m.position.set(c.x, terrainY(c.x, c.z) + 0.6, c.z); dynamicGroup.add(m);
+    return { ...c, open, mesh: m };
+  });
+
+  World.rings = [{ x:94, z:4 }, { x:105, z:10 }, { x:115, z:15 }].map(r => {
+    const m = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.25, 8, 20), new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: '#ff9f1c', emissiveIntensity: 0.5 }));
+    m.position.set(r.x, WATER_Y + 1.4, r.z); m.rotation.y = 0.8; dynamicGroup.add(m); return { ...r, mesh: m };
+  });
+
+  World.hoops = [{ x:82, z:34, start:true }, { x:89, z:40 }, { x:98, z:44 }, { x:105, z:40 }, { x:110, z:50 }].map(h => {
+    const m = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.26, 8, 20), new THREE.MeshStandardMaterial({ color: h.start?'#ff4d88':'#ffd166', emissive: h.start?'#ff4d88':'#ffd166', emissiveIntensity: 0.45 }));
+    m.position.set(h.x, terrainY(h.x, h.z) + 1.6, h.z); m.visible = !G.squishies[9]; dynamicGroup.add(m);
+    return { ...h, lit: false, mesh: m };
+  });
+
+  World.chimes = [{ x:-35, z:-76, col:'#ff70a6' }, { x:-44, z:-72, col:'#72efdd' }, { x:-40, z:-65, col:'#ffd166' }].map(ch => {
+    const lit = G.squishies[10];
+    const m = new THREE.Mesh(new THREE.OctahedronGeometry(1.6), new THREE.MeshStandardMaterial({ color: lit?ch.col:'#5e548e', emissive: lit?ch.col:'#000', emissiveIntensity: 0.7 }));
+    m.position.set(ch.x, terrainY(ch.x, ch.z) + 2.2, ch.z); dynamicGroup.add(m);
+    return { ...ch, lit, mesh: m };
+  });
+
+  World.buds = [{ x:-14, z:-90 }, { x:14, z:-90 }, { x:0, z:-85 }].map(b => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(1.3, 12, 12), new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: '#ff9f1c', emissiveIntensity: 0.5 }));
+    m.position.set(b.x, terrainY(b.x, b.z) + 1.1, b.z); m.visible = !G.squishies[11]; dynamicGroup.add(m);
+    return { ...b, mesh: m };
+  });
+  World.yuzus = [];
+
+  Boss.cured = G.squishies[11]; Boss.hits = Boss.cured ? 3 : 0;
+  Boss.texObj = makeGroundedSprite(200, 200, (c, t) => drawBossSprite(c, Boss, t), 0.78);
+  Boss.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: Boss.texObj.tex, transparent: true, alphaTest: 0.08, depthWrite: false }));
+  Boss.sprite.scale.set(8.5, 8.5, 1); Boss.sprite.renderOrder = 3;
+  Boss.sprite.position.set(Boss.x, terrainY(Boss.x, Boss.z) + 3.2, Boss.z);
+  dynamicGroup.add(Boss.sprite);
+
+  World.squishes3D = SQUISHIES.map((sq, i) => {
+    const texObj = makeGroundedSprite(130, 130, (c, t) => drawSquishySprite(c, sq, t, 1.3), 0.82);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: texObj.tex, transparent: true, alphaTest: 0.08, depthWrite: false }));
+    sp.scale.set(2.5, 2.5, 1); sp.renderOrder = 3;
+    sp.visible = G.squishies[i] || [0,2,3,5,6,8].includes(i);
+    if (G.squishies[i]) {
+      const a = (i / 12) * TAU, hx = Math.cos(a) * 14, hz = Math.sin(a) * 14;
+      sp.position.set(hx, terrainY(hx, hz) + 0.9, hz);
+    } else sp.position.set(sq.x, terrainY(sq.x, sq.z) + 0.9, sq.z);
+    dynamicGroup.add(sp); return { sq, texObj, sp };
+  });
+
+  World.statues = [[-55, -28], [-116, 40], [58, -36], [128, -14], [32, -88]].map(([x, z], i) => {
+    const m = new THREE.Mesh(new THREE.DodecahedronGeometry(1.1), new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: '#ff9f1c', emissiveIntensity: 0.65, metalness: 0.4, roughness: 0.2 }));
+    m.position.set(x, terrainY(x, z) + 1.4, z); m.visible = !G.yuzuStatues[i]; dynamicGroup.add(m);
+    return { x, z, i, mesh: m };
+  });
+
+  World.pearls = [];
+  const rng = seeded(884422);
+  const pGeo = new THREE.SphereGeometry(0.48, 10, 10);
+  for (let i = 0; i < 90; i++) {
+    const x = rng() * 240 - 120, z = rng() * 200 - 100;
+    if (dist2(x, z, 0, 0) < 13) continue;
+    const col = ['#fff0f6','#72efdd','#ffd6ff','#fff3b0'][i % 4];
+    const m = new THREE.Mesh(pGeo, new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.65, roughness: 0.1 }));
+    m.position.set(x, Math.max(surfaceY(x, z), WATER_Y) + 0.85, z); dynamicGroup.add(m);
+    World.pearls.push({ x, z, got: false, resp: 0, bob: rng()*TAU, col, mesh: m });
+  }
+}
+
+const partGeo = new THREE.SphereGeometry(0.24, 6, 6);
+function spawnParticle3D(x, y, z, vx, vy, vz, col, life=0.8) {
+  if (World.particles.length > 75) return;
+  const m = new THREE.Mesh(partGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, depthWrite: false }));
+  m.position.set(x, y, z); dynamicGroup.add(m);
+  World.particles.push({ m, vx, vy, vz, life, max: life });
+}
+function burst3D(x, y, z, col, count=14) {
+  for (let i = 0; i < count; i++) {
+    const a = rand(0, TAU), s = rand(2, 7);
+    spawnParticle3D(x, y + 0.5, z, Math.cos(a)*s, rand(3, 8), Math.sin(a)*s, col, rand(0.4, 0.9));
+  }
+}
+
+// ============================================================================
+// 10. GAMEPLAY, INTERACTIONS, CAMERA & RESCUE LOGIC
+// ============================================================================
+function say(speaker, role, col, gill, text, pitch = 540, onDone = null) {
+  Dialog = { speaker, role, col, gill, text, shown: 0, t: 0, pitch, onDone };
+}
+
+function rescueSquishy(id) {
+  if (G.squishies[id]) return;
+  G.squishies[id] = true; G.pearls += 12;
+  SFX.fanfare(); Input.rumble(0.4, 0.75, 320);
+  burst3D(P.x, P.y + 1, P.z, SQUISHIES[id].col, 22);
+  RescueSq = SQUISHIES[id];
+  if (id === 11) { G.party = true; Boss.cured = true; }
+  const sqObj = World.squishes3D[id];
+  if (sqObj) {
+    const a = (id / 12) * TAU, hx = Math.cos(a) * 14, hz = Math.sin(a) * 14;
+    sqObj.sp.visible = true; sqObj.sp.position.set(hx, terrainY(hx, hz) + 0.9, hz);
+  }
+  saveGame(); state = 'rescue';
+}
+
+function checkPostRescueMilestones() {
+  const n = sqCount();
+  if (n === 2) say('Lottie', 'Magical Pearl Call', '#ffafcc', '#ff5d8f', `Amazing job, ${G.name}! Finding 2 Squishies unlocked GLITTER SLIDE & AQUA-SWIM (B / Shift) plus your POCKET GLAM MIRROR (Y / Q)!`, 550);
+  else if (n === 5) say('Lottie', 'Magical Pearl Call', '#ffafcc', '#ff5d8f', `Woohoo, ${G.name}! 5 Squishies rescued! You learned SPARKLE SING (X / E)! Sing to melt Jelly Walls and wake up the North Crystal Gate!`, 550);
+  else if (RescueSq?.id === 11 || n === 12) say('Lottie', 'Grand Spa Celebration!', '#ffafcc', '#ff5d8f', n===12 ? `YOU DID IT, ${G.name.toUpperCase()}!! All 12 Squishy Sprites are home!` : `Hooray, ${G.name}! Princess Lumi is safe!`, 550);
+}
+
+function triggerSing() {
+  if (!hasSing() || P.singT > 0) return;
+  P.singT = 0.6; P.sx = 1.25; P.sy = 0.8;
+  SFX.sing(); Input.rumble(0.25, 0.35, 200);
+  singRingMesh.position.set(P.x, P.y + 0.5, P.z);
+  singRingMesh.scale.setScalar(1); singRingMesh.material.opacity = 0.9;
+
+  World.barriers.forEach(b => {
+    if (!b.open && dist2(P.x, P.z, b.x, b.z) < 16) { b.open = true; b.mesh.visible = false; G.barriers[b.id] = true; burst3D(b.x, P.y+1, b.z, b.col, 20); SFX.glam(); saveGame(); }
+  });
+  if (!G.squishies[6] && G.barriers.marsh && dist2(P.x, P.z, SQUISHIES[6].x, SQUISHIES[6].z) < 15) rescueSquishy(6);
+  World.clams.forEach(c => {
+    if (!c.open && dist2(P.x, P.z, c.x, c.z) < 15) {
+      c.open = true; c.mesh.material.emissive.set('#fff3b0'); G.pearls += 5; burst3D(c.x, P.y+1, c.z, '#fff3b0', 16); SFX.glam();
+      if (World.clams.every(cl => cl.open) && !G.squishies[7]) rescueSquishy(7);
+    }
+  });
+  World.chimes.forEach((ch, idx) => {
+    if (!ch.lit && dist2(P.x, P.z, ch.x, ch.z) < 15) {
+      ch.lit = true; ch.mesh.material.color.set(ch.col); ch.mesh.material.emissive.set(ch.col); burst3D(ch.x, P.y+2, ch.z, ch.col, 16); SFX.pearl(idx*2);
+      if (World.chimes.every(c => c.lit) && !G.squishies[10]) rescueSquishy(10);
+    }
+  });
+  World.buds.forEach(b => {
+    if (!G.squishies[11] && dist2(P.x, P.z, b.x, b.z) < 16 && World.yuzus.length < 3) {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.9, 10, 10), new THREE.MeshStandardMaterial({ color: '#ff9f1c', emissive: '#ffd166', emissiveIntensity: 0.4 }));
+      m.position.set(b.x, terrainY(b.x, b.z) + 1.2, b.z); dynamicGroup.add(m);
+      World.yuzus.push({ x: b.x, z: b.z, homing: false, mesh: m }); burst3D(b.x, terrainY(b.x, b.z)+1, b.z, '#ffd166', 12);
+    }
+  });
+}
+
+function interactOrJump() {
+  if (P.grounded) {
+    for (const n of World.npcs) {
+      if (dist2(P.x, P.z, n.x, n.z) < 6.5) {
+        SFX.ui(true);
+        if (n.id === 'mimi') { state = 'glam'; return; }
+        if (n.id === 'lottie') {
+          G.talkedLottie = true; saveGame();
+          const c = sqCount();
+          const msg = c === 0
+            ? `Welcome to Sparkle Springs, ${G.name}! Follow the Golden Sky-Beam to the Pink Slime Pad on the West hill to rescue Mochi!`
+            : c < 2 ? `Great job! Rescue 1 more Squishy in Bubblegum Meadow (West) so I can teach you Aqua-Swim!`
+            : c < 5 ? `You have Aqua-Swim (B)! Cross the Wooden Bridge East to Sunset Lagoon or explore South Slime Marsh!`
+            : !G.squishies[11] ? `Use Sparkle Sing (X) to bloom the Crystal Gate to the North and cure King Wobble's hiccups!`
+            : `Sparkle Springs is glowing because of you, ${G.name}! (${c}/12 Squishies rescued!)`;
+          say(n.name, n.role, n.col, n.gill, msg, n.pitch); return;
+        }
+        if (n.id === 'pip') { say(n.name, n.role, n.col, n.gill, G.squishies[4] ? `The 3 little Glow-Tadpoles love swimming with you, ${G.name}!` : `Oh ${G.name}! My 3 Glow-Tadpoles wandered into the Slime Marsh! Walk near them to lead them back!`, n.pitch); return; }
+        if (n.id === 'sunny') { say(n.name, n.role, n.col, n.gill, G.squishies[7] ? `Surf's up, ${G.name}! Ride the Speed Rings East or Beach Hoops South!` : `Aloha, ${G.name}! 3 Giant Clamshells up the North beach fell asleep! Use Sparkle Sing (X) near them!`, n.pitch); return; }
+      }
+    }
+  }
+  if (P.grounded) { P.vy = 14.5; P.grounded = false; P.sx = 0.82; P.sy = 1.24; SFX.jump(); Input.rumble(0.1, 0.15, 60); }
+}
+
+function updatePlay(dt) {
+  if (pearlComboT > 0) pearlComboT -= dt; else pearlCombo = 0;
+  camYaw -= (Input.camX * 2.2 * dt) + (Input.pointer.dragX * 0.006);
+  camPitch = clamp(camPitch + (Input.camY * 1.4 * dt) + (Input.pointer.dragY * 0.005), 0.18, 0.95);
+
+  if (Dialog) {
+    Dialog.t += dt;
+    const prev = Math.floor(Dialog.shown);
+    Dialog.shown = Math.min(Dialog.text.length, Dialog.shown + dt * 42);
+    if (Math.floor(Dialog.shown) > prev && Math.floor(Dialog.shown) % 3 === 0) SFX.blip(Dialog.pitch);
+    if (Input.A() || Input.B() || Input.pointer.clicked) {
+      if (Dialog.shown < Dialog.text.length) Dialog.shown = Dialog.text.length;
+      else { const cb = Dialog.onDone; Dialog = null; SFX.ui(true); if (cb) cb(); }
+    }
+    return;
+  }
+
+  if (Input.Start()) { SFX.ui(true); state = 'pause'; return; }
+  if (Input.Y() && (hasSwim() || dist2(P.x, P.z, -18, -4) < 12)) { SFX.glam(); state = 'glam'; return; }
+  if (Input.A()) interactOrJump();
+  if (Input.B() && hasSwim() && P.slideT <= 0) { P.slideT = 0.36; P.sx = 1.28; P.sy = 0.76; SFX.slide(); Input.rumble(0.15, 0.25, 90); }
+  if (Input.X()) triggerSing();
+
+  if (P.slideT > 0) P.slideT -= dt;
+  if (P.singT > 0) P.singT -= dt;
+
+  const fwdX = -Math.sin(camYaw), fwdZ = -Math.cos(camYaw);
+  const rgtX = Math.cos(camYaw), rgtZ = -Math.sin(camYaw);
+  const moveX = Input.mx * rgtX - Input.my * fwdX;
+  const moveZ = Input.mx * rgtZ - Input.my * fwdZ;
+
+  const maxSpd = P.slideT > 0 ? 28 : (P.inWater ? 16 : 18);
+  let tx = moveX * maxSpd, tz = moveZ * maxSpd;
+  if (P.slideT > 0 && Math.hypot(Input.mx, Input.my) < 0.2) { tx = Math.cos(P.ang)*maxSpd; tz = Math.sin(P.ang)*maxSpd; }
+
+  P.vx = lerp(P.vx, tx, clamp(dt * 12, 0, 1));
+  P.vz = lerp(P.vz, tz, clamp(dt * 12, 0, 1));
+  P.spd = Math.hypot(P.vx, P.vz);
+
+  if (P.spd > 1.2) {
+    P.ang = Math.atan2(P.vz, P.vx);
+    P.wPh += dt * (P.spd * 0.9);
+    P.idleT = 0;
+    if (Math.random() < dt * (P.slideT > 0 ? 20 : 8)) {
+      const cols = { bubbles:'#caf0f8', petals:'#ffb3c6', hearts:'#ff4d88', stars:'#ffd166', slime:'#80ffdb', galaxy:'#c77dff' };
+      spawnParticle3D(P.x + rand(-0.5,0.5), P.y + 0.3, P.z + rand(-0.5,0.5), rand(-1,1), rand(1,3), rand(-1,1), cols[P.eq.trail]||'#fff', 0.55);
+    }
+  } else P.idleT += dt;
+
+  const nx = clamp(P.x + P.vx * dt, -135, 135), nz = clamp(P.z + P.vz * dt, -115, 115);
+  const nextH = surfaceY(nx, nz);
+
+  if (nextH < WATER_Y - 0.15 && !hasSwim() && P.y <= WATER_Y + 0.8) {
+    P.vx *= -0.4; P.vz *= -0.4; SFX.splash();
+    say('Sparkle Tip', 'Deep Shimmering Water', '#9bf6ff', '#48bfe3', `Deep shimmering water! Cross via the Wooden Bridge or rescue 2 Squishies so Lottie can teach you Aqua-Swim (B)!`, 580);
+  } else { P.x = nx; P.z = nz; }
+
+  World.barriers.forEach(b => {
+    if (!b.open && dist2(P.x, P.z, b.x, b.z) < b.r + 1.2) {
+      const a = Math.atan2(P.z - b.z, P.x - b.x);
+      P.x = b.x + Math.cos(a)*(b.r + 1.2); P.z = b.z + Math.sin(a)*(b.r + 1.2);
+    }
+  });
+
+  const floorY = Math.max(surfaceY(P.x, P.z), hasSwim() ? WATER_Y - 0.1 : -99);
+  P.vy -= 36 * dt; P.y += P.vy * dt;
+  if (P.y <= floorY) {
+    if (P.vy < -8) { P.sx = 1.2; P.sy = 0.82; }
+    P.y = floorY; P.vy = 0; P.grounded = true;
+  } else P.grounded = false;
+
+  const wasWater = P.inWater;
+  P.inWater = surfaceY(P.x, P.z) < WATER_Y - 0.05 && P.y <= WATER_Y + 0.15;
+  if (P.inWater && !wasWater) { SFX.splash(); burst3D(P.x, WATER_Y, P.z, '#caf0f8', 10); }
+  P.inSpa = dist2(P.x, P.z, 0, 0) < 11.2 && P.y <= 0.5;
+  P.zen = P.inSpa && P.idleT > 1.2;
+
+  P.sx = lerp(P.sx, 1, clamp(dt*10, 0, 1));
+  P.sy = lerp(P.sy, 1, clamp(dt*10, 0, 1));
+  const hatTarget = clamp(P.vy * 0.2, -4, 6) + Math.abs(Math.sin(P.wPh)) * 1.8 * (P.spd / 18);
+  P.hatV += (hatTarget - P.hatBob) * 140 * dt; P.hatV *= Math.pow(0.08, dt); P.hatBob += P.hatV * dt;
+
+  World.slimes.forEach(s => {
+    if (s.w > 0) s.w = Math.max(0, s.w - dt * 3);
+    s.mesh.scale.set(1 + Math.sin(s.w*18)*s.w*0.25, 1 - Math.sin(s.w*18)*s.w*0.25, 1 + Math.sin(s.w*18)*s.w*0.25);
+    if (dist2(P.x, P.z, s.x, s.z) < s.r + 0.8 && P.y <= terrainY(s.x, s.z) + 1.8 && P.vy <= 1) {
+      P.vy = 23; P.grounded = false; s.w = 1; P.sx = 0.75; P.sy = 1.32;
+      SFX.boing(1); Input.rumble(0.35, 0.6, 150); burst3D(s.x, terrainY(s.x,s.z)+0.8, s.z, s.col, 14);
+    }
+  });
+
+  World.pearls.forEach(pr => {
+    if (pr.got) { pr.resp -= dt; if (pr.resp <= 0) { pr.got = false; pr.mesh.visible = true; } return; }
+    pr.mesh.position.y = Math.max(surfaceY(pr.x, pr.z), WATER_Y) + 0.85 + Math.sin(gTime*3.5 + pr.bob)*0.22;
+    if (dist2(P.x, P.z, pr.x, pr.z) < 2.4 && Math.abs(P.y - pr.mesh.position.y) < 3) {
+      pr.got = true; pr.resp = 70; pr.mesh.visible = false;
+      G.pearls++; SFX.pearl(pearlCombo++); pearlComboT = 2.0; burst3D(pr.x, pr.mesh.position.y, pr.z, pr.col, 8);
+    }
+  });
+  World.statues.forEach(st => {
+    if (G.yuzuStatues[st.i]) return;
+    st.mesh.rotation.y += dt * 1.6;
+    if (dist2(P.x, P.z, st.x, st.z) < 2.8) {
+      G.yuzuStatues[st.i] = true; st.mesh.visible = false; G.pearls += 15;
+      SFX.fanfare(); burst3D(st.x, st.mesh.position.y, st.z, '#ffd166', 20); saveGame();
+      say('Golden Yuzu Found!', `Secret Statue ${yzCount()}/5`, '#ffd166', '#ff9f1c', `You discovered a hidden Golden Yuzu Statue! +15 Sparkle Pearls!`, 620);
+    }
+  });
+
+  [0, 2, 3, 5, 8].forEach(id => {
+    if (!G.squishies[id]) {
+      const sq = SQUISHIES[id];
+      if (dist2(P.x, P.z, sq.x, sq.z) < 3.4 && Math.abs(P.y - terrainY(sq.x, sq.z)) < 2.5) rescueSquishy(id);
+    }
+  });
+  if (!G.squishies[1]) {
+    World.ring.forEach(pad => {
+      if (!pad.lit && dist2(P.x, P.z, pad.x, pad.z) < 2.8) {
+        pad.lit = true; pad.mesh.material.color.set(pad.col); pad.mesh.material.emissiveIntensity = 0.7;
+        SFX.pearl(pad.i); burst3D(pad.x, terrainY(pad.x,pad.z)+0.6, pad.z, pad.col, 12);
+        if (World.ring.every(p => p.lit)) rescueSquishy(1);
+      }
+    });
+  }
+  if (!G.squishies[4]) {
+    let idx = 0;
+    World.tads.forEach(td => {
+      if (td.home) return;
+      if (!td.follow && dist2(P.x, P.z, td.x, td.z) < 3.8) { td.follow = true; SFX.boing(1.35); burst3D(td.x, P.y+0.5, td.z, td.col, 10); }
+      if (td.follow) {
+        idx++;
+        td.x = lerp(td.x, P.x - Math.cos(P.ang)*(2.5*idx), dt*5);
+        td.z = lerp(td.z, P.z - Math.sin(P.ang)*(2.5*idx), dt*5);
+        td.mesh.position.set(td.x, terrainY(td.x, td.z) + 0.7, td.z);
+        if (dist2(td.x, td.z, -12, 60) < 6.5) { td.home = true; td.follow = false; burst3D(td.x, P.y+0.8, td.z, '#95f2d9', 14); }
+      }
+    });
+    if (World.tads.every(t => t.home)) rescueSquishy(4);
+  }
+  World.rings.forEach(r => {
+    r.mesh.rotation.z += dt * 1.5;
+    if (dist2(P.x, P.z, r.x, r.z) < 3.4) { P.vx = 34; P.vz = 14; SFX.slide(); burst3D(r.x, WATER_Y+1, r.z, '#9bf6ff', 10); }
+  });
+  if (!G.squishies[9]) {
+    if (hoopTimer > 0 && !G.cozy) { hoopTimer -= dt; if (hoopTimer <= 0) World.hoops.forEach(h => { h.lit = false; h.mesh.material.color.set(h.start?'#ff4d88':'#ffd166'); }); }
+    World.hoops.forEach((h, i) => {
+      if (!h.lit && dist2(P.x, P.z, h.x, h.z) < 3.4 && (h.start || hoopTimer > 0)) {
+        if (h.start) hoopTimer = 24;
+        h.lit = true; h.mesh.material.color.set('#72efdd'); SFX.pearl(i); burst3D(h.x, P.y+1, h.z, '#ffd166', 12);
+        if (World.hoops.every(hp => hp.lit)) { World.hoops.forEach(hp => hp.mesh.visible = false); rescueSquishy(9); }
+      }
+    });
+  }
+
+  if (!Boss.cured && dist2(P.x, P.z, 0, -106) < 34) {
+    Boss.x = Math.sin(gTime * 1.1) * 9;
+    Boss.sprite.position.set(Boss.x, terrainY(Boss.x, Boss.z) + 3.2, Boss.z);
+    World.yuzus.forEach(yz => {
+      if (!yz.homing && dist2(P.x, P.z, yz.x, yz.z) < 3.5) { yz.homing = true; SFX.boing(1.25); }
+      if (yz.homing) {
+        const a = Math.atan2(Boss.z - yz.z, Boss.x - yz.x);
+        yz.x += Math.cos(a)*28*dt; yz.z += Math.sin(a)*28*dt;
+        yz.mesh.position.set(yz.x, terrainY(yz.x, yz.z) + 2.2, yz.z);
+        if (dist2(yz.x, yz.z, Boss.x, Boss.z) < 4.5) {
+          yz.done = true; dynamicGroup.remove(yz.mesh); Boss.hits++;
+          SFX.boing(0.8 + Boss.hits*0.25); Input.rumble(0.5, 0.8, 240); burst3D(Boss.x, 4, Boss.z, '#ffd166', 20);
+          if (Boss.hits >= 3) { World.buds.forEach(b => b.mesh.visible = false); rescueSquishy(11); }
+        }
+      }
+    });
+    World.yuzus = World.yuzus.filter(y => !y.done);
+  }
+
+  if (singRingMesh.material.opacity > 0) {
+    singRingMesh.scale.addScalar(26 * dt);
+    singRingMesh.material.opacity = Math.max(0, singRingMesh.material.opacity - dt * 1.6);
+  }
+  for (let i = World.particles.length - 1; i >= 0; i--) {
+    const pt = World.particles[i];
+    pt.m.position.x += pt.vx * dt; pt.m.position.y += pt.vy * dt; pt.m.position.z += pt.vz * dt;
+    pt.life -= dt; pt.m.material.opacity = clamp(pt.life / pt.max, 0, 1);
+    if (pt.life <= 0) { dynamicGroup.remove(pt.m); World.particles.splice(i, 1); }
+  }
+}
+
+function update3DScene(t) {
+  waterUniforms.uTime.value = t;
+  spaUniforms.uTime.value = t;
+  windUniforms.uTime.value = t;
+  windUniforms.uPlayerPos.value.set(P.x, P.y, P.z);
+
+  clouds.forEach(cl => { cl.g.position.x += cl.spd * 0.016; if (cl.g.position.x > 165) cl.g.position.x = -165; });
+  butterflies.forEach(bf => {
+    const flap = Math.sin(t * 16 + bf.ph) * 0.8;
+    bf.w1.rotation.y = flap; bf.w2.rotation.y = -flap;
+    bf.g.position.x = bf.bx + Math.cos(t * 0.8 + bf.ph) * bf.r;
+    bf.g.position.z = bf.bz + Math.sin(t * 0.8 + bf.ph) * bf.r;
+  });
+
+  const b = biomeAt(P.x, P.z);
+  const skyTargets = {
+    hub:    ['#3b8eea', '#ffe8f3', '#d8f3ff'],
+    meadow: ['#64b5f6', '#fff0f6', '#d8f8d8'],
+    lagoon: ['#3a86ff', '#ffd6a5', '#ffe8c2'],
+    marsh:  ['#5a189a', '#e0aaff', '#dec9ff'],
+    cavern: ['#1a0b2e', '#5a189a', '#2d1e4f']
+  }[b];
+  skyMat.uniforms.uTop.value.lerp(new THREE.Color(skyTargets[0]), 0.04);
+  skyMat.uniforms.uBot.value.lerp(new THREE.Color(skyTargets[1]), 0.04);
+  scene.fog.color.lerp(new THREE.Color(skyTargets[2]), 0.04);
+
+  // Grounded Player Sprite (feet sit directly at P.y!)
+  playerTexObj.redraw(t);
+  playerSprite.position.set(P.x, P.y + 1.15, P.z);
+  const shY = Math.max(surfaceY(P.x, P.z), WATER_Y) + 0.04;
+  playerShadow.position.set(P.x, shY, P.z);
+  playerShadow.scale.setScalar(clamp(1 - (P.y - shY) * 0.08, 0.4, 1));
+
+  World.npcs.forEach(n => n.texObj.redraw(t));
+  World.squishes3D.forEach(s => { if (s.sp.visible) s.texObj.redraw(t); });
+  if (Boss.sprite) Boss.texObj.redraw(t);
+
+  const miss = getCurrentMission();
+  beaconGroup.position.set(miss.x, terrainY(miss.x, miss.z), miss.z);
+  beaconRing.scale.setScalar(1 + Math.sin(t * 4) * 0.15);
+
+  const targetDist = Dialog ? 12 : (state === 'title' ? 16 : camDist);
+  const lookY = P.y + 1.3;
+  const cx = P.x + Math.sin(camYaw) * Math.cos(camPitch) * targetDist;
+  const cy = lookY + Math.sin(camPitch) * targetDist + 1.8;
+  const cz = P.z + Math.cos(camYaw) * Math.cos(camPitch) * targetDist;
+  camera.position.lerp(new THREE.Vector3(cx, Math.max(cy, surfaceY(cx, cz) + 2.2), cz), 0.12);
+  camera.lookAt(P.x, lookY, P.z);
+
+  sunLight.position.set(P.x + 55, 85, P.z + 45);
+  sunLight.target.position.set(P.x, 0, P.z);
+  renderer.render(scene, camera);
+}
+
+// ============================================================================
+// 11. 2D HUD, MISSION TRACKER, COMPASS, VANITY BOUTIQUE & MENUS
+// ============================================================================
+let titleIdx = 0, kbR = 0, kbC = 0, diffIdx = 0, glamTab = 0, glamIdx = 0, pauseIdx = 0;
+const KB_ROWS = [['A','B','C','D','E','F','G','H','I','J'],['K','L','M','N','O','P','Q','R','S','T'],['U','V','W','X','Y','Z','♥','★','DEL','OK']];
+const PRESETS = ['Mochi','Bella','Starla','Daisy','Peaches','Bubbles'];
+const GLAM_TABS = ['fur','makeup','blush','hat','trail'];
+const GLAM_LABELS = ['🎨 Fur','👁️ Makeup','🌸 Blush','👑 Hats','✨ Trail'];
+
+function saveGame() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ G, eq: P.eq })); } catch (_) {} }
+function hasSave() { try { return !!localStorage.getItem(SAVE_KEY); } catch (_) { return false; } }
+function loadSave() { try { const d = JSON.parse(localStorage.getItem(SAVE_KEY)); if (!d) return false; Object.assign(G, d.G); Object.assign(P.eq, d.eq); initWorld(); return true; } catch (_) { return false; } }
+function resetNewGame() {
+  G.pearls = 20; G.squishies = Array(12).fill(false); G.yuzuStatues = Array(5).fill(false);
+  G.owned = { fur:['cocoa','pink'], makeup:['natural','pinkglam'], blush:['rosy','hearts'], hat:['yuzu','bow'], trail:['bubbles','petals'] };
+  G.barriers = { north:false, marsh:false }; G.lotus = false; G.party = false; G.talkedLottie = false;
+  P.eq = { fur:'pink', makeup:'pinkglam', blush:'hearts', hat:'yuzu', trail:'bubbles' };
+  P.x = 0; P.z = 5; P.y = surfaceY(0, 5); P.vy = 0; initWorld();
+}
+function hitBox(x, y, w, h) { return Input.pointer.clicked && Input.pointer.x >= x && Input.pointer.x <= x+w && Input.pointer.y >= y && Input.pointer.y <= y+h; }
+function drawPill(x, y, txt, bg = 'rgba(36,20,44,0.84)', fg = '#fff') {
+  ctx.font = '600 15px Fredoka, sans-serif'; const w = ctx.measureText(txt).width + 28;
+  ctx.fillStyle = bg; rrect(ctx, x - w/2, y - 16, w, 32, 16); ctx.fill();
+  ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y);
+}
+function drawBtnPrompt(x, y, btn, label, unlocked = true) {
+  if (!unlocked) return;
+  const cols = { A:'#38b000', B:'#ff4d6d', X:'#0096c7', Y:'#ffb703' }, keys = { A:'Space', B:'Shift', X:'E', Y:'Q' };
+  const txt = (Input.usingGP || Input.gpConnected) ? btn : keys[btn];
+  ctx.fillStyle = 'rgba(36, 20, 44, 0.8)'; rrect(ctx, x, y, 138, 38, 19); ctx.fill();
+  ctx.fillStyle = cols[btn]; circ(ctx, x+20, y+19, 13); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.font = '700 13px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x+20, y+19.5);
+  ctx.textAlign = 'left'; ctx.font = '600 14px Fredoka, sans-serif'; ctx.fillText(label, x+39, y+19.5);
+}
+
+function drawHUD(t) {
+  ctx.fillStyle = 'rgba(255, 248, 252, 0.92)'; rrect(ctx, 18, 16, 310, 74, 24); ctx.fill();
+  ctx.strokeStyle = '#ffafcc'; ctx.lineWidth = 3; rrect(ctx, 18, 16, 310, 74, 24); ctx.stroke();
+  ctx.fillStyle = '#3c1e47'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.font = '700 20px Fredoka, sans-serif'; ctx.fillText(`🐾 ${G.name}`, 34, 38);
+  ctx.font = '600 15px Fredoka, sans-serif'; ctx.fillStyle = '#7b2cbf';
+  ctx.fillText(`🧸 ${sqCount()}/12   🫧 ${G.pearls}   🍊 ${yzCount()}/5`, 34, 66);
+
+  const miss = getCurrentMission(), dMiss = Math.round(dist2(P.x, P.z, miss.x, miss.z));
+  ctx.fillStyle = 'rgba(36, 20, 44, 0.84)'; rrect(ctx, 18, 100, 310, 78, 20); ctx.fill();
+  ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2.5; rrect(ctx, 18, 100, 310, 78, 20); ctx.stroke();
+  ctx.fillStyle = '#ffd166'; ctx.font = '700 14px Fredoka, sans-serif'; ctx.fillText(`⭐ ${miss.title} (${miss.prog})`, 32, 120);
+  ctx.fillStyle = '#fff'; ctx.font = '500 13px Fredoka, sans-serif';
+  let l1 = '', l2 = ''; for (const w of miss.desc.split(' ')) { if ((l1 + w).length < 40) l1 += w + ' '; else l2 += w + ' '; }
+  ctx.fillText(l1, 32, 142); ctx.fillText(`${l2} • ${dMiss}m away`, 32, 160);
+
+  if (dMiss > 5) {
+    const relAng = Math.atan2(miss.z - P.z, miss.x - P.x) + camYaw + Math.PI / 2;
+    ctx.save(); ctx.translate(W / 2, 74); ctx.rotate(relAng);
+    ctx.fillStyle = '#ffd166'; ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(10, 10); ctx.lineTo(0, 5); ctx.lineTo(-10, 10); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  const bNames = { hub:'🌸 Sparkle Springs Spa', meadow:'🍓 Bubblegum Meadow', marsh:'🧪 Neon Slime Marsh', lagoon:'🐚 Sunset Sparkle Lagoon', cavern:'💎 Crystal Glow Cavern' };
+  drawPill(W / 2, 34, bNames[biomeAt(P.x, P.z)], 'rgba(255,248,252,0.9)', '#4a1d66');
+
+  [{ x: W-165, txt: SFX.muted?'🔇':'🔊', fn: ()=>SFX.toggle() },
+   { x: W-112, txt: '⛶', fn: ()=>{ if(!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(()=>{}); else document.exitFullscreen?.().catch(()=>{}); } },
+   { x: W-59,  txt: '🗺️', fn: ()=>{ SFX.ui(true); state='pause'; } }].forEach(b => {
+    ctx.fillStyle = 'rgba(255,248,252,0.9)'; rrect(ctx, b.x, 16, 44, 44, 14); ctx.fill();
+    ctx.font = '20px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#3c1e47'; ctx.fillText(b.txt, b.x+22, 39);
+    if (hitBox(b.x, 16, 44, 44)) b.fn();
+  });
+
+  if (!Dialog) {
+    const nearNpc = World.npcs.find(n => dist2(P.x, P.z, n.x, n.z) < 6.5);
+    if (nearNpc) drawPill(W / 2, H - 96, nearNpc.id === 'mimi' ? '(A / Space) Open Makeover Mirror!' : `(A / Space) Talk to ${nearNpc.name}`, '#ff4d88', '#fff');
+  }
+
+  const by = H - 54;
+  drawBtnPrompt(18, by, 'A', 'Jump / Talk', true);
+  drawBtnPrompt(164, by, 'B', 'Slide / Swim', hasSwim());
+  drawBtnPrompt(310, by, 'X', 'Sparkle Sing', hasSing());
+  drawBtnPrompt(456, by, 'Y', 'Glam Mirror', hasSwim() || dist2(P.x, P.z, -18, -4) < 12);
+
+  if (Dialog) {
+    const bw = Math.min(760, W - 40), bx = (W - bw)/2, bh = 148, dy = H - bh - 24;
+    ctx.fillStyle = 'rgba(255, 250, 253, 0.97)'; rrect(ctx, bx, dy, bw, bh, 28); ctx.fill();
+    ctx.strokeStyle = Dialog.gill || '#ff85a1'; ctx.lineWidth = 4; rrect(ctx, bx, dy, bw, bh, 28); ctx.stroke();
+    ctx.fillStyle = Dialog.gill || '#ff4d88'; rrect(ctx, bx + 26, dy - 18, 250, 34, 17); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = '700 16px Fredoka, sans-serif'; ctx.textAlign = 'left'; ctx.fillText(`${Dialog.speaker} • ${Dialog.role}`, bx + 42, dy - 1);
+    ctx.fillStyle = '#2d1636'; ctx.font = '600 19px Fredoka, sans-serif';
+    let line = '', ly = dy + 44;
+    Dialog.text.slice(0, Math.floor(Dialog.shown)).split(' ').forEach(w => {
+      if (ctx.measureText(line + w + ' ').width > bw - 64) { ctx.fillText(line, bx + 32, ly); line = w + ' '; ly += 28; } else line += w + ' ';
+    });
+    ctx.fillText(line, bx + 32, ly);
+    drawPill(bx + bw - 82, dy + bh - 26, '(A) Next ▸', '#38b000', '#fff');
+  }
+}
+
+function updateAndDrawTitle(t) {
+  camYaw = t * 0.25; camPitch = 0.35; P.x = 0; P.z = 0; P.y = 0.2; P.inSpa = true; P.zen = true;
+  update3DScene(t);
+  ctx.fillStyle = 'rgba(30, 14, 48, 0.32)'; ctx.fillRect(0, 0, W, H);
+  const cx = W/2, cy = H/2;
+  ctx.fillStyle = 'rgba(255, 248, 253, 0.94)'; rrect(ctx, cx-310, cy-210, 620, 420, 36); ctx.fill();
+  ctx.strokeStyle = '#ff8fab'; ctx.lineWidth = 5; rrect(ctx, cx-310, cy-210, 620, 420, 36); ctx.stroke();
+  ctx.textAlign = 'center'; ctx.fillStyle = '#ff4d88'; ctx.font = '700 38px Fredoka, sans-serif'; ctx.fillText('Capybara & The', cx, cy - 140);
+  ctx.fillStyle = '#7b2cbf'; ctx.font = '700 44px Fredoka, sans-serif'; ctx.fillText('✨ Sparkle Springs 3D ✨', cx, cy - 90);
+  drawPill(cx, cy - 38, Input.gpConnected ? '🎮 Xbox Controller Connected!' : '🎮 Drag Mouse or Right-Stick to Orbit 3D Camera!',
+    Input.gpConnected ? '#d8f3dc' : '#fff0f6', Input.gpConnected ? '#1b4332' : '#9d4edd');
+  const saved = hasSave(); let savedName = 'Mochi';
+  if (saved) { try { savedName = JSON.parse(localStorage.getItem(SAVE_KEY))?.G?.name || 'Mochi'; } catch(_){} }
+  const opts = saved ? [`▶ Continue ${savedName}'s Adventure`, '🌸 New Sparkle Adventure'] : ['🌸 Start Sparkle Adventure!'];
+  if (Input.mdy) { titleIdx = (titleIdx + opts.length + Input.mdy) % opts.length; SFX.ui(false); }
+  opts.forEach((label, i) => {
+    const by = cy + 28 + i * 68, sel = (i === titleIdx);
+    ctx.fillStyle = sel ? '#ff4d88' : '#ffe5ec'; rrect(ctx, cx-210, by, 420, 54, 27); ctx.fill();
+    ctx.fillStyle = sel ? '#fff' : '#6d2e46'; ctx.font = '700 21px Fredoka, sans-serif'; ctx.fillText(label, cx, by + 27);
+    if (hitBox(cx-210, by, 420, 54)) { titleIdx = i; Input.pointer.clicked = false; chooseTitle(saved, i); }
+  });
+  if (Input.A()) chooseTitle(saved, titleIdx);
+}
+function chooseTitle(saved, idx) {
+  SFX.ui(true); P.zen = false; P.inSpa = false; camYaw = 0;
+  if (saved && idx === 0) { loadSave(); P.x = 0; P.z = 5; P.y = surfaceY(0, 5); state = 'play'; }
+  else { resetNewGame(); G.name = 'Mochi'; state = 'name'; }
+}
+
+function updateAndDrawName(t) {
+  ctx.fillStyle = 'rgba(30, 14, 48, 0.88)'; ctx.fillRect(0, 0, W, H);
+  const cx = W/2, cy = H/2;
+  ctx.fillStyle = '#fff8fc'; rrect(ctx, cx-350, cy-250, 700, 500, 34); ctx.fill();
+  ctx.strokeStyle = '#ff9ebb'; ctx.lineWidth = 5; rrect(ctx, cx-350, cy-250, 700, 500, 34); ctx.stroke();
+  ctx.save(); ctx.translate(cx - 235, cy - 155); ctx.scale(1.55, 1.55); drawCapySprite(ctx, P.eq, t, {}); ctx.restore();
+  ctx.textAlign = 'center'; ctx.fillStyle = '#7b2cbf'; ctx.font = '700 28px Fredoka, sans-serif'; ctx.fillText('Name Your Capybara!', cx + 45, cy - 205);
+  ctx.fillStyle = '#ffe5ec'; rrect(ctx, cx-115, cy-175, 320, 52, 20); ctx.fill();
+  ctx.fillStyle = '#3c1e47'; ctx.font = '700 28px Fredoka, sans-serif'; ctx.fillText((G.name || '') + (Math.sin(t*5)>0 ? '|' : ''), cx + 45, cy - 148);
+  PRESETS.forEach((nm, i) => {
+    const px = cx - 285 + i * 96, py = cy - 84;
+    ctx.fillStyle = G.name === nm ? '#ff4d88' : '#f3e8ff'; rrect(ctx, px, py, 88, 32, 16); ctx.fill();
+    ctx.fillStyle = G.name === nm ? '#fff' : '#5a189a'; ctx.font = '600 15px Fredoka, sans-serif'; ctx.fillText(nm, px+44, py+16);
+    if (hitBox(px, py, 88, 32)) { G.name = nm; SFX.ui(false); }
+  });
+  if (Input.Y()) { G.name = PRESETS[(PRESETS.indexOf(G.name)+1)%PRESETS.length]; SFX.glam(); }
+  Input.typed.forEach(ch => { if (ch==='DEL') G.name=G.name.slice(0,-1); else if (ch==='OK') finishName(); else if (G.name.length<10) G.name+=ch; });
+  if (Input.mdx) { kbC = (kbC + 10 + Input.mdx) % 10; SFX.ui(false); }
+  if (Input.mdy) { kbR = (kbR + 3 + Input.mdy) % 3; SFX.ui(false); }
+  if (Input.B()) { G.name = G.name.slice(0, -1); SFX.ui(false); }
+  if (Input.Start()) finishName();
+  KB_ROWS.forEach((row, r) => row.forEach((key, c) => {
+    const kx = cx - 295 + c * 60, ky = cy - 32 + r * 58, sel = (r === kbR && c === kbC);
+    ctx.fillStyle = sel ? '#ff4d88' : (key === 'OK' ? '#38b000' : '#ffe5ec'); rrect(ctx, kx, ky, 52, 48, 14); ctx.fill();
+    ctx.fillStyle = (sel || key === 'OK') ? '#fff' : '#3c1e47'; ctx.font = '700 17px Fredoka, sans-serif'; ctx.fillText(key, kx+26, ky+24);
+    if (hitBox(kx, ky, 52, 48)) { kbR = r; kbC = c; pressKey(key); }
+  }));
+  if (Input.A()) pressKey(KB_ROWS[kbR][kbC]);
+  drawPill(cx, cy + 195, '(A) Type Letter   (B) Backspace   (Y) Cute Name   (Start / OK) Done!', '#f3e8ff', '#5a189a');
+}
+function pressKey(k) { SFX.ui(true); if (k==='DEL') G.name=G.name.slice(0,-1); else if (k==='OK') finishName(); else if (G.name.length<10) G.name+=G.name.length===0?k:k.toLowerCase(); }
+function finishName() { if (!G.name.trim()) G.name = 'Mochi'; SFX.glam(); state = 'diff'; }
+
+function updateAndDrawDiff() {
+  ctx.fillStyle = 'rgba(30, 14, 48, 0.88)'; ctx.fillRect(0, 0, W, H);
+  const cx = W/2, cy = H/2;
+  ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.font = '700 36px Fredoka, sans-serif'; ctx.fillText(`How should ${G.name}'s adventure feel?`, cx, cy - 185);
+  if (Input.mdx) { diffIdx = 1 - diffIdx; SFX.ui(false); }
+  [{ title:'🌸 Cozy Sparkle Mode', sub:'Pure Joy & Zero Stress!', d1:'• Friendly world with zero hazards', d2:'• Golden Sky-Beam & Compass guide you', d3:'• Perfect for relaxing exploration!', col:'#ff85a1' },
+   { title:'⭐ Adventure Mode', sub:'Playful Action & Timing!', d1:'• Timed Beach Hoop dash challenge', d2:'• Full 3D platforming & quests', d3:'• For action-loving explorers!', col:'#7b2cbf' }].forEach((cd, i) => {
+    const x = cx - 350 + i * 370, y = cy - 125, sel = (diffIdx === i);
+    ctx.fillStyle = sel ? '#fff8fc' : 'rgba(255,248,252,0.72)'; rrect(ctx, x, y, 330, 270, 28); ctx.fill();
+    if (sel) { ctx.strokeStyle = cd.col; ctx.lineWidth = 6; rrect(ctx, x, y, 330, 270, 28); ctx.stroke(); }
+    ctx.fillStyle = cd.col; ctx.font = '700 25px Fredoka, sans-serif'; ctx.fillText(cd.title, x+165, y+48);
+    ctx.fillStyle = '#3c1e47'; ctx.font = '700 17px Fredoka, sans-serif'; ctx.fillText(cd.sub, x+165, y+86);
+    ctx.font = '600 15px Fredoka, sans-serif'; ctx.fillStyle = '#5a3d6b';
+    ctx.fillText(cd.d1, x+165, y+138); ctx.fillText(cd.d2, x+165, y+170); ctx.fillText(cd.d3, x+165, y+202);
+    if (hitBox(x, y, 330, 270)) { diffIdx = i; startAdventure(); }
+  });
+  drawPill(cx, cy + 195, 'Move Left/Right & Press (A) to Begin!', '#38b000', '#fff');
+  if (Input.A()) startAdventure();
+}
+function startAdventure() {
+  G.cozy = (diffIdx === 0); G.guide = true; P.x = 0; P.z = 5; P.y = surfaceY(0, 5);
+  SFX.fanfare(); Input.rumble(0.3, 0.5, 220); saveGame(); state = 'play';
+  say('Lottie', 'Spa Guardian Axolotl', '#ffafcc', '#ff5d8f', `Hi ${G.name}! Welcome to Sparkle Springs 3D! Follow the Golden Sky-Beam & Compass at the top to complete missions, or visit Mimi's Pink Tent to the West for a Makeover!`, 540);
+}
+
+function updateAndDrawGlam(t) {
+  ctx.fillStyle = 'rgba(42, 18, 58, 0.9)'; ctx.fillRect(0, 0, W, H);
+  const cx = W/2, cy = H/2;
+  ctx.fillStyle = '#fff5fa'; rrect(ctx, cx-420, cy-260, 840, 520, 36); ctx.fill();
+  ctx.strokeStyle = '#ff85a1'; ctx.lineWidth = 5; rrect(ctx, cx-420, cy-260, 840, 520, 36); ctx.stroke();
+  const mx = cx - 235, my = cy + 15;
+  ctx.fillStyle = '#ffd6e7'; elli(ctx, mx, my-20, 145, 175); ctx.fill();
+  ctx.strokeStyle = '#ff4d88'; ctx.lineWidth = 8; elli(ctx, mx, my-20, 145, 175); ctx.stroke();
+  for (let i = 0; i < 12; i++) { const a = (i/12)*TAU; ctx.fillStyle = (i+Math.floor(t*4))%2===0?'#fff3b0':'#fff'; circ(ctx, mx+Math.cos(a)*145, my-20+Math.sin(a)*175, 7); ctx.fill(); }
+  ctx.save(); ctx.translate(mx - 12, my + 12); ctx.scale(2.65, 2.65); drawCapySprite(ctx, P.eq, t, {}); ctx.restore();
+  ctx.textAlign = 'center'; ctx.fillStyle = '#7b2cbf'; ctx.font = '700 24px Fredoka, sans-serif'; ctx.fillText(`✨ ${G.name}'s Glam Mirror ✨`, mx, cy - 215);
+  drawPill(mx, cy + 195, `🫧 ${G.pearls} Sparkle Pearls`, '#f3e8ff', '#5a189a');
+
+  if (Input.LB()) { glamTab = (glamTab+4)%5; glamIdx = 0; SFX.ui(false); }
+  if (Input.RB()) { glamTab = (glamTab+1)%5; glamIdx = 0; SFX.ui(false); }
+  if (Input.mdx)  { glamTab = (glamTab+5+Input.mdx)%5; glamIdx = 0; SFX.ui(false); }
+  if (Input.mdy)  { glamIdx = (glamIdx+6+Input.mdy)%6; SFX.ui(false); }
+  if (Input.B() || Input.Y() || Input.Start()) { SFX.ui(true); saveGame(); state = 'play'; return; }
+
+  GLAM_LABELS.forEach((lb, i) => {
+    const tx = cx - 55 + i * 90, ty = cy - 225;
+    ctx.fillStyle = glamTab === i ? '#ff4d88' : '#ffe5ec'; rrect(ctx, tx, ty, 84, 38, 14); ctx.fill();
+    ctx.fillStyle = glamTab === i ? '#fff' : '#6d2e46'; ctx.font = '700 13px Fredoka, sans-serif'; ctx.fillText(lb, tx+42, ty+19);
+    if (hitBox(tx, ty, 84, 38)) { glamTab = i; glamIdx = 0; SFX.ui(false); }
+  });
+  const cat = GLAM_TABS[glamTab], list = COSMETICS[cat];
+  list.forEach((it, i) => {
+    const iy = cy - 165 + i * 58, sel = (glamIdx === i);
+    const owned = G.owned[cat].includes(it.id), eq = (P.eq[cat] === it.id);
+    ctx.fillStyle = sel ? '#ffe0ee' : '#fff'; rrect(ctx, cx-55, iy, 445, 50, 16); ctx.fill();
+    ctx.strokeStyle = sel ? '#ff4d88' : '#ffd6e7'; ctx.lineWidth = sel ? 3.5 : 2; rrect(ctx, cx-55, iy, 445, 50, 16); ctx.stroke();
+    ctx.textAlign = 'left'; ctx.fillStyle = '#3c1e47'; ctx.font = '700 18px Fredoka, sans-serif'; ctx.fillText(it.name, cx-32, iy+25);
+    ctx.textAlign = 'right'; ctx.font = '700 16px Fredoka, sans-serif';
+    ctx.fillStyle = eq ? '#38b000' : (owned ? '#7b2cbf' : (G.pearls >= it.cost ? '#ff4d88' : '#999'));
+    ctx.fillText(eq ? '💖 Equipped' : (owned ? '✓ Wear' : `🫧 ${it.cost} Pearls`), cx+370, iy+25);
+    if (hitBox(cx-55, iy, 445, 50)) { glamIdx = i; buyOrWear(cat, it); }
+  });
+  if (Input.A()) buyOrWear(cat, list[glamIdx]);
+  ctx.textAlign = 'center';
+  drawPill(cx + 168, cy + 215, '(LB/RB) Category   (A) Wear/Buy   (B) Close', '#3c1e47', '#fff');
+}
+function buyOrWear(cat, it) {
+  if (G.owned[cat].includes(it.id)) { P.eq[cat] = it.id; SFX.glam(); saveGame(); }
+  else if (G.pearls >= it.cost) { G.pearls -= it.cost; G.owned[cat].push(it.id); P.eq[cat] = it.id; SFX.fanfare(); saveGame(); }
+  else SFX.bump();
+}
+
+function updateAndDrawRescue(t) {
+  update3DScene(t);
+  ctx.fillStyle = 'rgba(35, 14, 54, 0.72)'; ctx.fillRect(0, 0, W, H);
+  const cx = W/2, cy = H/2;
+  ctx.fillStyle = '#fff8fc'; rrect(ctx, cx-290, cy-210, 580, 410, 36); ctx.fill();
+  ctx.strokeStyle = RescueSq.acc; ctx.lineWidth = 6; rrect(ctx, cx-290, cy-210, 580, 410, 36); ctx.stroke();
+  ctx.textAlign = 'center'; ctx.fillStyle = '#ff4d88'; ctx.font = '700 28px Fredoka, sans-serif'; ctx.fillText('✨ SQUISHY SPRITE RESCUED! ✨', cx, cy - 160);
+  ctx.save(); ctx.translate(cx, cy - 45); drawSquishySprite(ctx, RescueSq, t, 3.1); ctx.restore();
+  ctx.fillStyle = '#3c1e47'; ctx.font = '700 32px Fredoka, sans-serif'; ctx.fillText(RescueSq.name, cx, cy + 42);
+  ctx.fillStyle = '#7b2cbf'; ctx.font = '600 18px Fredoka, sans-serif'; ctx.fillText(`${RescueSq.title}  •  +12 🫧 Pearls!`, cx, cy + 72);
+  ctx.fillStyle = '#5a3d6b'; ctx.font = '600 16px Fredoka, sans-serif'; ctx.fillText(`"${RescueSq.q}"`, cx, cy + 112);
+  drawPill(cx, cy + 162, '(A) Hooray!! 💖', '#38b000', '#fff');
+  if (Input.A() || Input.pointer.clicked) { SFX.ui(true); state = 'play'; checkPostRescueMilestones(); }
+}
+
+function updateAndDrawPause(t) {
+  update3DScene(t);
+  ctx.fillStyle = 'rgba(30, 14, 48, 0.8)'; ctx.fillRect(0, 0, W, H);
+  const cx = W/2, cy = H/2;
+  ctx.fillStyle = '#fff8fc'; rrect(ctx, cx-400, cy-240, 800, 480, 34); ctx.fill();
+  ctx.strokeStyle = '#c77dff'; ctx.lineWidth = 5; rrect(ctx, cx-400, cy-240, 800, 480, 34); ctx.stroke();
+
+  const mx = cx - 155, my = cy + 10, mw = 420, mh = 370;
+  ctx.fillStyle = '#e0fbfc'; rrect(ctx, mx-mw/2, my-mh/2, mw, mh, 24); ctx.fill();
+  const mapPt = (wx, wz) => [mx + (wx / 145) * (mw * 0.45), my + (wz / 120) * (mh * 0.45)];
+  [[-80,0,70,'#c7f2cb','Meadow'],[0,75,66,'#dec9ff','Slime Marsh'],[90,10,74,'#ffe5b4','Lagoon'],[0,-78,68,'#5a3d8a','Cavern'],[0,0,48,'#ffd6e7','Spa Hub']].forEach(([wx,wz,r,c,lb]) => {
+    const [px, py] = mapPt(wx, wz);
+    ctx.fillStyle = c; circ(ctx, px, py, r); ctx.fill();
+    ctx.fillStyle = wz < -40 ? '#fff' : '#3c1e47'; ctx.font = '700 12px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(lb, px, py + 4);
+  });
+  SQUISHIES.forEach((sq, i) => {
+    const [sx, sy] = mapPt(sq.x, sq.z);
+    if (G.squishies[i]) drawStar(ctx, sx, sy, 8, '#ffb703');
+    else { ctx.fillStyle = '#ff4d88'; circ(ctx, sx, sy, 6 + Math.sin(t*5)*1.5); ctx.fill(); }
+  });
+  const [px, py] = mapPt(P.x, P.z);
+  ctx.fillStyle = '#38b000'; circ(ctx, px, py, 8); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; circ(ctx, px, py, 8); ctx.stroke();
+  ctx.fillStyle = '#7b2cbf'; ctx.font = '700 22px Fredoka, sans-serif'; ctx.fillText('🗺️ Sparkle 3D World Map (★ Found • ● Hidden)', mx, cy - 202);
+
+  const pOpts = [
+    { txt: '▶ Resume Adventure', fn: () => state = 'play' },
+    { txt: '🏠 Fast-Travel to Spa Hub', fn: () => { P.x = 0; P.z = 5; P.y = surfaceY(0,5); state = 'play'; } },
+    { txt: `🎵 Music & SFX: ${SFX.muted ? 'MUTED' : 'ON'}`, fn: () => SFX.toggle() },
+    { txt: '⛶ Toggle Fullscreen', fn: () => { if(!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(()=>{}); else document.exitFullscreen?.().catch(()=>{}); } },
+    { txt: '💾 Save & Title Screen', fn: () => { saveGame(); state = 'title'; } }
+  ];
+  if (Input.mdy) { pauseIdx = (pauseIdx + pOpts.length + Input.mdy) % pOpts.length; SFX.ui(false); }
+  if (Input.B() || Input.Start()) { SFX.ui(true); state = 'play'; return; }
+  pOpts.forEach((o, i) => {
+    const bx = cx + 80, by = cy - 145 + i * 62, sel = (pauseIdx === i);
+    ctx.fillStyle = sel ? '#ff4d88' : '#f3e8ff'; rrect(ctx, bx, by, 290, 48, 20); ctx.fill();
+    ctx.fillStyle = sel ? '#fff' : '#3c1e47'; ctx.font = '700 17px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(o.txt, bx + 145, by + 24);
+    if (hitBox(bx, by, 290, 48)) { pauseIdx = i; SFX.ui(true); o.fn(); }
+  });
+  if (Input.A()) { SFX.ui(true); pOpts[pauseIdx].fn(); }
+}
+
+// ============================================================================
+// 12. MASTER GAME LOOP
+// ============================================================================
+initWorld();
+let lastT = performance.now();
+
+function loop(now) {
+  const dt = Math.min(0.05, (now - lastT) / 1000);
+  lastT = now; gTime += dt;
+  Input.update(dt);
+  const musicMode = (!Boss.cured && state === 'play' && dist2(P.x, P.z, 0, -102) < 34)
+    ? 'boss' : (G.party && biomeAt(P.x, P.z) === 'hub' ? 'party' : biomeAt(P.x, P.z));
+  SFX.update(dt, musicMode);
+
+  ctx.clearRect(0, 0, W, H);
+  if (state === 'title') updateAndDrawTitle(gTime);
+  else if (state === 'name') { update3DScene(gTime); updateAndDrawName(gTime); }
+  else if (state === 'diff') { update3DScene(gTime); updateAndDrawDiff(); }
+  else if (state === 'play') { updatePlay(dt); update3DScene(gTime); drawHUD(gTime); }
+  else if (state === 'glam') { update3DScene(gTime); updateAndDrawGlam(gTime); }
+  else if (state === 'rescue') updateAndDrawRescue(gTime);
+  else if (state === 'pause') updateAndDrawPause(gTime);
+
+  Input.end();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
